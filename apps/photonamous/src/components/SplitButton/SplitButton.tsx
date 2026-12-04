@@ -1,7 +1,8 @@
 import { useCallback, useId, useRef, useState, type Ref } from 'react';
-import { Check, ChevronUp } from 'lucide-react';
+import { ChevronUp } from 'lucide-react';
 import { useMenuKeys } from '@lopsy/ui/a11y/use-menu-keys';
-import { Button } from '../Button/Button';
+import { Menu, MenuItem } from '@lopsy/ui/Menu';
+import { Button } from '@lopsy/ui/Button';
 import styles from './SplitButton.module.css';
 
 export interface SplitButtonOption<Id extends string> {
@@ -43,7 +44,7 @@ export function SplitButton<Id extends string>({ options, selectedId, onSelect, 
   const close = useCallback(() => setOpen(false), []);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuId = useId();
-  const { menuRef, onMenuKeyDown, onTriggerKeyDown } = useMenuKeys({ isOpen: open, onClose: close, onOpen: () => setOpen(true), triggerRef });
+  const keys = useMenuKeys({ isOpen: open, onClose: close, onOpen: () => setOpen(true), triggerRef });
   const selected = options.find((option) => option.id === selectedId) ?? options[0];
   return (
     <div className={styles.split}>
@@ -64,33 +65,27 @@ export function SplitButton<Id extends string>({ options, selectedId, onSelect, 
         aria-controls={open ? menuId : undefined}
         aria-disabled={isMenuOff || undefined}
         onClick={() => setOpen((o) => !o)}
-        onKeyDown={isMenuOff ? undefined : onTriggerKeyDown}
+        onKeyDown={isMenuOff ? undefined : keys.onTriggerKeyDown}
       >
         <ChevronUp size={14} aria-hidden />
       </Button>
       {open && (
-        <div ref={menuRef} id={menuId} className={styles.menu} role="menu" aria-label={menuLabel} tabIndex={-1} onKeyDown={onMenuKeyDown}>
+        <Menu keys={keys} label={menuLabel} id={menuId} className={styles.menu} placement={{ opens: 'up', side: 'end' }}>
           {options.map((option) => (
-            <button
+            <MenuItem
               key={option.id}
-              type="button"
-              role="menuitemradio"
-              aria-checked={option.id === selectedId}
-              tabIndex={-1}
-              className={styles.item}
-              onClick={() => {
+              kind="radio"
+              checked={option.id === selectedId}
+              detail={option.hint}
+              onSelect={() => {
                 close();
                 onSelect(option.id);
               }}
             >
-              <span className={styles.check}>{option.id === selectedId && <Check size={14} aria-hidden />}</span>
-              <span className={styles.text}>
-                <span>{option.label}</span>
-                {option.hint && <span className={styles.hint}>{option.hint}</span>}
-              </span>
-            </button>
+              {option.label}
+            </MenuItem>
           ))}
-        </div>
+        </Menu>
       )}
     </div>
   );

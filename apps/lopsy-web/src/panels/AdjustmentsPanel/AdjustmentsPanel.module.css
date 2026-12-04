@@ -470,3 +470,8 @@
   color: var(--color-text-secondary);
   border-color: var(--color-border);
 }
+
+/* A tab list's panel: laid out as if its children were the section's own. */
+.tabPanel {
+  display: contents;
+}

@@ -41,7 +41,7 @@ import { editedSize } from '../../engine/framing-geometry';
 import { currentStatus, onStatusChange } from '../../engine/engine-status';
 import { textureLimit } from '../../engine/texture-limit';
 import { onWebpSupport, webpSupport } from '../../engine/webp-support';
-import { extrasSettingKey, presetExtras, withExtras, type ExportExtras } from '../../library/export-size';
+import { zipsDownload } from '../../library/export-size';
 import { ExportPresetBar } from '../ExportPresetBar/ExportPresetBar';
 import { ExportShare } from '../ExportShare/ExportShare';
 import { ExportBorderOptions } from '../ExportBorderOptions/ExportBorderOptions';
@@ -54,10 +54,10 @@ import { SettingsSection } from '../SettingsSection/SettingsSection';
 import form from '../SettingsSection/settings-form.module.css';
 import { SplitButton, type SplitButtonOption } from '../SplitButton/SplitButton';
 import { useUi } from '../../app/store';
-import { useTabs } from '../tabs';
+import { useTabs } from '@lopsy/ui/use-tabs';
 import { exportVersions } from '../../app/commands';
 import { plural } from '../../import/import-summary';
-import { Button } from '../Button/Button';
+import { Button } from '@lopsy/ui/Button';
 import { Modal } from '../Modal/Modal';
 import { focusedElement } from '@lopsy/ui/a11y/focus-trap';
 import { useSignInState } from '../../app/reconnect';
@@ -113,7 +113,7 @@ export function ExportDialog() {
   const [versionIds] = useState<VersionId[]>(exportVersions);
   const presets = useExportPresets();
   const [choices, dispatch] = useReducer(exportChoicesReducer, null, () => startingChoices(rememberedSettings()));
-  const { settings, extras, presetId, isFromLast } = choices;
+  const { settings, presetId, isFromLast } = choices;
   const [tiff, setTiff] = useState(false);
   const engineStatus = useSyncExternalStore(onStatusChange, currentStatus);
   const hdrUnavailable = hdrUnavailableReason(engineStatus.isEightBit);
@@ -143,19 +143,13 @@ export function ExportDialog() {
   const problemRef = useRef<HTMLParagraphElement>(null);
   const locationRef = useRef<HTMLParagraphElement>(null);
 
-  const change = (patch: Partial<ExportSettings>, extrasPatch: Partial<ExportExtras> = {}) => dispatch({ type: 'change', patch, extras: extrasPatch });
+  const change = (patch: Partial<ExportSettings>) => dispatch({ type: 'change', patch });
   const changeSharpen = (sharpen: ExportSettings['sharpen']) => dispatch({ type: 'sharpen', sharpen });
 
-  const pickPreset = (preset: ExportPreset) => {
-    // A preset saved before the size fields existed kept them in a setting.
-    const ex = presetExtras(preset.settings, session.getView().settings.get(extrasSettingKey(preset.id)));
-    dispatch({ type: 'preset', id: preset.id, settings: preset.settings, extras: ex });
-  };
+  const pickPreset = (preset: ExportPreset) => dispatch({ type: 'preset', id: preset.id, settings: preset.settings });
 
-  // With the size, depth and frame, which decide what can be written.
-  const full = withExtras(settings, extras);
-  const problem = exportSettingsProblem(full);
-  const problemIn = problem !== null ? problemGroup(full) : null;
+  const problem = exportSettingsProblem(settings);
+  const problemIn = problem !== null ? problemGroup(settings) : null;
   const atDefaults = isAtDefaults(choices);
   const keepsLocation = locationKept(settings);
   const tiffBlocked = format === 'tiff' && !tiff;
@@ -178,9 +172,9 @@ export function ExportDialog() {
   const deviceNote = useMemo(
     () =>
       isFramed(settings.frame)
-        ? framedDeviceNote(ownSizes, textureLimit(), format, extras, settings.frame)
-        : deviceSizeNote(ownSizes, textureLimit(), format, extras, canTile),
-    [ownSizes, format, extras, settings.frame, canTile],
+        ? framedDeviceNote(ownSizes, textureLimit(), settings)
+        : deviceSizeNote(ownSizes, textureLimit(), settings, canTile),
+    [ownSizes, settings, canTile],
   );
   const isBlocked = running || versionIds.length === 0 || problem !== null || tiffBlocked || hdrBlocked || webpBlocked;
   const finished = progress?.finished ?? false;
@@ -212,15 +206,15 @@ export function ExportDialog() {
   const previewView = isActualSize ? 'actual' : 'fit';
   // What a preview shows of the settings, and the view and gamut warning chosen under it (export-form's
   // exportPreviewKey). The watermark's text, as typed, draws once it has stood a moment.
-  const previewKey = exportPreviewKey(full, previewView, showsGamut ? gamutTarget : null);
-  const preview = useExportPreview(library, problem === null ? shown?.versionId : undefined, full, previewKey, running, {
+  const previewKey = exportPreviewKey(settings, previewView, showsGamut ? gamutTarget : null);
+  const preview = useExportPreview(library, problem === null ? shown?.versionId : undefined, settings, previewKey, running, {
     view: previewView,
     gamutWarning: showsGamut,
     stageLongEdge,
   });
   // Each file's size by arithmetic; the shown photo's as the engine made it, once it has.
   const hasProblem = problem !== null;
-  const fileSizes = useMemo(() => (hasProblem ? [] : exportFileSizes(editedSizes, settings, extras)), [hasProblem, editedSizes, settings, extras]);
+  const fileSizes = useMemo(() => (hasProblem ? [] : exportFileSizes(editedSizes, settings)), [hasProblem, editedSizes, settings]);
   const drawnWidth = preview.drawn?.width ?? null;
   const drawnHeight = preview.drawn?.height ?? null;
   const drawnSize = useMemo(
@@ -253,10 +247,10 @@ export function ExportDialog() {
   const options: SplitButtonOption<ExportDestinationChoice>[] = DESTINATIONS.map((kind) => ({ id: kind, ...words[kind] }));
   const savesToLibrary = destination !== 'download';
   const downloads = destination !== 'library';
-  const zips = downloads && versionIds.length > 1 && extras.zip;
+  const zips = downloads && versionIds.length > 1 && zipsDownload(settings);
   const cleanName = exportFolderName(name, defaultName());
   // A large zip goes straight to a file the person chooses, where the browser can write one.
-  const estimatedBytes = useMemo(() => estimateExportBytes(ownSizes, settings, extras), [ownSizes, settings, extras]);
+  const estimatedBytes = useMemo(() => estimateExportBytes(ownSizes, settings), [ownSizes, settings]);
   const toChosenFile = zips && canChooseZipFile() && estimatedBytes >= zipToFileThreshold;
 
   const exported = progress ? progress.done - progress.failures.length : 0;
@@ -316,12 +310,12 @@ export function ExportDialog() {
       if (zipTarget === null) return;
     }
     rememberDestination(destination);
-    rememberSettings(full);
+    rememberSettings(settings);
     setStarted({ destination, name: cleanName, zipName: zips ? (zipTarget?.name ?? `${cleanName}.zip`) : null });
     setExportJob(
       library.exports.start({
         versionIds,
-        settings: { ...full, fileNameTemplate: full.fileNameTemplate.trim() || '{name}' },
+        settings: { ...settings, fileNameTemplate: settings.fileNameTemplate.trim() || '{name}' },
         destination,
         name: name.trim() || defaultName(),
         ...(zipTarget ? { zipTarget } : {}),
@@ -412,11 +406,11 @@ export function ExportDialog() {
       }
     >
       <div className={styles.form}>
-        <p className={styles.srOnly} role="status">
+        <p className="sr-only" role="status">
           {spoken}
         </p>
         {/* Whichever tab is open: a choice made in one can stop the export for a reason said in another. */}
-        <p className={styles.srOnly} role="status">
+        <p className="sr-only" role="status">
           {attention !== null && !running && progress === null ? `${attention.words}.` : ''}
         </p>
         <div className={styles.layout}>
@@ -457,7 +451,7 @@ export function ExportDialog() {
                 disabled={running}
                 onPick={pickPreset}
                 onSave={(presetName) => {
-                  const saved = session.saveExportPreset(presetName, full);
+                  const saved = session.saveExportPreset(presetName, settings);
                   if (!saved) return;
                   dispatch({ type: 'preset-saved', id: saved });
                 }}
@@ -485,7 +479,7 @@ export function ExportDialog() {
                   {attention?.tab === tabId && (
                     <>
                       <span className={styles.dot} aria-hidden />
-                      <span className={styles.srOnly}>, {attention.mark}</span>
+                      <span className="sr-only">, {attention.mark}</span>
                     </>
                   )}
                 </button>
@@ -497,7 +491,7 @@ export function ExportDialog() {
                 <SettingsSection title="File type" level={3}>
                   {(headingId) => (
                     <>
-                      <ExportFileOptions settings={settings} extras={extras} headingId={headingId} disabled={running} canTiff={tiff} canWebp={canWebp} hdrUnavailable={hdrUnavailable} onChange={change} />
+                      <ExportFileOptions settings={settings} headingId={headingId} disabled={running} canTiff={tiff} canWebp={canWebp} hdrUnavailable={hdrUnavailable} onChange={change} />
                       {tiffBlocked && (
                         <p {...reasonProps('tiff')} className={styles.warn} id={`${id}-tiff`} role="alert">
                           This build cannot write TIFF yet. Choose JPEG or PNG.
@@ -523,7 +517,7 @@ export function ExportDialog() {
                 <SettingsSection title="Size" level={3}>
                   {(headingId) => (
                     <>
-                      <ExportSizeOptions settings={settings} extras={extras} headingId={headingId} disabled={running} deviceNote={deviceNote} onChange={change} />
+                      <ExportSizeOptions settings={settings} headingId={headingId} disabled={running} deviceNote={deviceNote} onChange={change} />
                       {problemAt('size')}
                       <ExportSharpenOptions sharpen={settings.sharpen} disabled={running} onChange={changeSharpen} />
                     </>
@@ -534,7 +528,7 @@ export function ExportDialog() {
               <div {...panel('border')}>
                 <SettingsSection title="Border" level={3}>
                   <ExportBorderOptions frame={settings.frame} disabled={running} onChange={(frame) => change({ frame })} />
-                  {format === 'tiff' && sizeModeOf(settings, extras) !== 'fixed' && settings.frame?.border && (
+                  {format === 'tiff' && sizeModeOf(settings) !== 'fixed' && settings.frame?.border && (
                     <p className={form.muted}>A TIFF takes a border round the photo at its full size.</p>
                   )}
                   {problemAt('border')}
@@ -609,7 +603,7 @@ export function ExportDialog() {
                   )}
                   {downloads && versionIds.length > 1 && (
                     <label className={form.option}>
-                      <input type="checkbox" checked={extras.zip} disabled={running} onChange={(e) => change({}, { zip: e.target.checked })} />
+                      <input type="checkbox" checked={zipsDownload(settings)} disabled={running} onChange={(e) => change({ zip: e.target.checked })} />
                       <span>
                         Download as one zip <span className={form.hint}>Off: each photo downloads as its own file, and the browser may ask to allow that</span>
                       </span>

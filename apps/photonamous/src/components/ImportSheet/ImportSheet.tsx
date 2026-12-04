@@ -5,7 +5,7 @@ import { startImportJob } from '../../app/import-job';
 import { likelyDuplicates, parseKeywords } from '../../import/import-extras';
 import { useUi } from '../../app/store';
 import { formatBytes, isPhotoFile, plural, summarizeImport } from '../../import/import-summary';
-import { Button } from '../Button/Button';
+import { Button } from '@lopsy/ui/Button';
 import { Modal } from '../Modal/Modal';
 import { skippedFileErrors } from '../../app/file-error-events';
 import { track } from '../../app/track';

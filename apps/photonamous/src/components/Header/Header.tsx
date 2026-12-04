@@ -8,8 +8,8 @@ import { Cloud02Off } from '../../icons/Cloud02Off';
 import { useUi } from '../../app/store';
 import { clearPreviewCache } from '../../app/preview-cache';
 import { useIsMobile } from '../../app/mobile';
-import { Button } from '../Button/Button';
-import { IconButton } from '../IconButton/IconButton';
+import { Button } from '@lopsy/ui/Button';
+import { IconButton } from '@lopsy/ui/IconButton';
 import { ImportButton } from '../ImportButton/ImportButton';
 import { HeaderMenu } from '../HeaderMenu/HeaderMenu';
 import { Popover } from '../Popover/Popover';
@@ -105,7 +105,7 @@ export function Header() {
         {hasProblems && (
           <>
             <span className={styles.problemDot} aria-hidden="true" />
-            <span className={styles.visuallyHidden}>, with problems</span>
+            <span className="sr-only">, with problems</span>
           </>
         )}
       </button>
@@ -119,7 +119,7 @@ export function Header() {
 
   /* The one place sign-in is always offered: everything waiting for it carries on after one press, wherever it is pressed. */
   const signInStatus = (
-    <p className={styles.visuallyHidden} role="status">
+    <p className="sr-only" role="status">
       {signInWords(signIn)}
     </p>
   );
@@ -137,7 +137,7 @@ export function Header() {
           {isLockLost && (
             <span className={styles.lost} role="alert">
               <TriangleAlert size={14} className={styles.lostIcon} />
-              <span className={styles.visuallyHidden}>Opened in another tab</span>
+              <span className="sr-only">Opened in another tab</span>
               <Button size="sm" variant="primary" title="Opened in another tab: reload to work here" onClick={() => location.reload()}>
                 Reload
               </Button>
@@ -198,7 +198,7 @@ export function Header() {
           <Download size={14} />
           <span>
             Export{exportCount > 0 ? ` ${exportCount.toLocaleString()}` : ''}
-            {exportCount > 0 && <span className={styles.visuallyHidden}>{exportCount === 1 ? ' photo' : ' photos'}</span>}
+            {exportCount > 0 && <span className="sr-only">{exportCount === 1 ? ' photo' : ' photos'}</span>}
           </span>
         </Button>
 

@@ -2,10 +2,11 @@ import { useState } from 'react';
 import type { Recipe } from '@lopsy/photos-core/library/recipe';
 import type { Json } from '@lopsy/photos-core/library/types';
 import { ColorField } from '../ColorField/ColorField';
-import { EditSlider } from '../EditSlider/EditSlider';
+import { ControlSlider } from '../ControlSlider/ControlSlider';
 import { fineReadout } from '../EditSlider/readout';
-import { defaultAt, numberAt, rangeOf, type ControlDef, type TabDef } from '../edit-controls';
-import { useTabs } from '../../components/tabs';
+import { numberAt, rangeOf, type ControlDef, type TabDef } from '../edit-controls';
+import { useTabs } from '@lopsy/ui/use-tabs';
+import { SegmentedTabs } from '@lopsy/ui/SegmentedTabs';
 import styles from './TabbedControls.module.css';
 
 export interface TabbedControlsProps {
@@ -49,36 +50,25 @@ export function TabbedControls({ title, tabs, sharedControls = [], recipe, isDis
 
   // Colour controls only: none has a default of the photo's own, so no photo facts are needed.
   const slider = (control: ControlDef) => {
-    const range = rangeOf(control.path);
     // The field sets these two to a tenth: their boxes show and take it.
     const isFine = field !== undefined && (control.path === field.huePath || control.path === field.saturationPath);
     return (
-      <EditSlider
+      <ControlSlider
         key={control.path}
-        label={control.label}
+        control={control}
         value={numberAt(recipe, control.path, null)}
-        min={range.min}
-        max={range.max}
-        step={range.step}
-        defaultValue={defaultAt(control.path, null)}
+        facts={null}
+        readout={isFine ? fineReadout(rangeOf(control.path)) : undefined}
         disabled={isDisabled}
-        onChange={(v) => onChange(control, v)}
-        onCommit={(v) => onCommit(control, v)}
-        {...(control.unit ? { unit: control.unit } : {})}
-        {...(isFine ? fineReadout(range) : {})}
+        onChange={onChange}
+        onCommit={onCommit}
       />
     );
   };
 
   return (
     <>
-      <div className={styles.tabs} role="tablist" aria-label={`${title} tabs`}>
-        {tabs.map((t) => (
-          <button key={t.id} type="button" className={styles.tab} {...tabProps(t.id)}>
-            {t.label}
-          </button>
-        ))}
-      </div>
+      <SegmentedTabs label={`${title} tabs`} tabs={tabs} tabProps={tabProps} />
       <div className={styles.controls} {...panelProps}>
         {field && onFieldChange && onFieldCommit && (
           <ColorField

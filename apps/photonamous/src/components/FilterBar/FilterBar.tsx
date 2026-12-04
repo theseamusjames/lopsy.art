@@ -10,8 +10,8 @@ import { SORT_DESCENDING, SORT_LABELS, sortDirectionLabel, type SortKey } from '
 import { optionValue } from '../../library/option-value';
 
 const SORT_KEYS = Object.keys(SORT_LABELS) as SortKey[];
-import { Button } from '../Button/Button';
-import { IconButton } from '../IconButton/IconButton';
+import { Button } from '@lopsy/ui/Button';
+import { IconButton } from '@lopsy/ui/IconButton';
 import { Popover } from '../Popover/Popover';
 import styles from './FilterBar.module.css';
 
@@ -210,7 +210,7 @@ export function FilterBar() {
             String(n),
             <>
               <span aria-hidden="true">{'★'.repeat(n)}</span>
-              <span className={styles.visuallyHidden}>
+              <span className="sr-only">
                 {n} star{n === 1 ? '' : 's'}
               </span>{' '}
               or more
@@ -408,7 +408,7 @@ export function FilterBar() {
           </select>
         </label>
         <IconButton
-          size="sm"
+          size={24}
           label={sortDirectionLabel(sort)}
           icon={sort.descending ? <ArrowDownWideNarrow size={14} /> : <ArrowUpNarrowWide size={14} />}
           onClick={() => setSort({ ...sort, descending: !sort.descending })}

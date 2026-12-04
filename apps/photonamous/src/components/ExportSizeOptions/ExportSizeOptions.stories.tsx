@@ -2,7 +2,6 @@ import { useState } from 'react';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { DEFAULT_EXPORT_SETTINGS, type ExportSettings } from '@lopsy/photos-core/export/types';
 import { fitExportChoices } from '../../library/export-form';
-import { DEFAULT_EXTRAS } from '../../library/export-size';
 import { SettingsSection } from '../SettingsSection/SettingsSection';
 import { ExportSizeOptions } from './ExportSizeOptions';
 
@@ -14,17 +13,16 @@ export default meta;
 type Story = StoryObj<typeof ExportSizeOptions>;
 
 function Live({ start, deviceNote = null }: { start: ExportSettings; deviceNote?: string | null }) {
-  const [state, setState] = useState(() => fitExportChoices(start, DEFAULT_EXTRAS));
+  const [state, setState] = useState(() => fitExportChoices(start));
   return (
     <SettingsSection title="Size" level={3}>
       {(headingId) => (
         <ExportSizeOptions
-          settings={state.settings}
-          extras={state.extras}
+          settings={state}
           headingId={headingId}
           disabled={false}
           deviceNote={deviceNote}
-          onChange={(patch, extras = {}) => setState((s) => fitExportChoices({ ...s.settings, ...patch }, { ...s.extras, ...extras }))}
+          onChange={(patch) => setState((s) => fitExportChoices({ ...s, ...patch }))}
         />
       )}
     </SettingsSection>

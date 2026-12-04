@@ -4,7 +4,7 @@ import { messageOf } from '@lopsy/photos-core/message-of';
 import { useLibrary } from '../../app/hooks';
 import { showErrorToast, showToast } from '../../app/toasts';
 import { plural } from '../../import/import-summary';
-import { Button } from '../Button/Button';
+import { Button } from '@lopsy/ui/Button';
 
 interface LeftoverActionProps {
   /** A repair's `leftovers`: originals of deleted photos still outside the trash. */

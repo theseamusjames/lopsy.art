@@ -1,8 +1,9 @@
 import { useCallback, useId, useRef, useState, type ReactNode } from 'react';
-import { Check, MoreHorizontal } from 'lucide-react';
-import { IconButton } from '../IconButton/IconButton';
+import { MoreHorizontal } from 'lucide-react';
+import { IconButton } from '@lopsy/ui/IconButton';
 import { useMenuKeys } from '@lopsy/ui/a11y/use-menu-keys';
-import { useMenuSide } from '../menu-side';
+import { Menu, MenuItem } from '@lopsy/ui/Menu';
+import { useMenuSide } from '@lopsy/ui/menu-side';
 import styles from './MoreMenu.module.css';
 
 export interface MoreMenuItem {
@@ -23,7 +24,7 @@ interface MoreMenuProps {
 }
 
 /** The menu's width as MoreMenu.module.css sets it, for choosing its side. */
-const MENU_WIDTH = 240;
+const MENU_WIDTH = 260;
 
 /** The grid toolbar's less used commands, each with its words. */
 export function MoreMenu({ items }: MoreMenuProps) {
@@ -31,7 +32,7 @@ export function MoreMenu({ items }: MoreMenuProps) {
   const close = useCallback(() => setOpen(false), []);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuId = useId();
-  const { menuRef, onMenuKeyDown, onTriggerKeyDown } = useMenuKeys({ isOpen: open, onClose: close, onOpen: () => setOpen(true), triggerRef });
+  const keys = useMenuKeys({ isOpen: open, onClose: close, onOpen: () => setOpen(true), triggerRef });
   const side = useMenuSide(triggerRef, open, MENU_WIDTH);
   return (
     <div className={styles.anchor}>
@@ -44,37 +45,27 @@ export function MoreMenu({ items }: MoreMenuProps) {
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
         onClick={() => setOpen((o) => !o)}
-        onKeyDown={onTriggerKeyDown}
+        onKeyDown={keys.onTriggerKeyDown}
       />
       {open && (
-        <div ref={menuRef} id={menuId} className={styles.menu} data-side={side} role="menu" aria-label="More" tabIndex={-1} onKeyDown={onMenuKeyDown}>
+        <Menu keys={keys} label="More" id={menuId} className={styles.menu} placement={{ opens: 'down', side }}>
           {items.map((item) => (
-            <button
+            <MenuItem
               key={item.label}
-              type="button"
-              role={item.checked === undefined ? 'menuitem' : 'menuitemcheckbox'}
-              aria-checked={item.checked}
-              aria-disabled={item.disabled || undefined}
-              tabIndex={-1}
-              className={styles.item}
-              onClick={() => {
-                if (item.disabled) {
-                  item.onDisabledPress?.();
-                  return;
-                }
+              icon={item.icon}
+              detail={item.hint}
+              disabled={item.disabled}
+              onDisabledPress={item.onDisabledPress}
+              checked={item.checked}
+              onSelect={() => {
                 close();
                 item.run();
               }}
             >
-              <span className={styles.icon}>{item.icon}</span>
-              <span className={styles.text}>
-                <span>{item.label}</span>
-                {item.hint && <span className={styles.hint}>{item.hint}</span>}
-              </span>
-              {item.checked && <Check size={14} className={styles.check} />}
-            </button>
+              {item.label}
+            </MenuItem>
           ))}
-        </div>
+        </Menu>
       )}
     </div>
   );

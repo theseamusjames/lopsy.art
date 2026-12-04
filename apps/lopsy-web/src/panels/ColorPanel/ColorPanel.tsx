@@ -3,7 +3,7 @@ import { ArrowUpDown } from 'lucide-react';
 import { ColorSwatch } from '../../components/ColorSwatch/ColorSwatch';
 import { ColorPicker } from '../../components/ColorPicker/ColorPicker';
 import { Slider } from '@lopsy/ui/Slider';
-import { IconButton } from '../../components/IconButton/IconButton';
+import { IconButton } from '@lopsy/ui/IconButton';
 import { rgbToHex6, hexToRgb } from '../../utils/color';
 import { useToolSettingsStore } from '../../app/tool-settings-store';
 import { useEditorStore } from '../../app/editor-store';
@@ -123,7 +123,7 @@ export function ColorPanel() {
             icon={<ArrowUpDown size={14} />}
             label="Swap Colors (X)"
             onClick={onSwap}
-            size="sm"
+            size={28}
           />
         </div>
         <div className={styles.recentSwatches} data-testid="recent-swatches">

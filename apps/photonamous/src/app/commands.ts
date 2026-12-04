@@ -11,7 +11,7 @@ import { openInLopsy, reportLopsyRefusal } from './lopsy-handoff';
 import { isDevelopable } from '../library/develop-source';
 import { itemAssets, itemForVersion, itemVersionId, nextVersionName, parseItem, versionsByAsset, type ItemId } from '../library/items';
 import type { LibraryCommandId } from '../shortcuts/registry';
-import { useUi, type ViewMode } from './store';
+import { gridColumnsOf, useUi, type ViewMode } from './store';
 import { comparePhotos, type CompareSize } from '../library/compare';
 import { dismissToast, showErrorToast, showToast } from './toasts';
 import { attempt, attemptAsync } from './guard-session';
@@ -630,7 +630,7 @@ export function runCommand(id: LibraryCommandId, orderedIds: readonly AssetId[])
     case 'move-down':
     case 'extend-left':
     case 'extend-right': {
-      const step = ui.mode === 'grid' && (id === 'move-up' || id === 'move-down') ? ui.gridColumns : 1;
+      const step = ui.mode === 'grid' && (id === 'move-up' || id === 'move-down') ? gridColumnsOf(ui) : 1;
       const delta = id === 'move-left' || id === 'move-up' || id === 'extend-left' ? -step : step;
       return ui.setSelection(moveFocus(ui.selection, orderedIds, delta, id.startsWith('extend')));
     }

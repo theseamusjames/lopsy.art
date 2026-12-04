@@ -58,8 +58,8 @@ export function EditSection({ title, isOpen, onToggle, isChanged, actions, hide,
             </button>
           )}
           {/* Said with the heading, outside the button, whose name stays the section's. */}
-          {isChanged && <span className={styles.srOnly}>, in use</span>}
-          {isHidden && <span className={styles.srOnly}>, hidden</span>}
+          {isChanged && <span className="sr-only">, in use</span>}
+          {isHidden && <span className="sr-only">, hidden</span>}
         </h2>
         {/* Beside the heading, not in it: the heading's name stays the section's. */}
         {!titleEditor && titleAction}

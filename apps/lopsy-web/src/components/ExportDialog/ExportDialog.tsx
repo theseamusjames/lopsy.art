@@ -1,7 +1,7 @@
 import { useState, useCallback, useEffect, useRef } from 'react';
 import { useEditorStore } from '../../app/editor-store';
 import { Slider } from '@lopsy/ui/Slider';
-import { Button } from '../Button/Button';
+import { Button } from '@lopsy/ui/Button';
 import {
   type ExportFormat,
   type ExportOptions,

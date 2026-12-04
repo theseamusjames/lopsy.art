@@ -9,7 +9,7 @@ import { useEffect } from 'react';
  * so buttons reached with Tab still keep focus and stay operable.
  * Blurring after the click (rather than preventing focus on mousedown)
  * keeps the normal blur of a focused text field, which is where
- * NumberInput commits typed values.
+ * a number field commits typed values.
  */
 export function releaseToolbarButtonFocus(e: MouseEvent): void {
   if (e.detail === 0) return;

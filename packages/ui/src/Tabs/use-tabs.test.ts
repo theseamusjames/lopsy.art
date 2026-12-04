@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { nextTabIndex } from './tabs';
+import { nextTabIndex } from './use-tabs';
 
 describe('nextTabIndex', () => {
   it('moves with the arrows, wrapping at the ends', () => {

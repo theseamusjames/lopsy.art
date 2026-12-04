@@ -3,6 +3,7 @@ import { Pencil, Plus, Trash2 } from 'lucide-react';
 import type { Area, Recipe } from '@lopsy/photos-core/library/recipe';
 import { AREA_SLIDERS, areaLabel, isAreaInUse, maskKindLabel, selectedComponentOf } from '../area-edit';
 import { areaEffectResetChanges, areaExtras } from '../edit-controls';
+import { InlineNameField } from '@lopsy/ui/InlineNameField';
 import { EditSection } from '../EditSection/EditSection';
 import { ComponentControls } from './ComponentControls';
 import { ComponentList } from './ComponentList';
@@ -43,10 +44,10 @@ export function MaskSection(props: MaskSectionProps) {
   const label = areaLabel(area, index);
   const isOff = isDisabled || isHidden;
 
-  const finishRename = (name: string | null) => {
-    if (name !== null) masks.onRename(area.id, name.trim());
+  /** Ends a rename; from the keyboard (Enter, Escape), focus goes back to the mask's heading. */
+  const endRename = (byKey: boolean) => {
     setRenaming(null);
-    onFocusAfter({ kind: 'area', id: area.id });
+    if (byKey) onFocusAfter({ kind: 'area', id: area.id });
   };
 
   return (
@@ -64,29 +65,21 @@ export function MaskSection(props: MaskSectionProps) {
         }
         titleEditor={
           renaming !== null ? (
-            <form
-              className={styles.rename}
-              onSubmit={(e) => {
-                e.preventDefault();
-                finishRename(renaming);
-              }}
-            >
-              <input
+            <div className={styles.rename}>
+              <InlineNameField
                 className={styles.input}
-                aria-label="Mask name"
-                value={renaming}
+                initial={renaming}
+                label="Mask name"
                 placeholder={label}
-                autoFocus
                 maxLength={60}
-                onChange={(e) => setRenaming(e.currentTarget.value)}
-                onBlur={() => setRenaming(null)}
-                onKeyDown={(e) => {
-                  if (e.key !== 'Escape') return;
-                  e.preventDefault();
-                  finishRename(null);
+                isEmptyAllowed
+                onCommit={(name, byKey) => {
+                  masks.onRename(area.id, name);
+                  endRename(byKey);
                 }}
+                onCancel={endRename}
               />
-            </form>
+            </div>
           ) : undefined
         }
         actions={

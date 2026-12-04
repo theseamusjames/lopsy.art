@@ -1,6 +1,6 @@
 import { useId, useRef, type ReactNode } from 'react';
 import { ArrowLeft } from 'lucide-react';
-import { Button } from '../../components/Button/Button';
+import { Button } from '@lopsy/ui/Button';
 import { useDocumentTitle, useFocusOnOpen } from '../edit-page';
 import { useShortcuts } from '../../shortcuts/dispatcher';
 import styles from './EditNotice.module.css';

@@ -1,6 +1,6 @@
 /**
- * The tabs pattern (WCAG 4.1.2, 2.1.1), for the Edit view's tabbed groups
- * and the sections of Settings: one tab stop for the tab list, arrow keys,
+ * The tabs pattern (WCAG 4.1.2, 2.1.1), for a tab list and its panel (in Photonamous the Edit view's tabbed groups
+ * and the sections of Settings; Lopsy's adjustment channels): one tab stop for the tab list, arrow keys,
  * Home and End between tabs, each tab naming the panel it controls.
  */
 

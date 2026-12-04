@@ -10,7 +10,7 @@ import { LIMITS } from '@lopsy/photos-core/library/validate';
 import { formatBytes } from '../../import/import-summary';
 import { formatCamera, formatCaptureTime, formatDimensions, formatExposure, formatName } from '../../library/format';
 import { albumItemIds, parseItem } from '../../library/items';
-import { Button } from '../Button/Button';
+import { Button } from '@lopsy/ui/Button';
 import { LabelPicker } from '../LabelPicker/LabelPicker';
 import { Stars } from '../Stars/Stars';
 import styles from './InfoPanel.module.css';

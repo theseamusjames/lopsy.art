@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { Button } from '../../components/Button/Button';
+import { Button } from '@lopsy/ui/Button';
 import { Modal } from '../../components/Modal/Modal';
 import { messageOf } from '@lopsy/photos-core/message-of';
 import styles from './RemoveProfileDialog.module.css';

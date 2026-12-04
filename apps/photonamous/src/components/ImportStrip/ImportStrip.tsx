@@ -6,8 +6,8 @@ import { startImportJob } from '../../app/import-job';
 import { endedCleanly, estimateLeft, importedPairHalves, importHeadline, importStats, signInHeadline } from '../../import/import-progress';
 import { plural } from '../../import/import-summary';
 import type { ImportJob } from '@lopsy/photos-core/import/types';
-import { Button } from '../Button/Button';
-import { IconButton } from '../IconButton/IconButton';
+import { Button } from '@lopsy/ui/Button';
+import { IconButton } from '@lopsy/ui/IconButton';
 import { announceImport, type Announced, type ImportFacts } from './import-announcer';
 import { reconnect, useReconnecting } from '../../app/reconnect';
 import { itemMessage } from '@lopsy/photos-core/import/item';
@@ -94,10 +94,10 @@ export function ImportStrip() {
   // A clean end needs no row of its own: `startImportJob` shows its toast and clears the job.
   const voice = (
     <>
-      <p className={styles.visuallyHidden} role="status">
+      <p className="sr-only" role="status">
         {said?.announced.polite ?? ''}
       </p>
-      <p className={styles.visuallyHidden} role="alert">
+      <p className="sr-only" role="alert">
         {said?.announced.alert ?? ''}
       </p>
     </>
@@ -163,7 +163,7 @@ export function ImportStrip() {
               Stop
             </Button>
           ) : waiting > 0 ? null : (
-            <IconButton size="sm" label="Dismiss" icon={<X size={14} />} onClick={() => setImportJob(null)} />
+            <IconButton size={24} label="Dismiss" icon={<X size={14} />} onClick={() => setImportJob(null)} />
           )}
         </div>
         {!progress.finished && (

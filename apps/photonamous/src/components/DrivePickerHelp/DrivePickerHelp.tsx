@@ -1,4 +1,4 @@
-import { Button } from '../Button/Button';
+import { Button } from '@lopsy/ui/Button';
 import styles from './DrivePickerHelp.module.css';
 
 export interface DrivePickerHelpProps {

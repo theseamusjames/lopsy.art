@@ -7,6 +7,7 @@
  */
 
 import { isSameAspect, type CustomRatio } from '../engine/crop';
+import { storedValue } from '../app/stored-value';
 
 /** The largest side a ratio takes: room for a photo's pixel size typed as its ratio. */
 export const RATIO_TERM_MAX = 10000;
@@ -133,21 +134,17 @@ export function withRecentRatio(ratios: readonly CustomRatio[], ratio: CustomRat
   return [ratio, ...ratios.filter((r) => !isSameShape(r, ratio))].slice(0, RECENT_RATIOS);
 }
 
+const customRatios = storedValue<readonly CustomRatio[]>(CUSTOM_RATIOS_KEY, parseCustomRatios, (ratios) =>
+  JSON.stringify(ratios.map((r) => ({ width: r.width, height: r.height }))),
+);
+
 export function loadCustomRatios(): readonly CustomRatio[] {
-  try {
-    return parseCustomRatios(localStorage.getItem(CUSTOM_RATIOS_KEY));
-  } catch {
-    return [];
-  }
+  return customRatios.read();
 }
 
 /** Remembers a typed ratio as the newest, and gives back the list as it now is. */
 export function rememberCustomRatio(ratio: CustomRatio): readonly CustomRatio[] {
   const next = withRecentRatio(loadCustomRatios(), ratio);
-  try {
-    localStorage.setItem(CUSTOM_RATIOS_KEY, JSON.stringify(next.map((r) => ({ width: r.width, height: r.height }))));
-  } catch {
-    // Blocked storage: the ratio lasts until the crop closes.
-  }
+  customRatios.write(next);
   return next;
 }

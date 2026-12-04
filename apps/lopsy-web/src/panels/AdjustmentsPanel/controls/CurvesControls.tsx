@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useTabs } from '@lopsy/ui/use-tabs';
 import { CurveEditor } from '../../../components/CurveEditor/CurveEditor';
 import { useGroupHistogram } from '../useGroupHistogram';
 import {
@@ -46,6 +47,7 @@ export function CurvesControls({ node, onChange }: NodeControlProps<CurvesNode>)
   const points = curves[channel];
   const isIdentity = isIdentityCurve(points);
   const channels: CurveChannel[] = hasChannels ? ['rgb', 'r', 'g', 'b'] : ['rgb'];
+  const { tabProps, panelProps } = useTabs(channels, channel, setChannel);
 
   const handleCurveChange = (ch: CurveChannel, pts: CurvePoint[]) => {
     onChange({ curves: { ...curves, [ch]: pts } });
@@ -63,11 +65,9 @@ export function CurvesControls({ node, onChange }: NodeControlProps<CurvesNode>)
             <button
               key={c}
               type="button"
-              role="tab"
-              aria-selected={channel === c}
+              {...tabProps(c)}
               className={`${styles.channelTab} ${channel === c ? styles.channelTabActive : ''}`}
               style={{ '--channel-color': CHANNEL_TAB_COLORS[c] } as React.CSSProperties}
-              onClick={() => setChannel(c)}
             >
               {CHANNEL_LABELS[c]}
             </button>
@@ -82,13 +82,15 @@ export function CurvesControls({ node, onChange }: NodeControlProps<CurvesNode>)
           Reset
         </button>
       </div>
-      <CurveEditor
-        points={points}
-        color={CHANNEL_COLORS[channel]}
-        onChange={(pts) => handleCurveChange(channel, pts)}
-        histogram={histogram}
-        channel={channel}
-      />
+      <div {...panelProps}>
+        <CurveEditor
+          points={points}
+          color={CHANNEL_COLORS[channel]}
+          onChange={(pts) => handleCurveChange(channel, pts)}
+          histogram={histogram}
+          channel={channel}
+        />
+      </div>
     </div>
   );
 }

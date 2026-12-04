@@ -7,6 +7,8 @@
  * 2.1.1), and a click sends it to the other end of the stage (2.5.7).
  */
 
+import { storedValue } from '../app/stored-value';
+
 /** 0 puts the bar against the stage's left (x) or top (y) margin, 1 against the right or bottom one. */
 export interface BarPlace {
   readonly x: number;
@@ -102,18 +104,12 @@ export function parseBarPlace(raw: string | null): BarPlace | null {
   }
 }
 
+const barPlace = storedValue<BarPlace | null>(BAR_PLACE_KEY, parseBarPlace, (place) => JSON.stringify(place === null ? null : { x: place.x, y: place.y }));
+
 export function loadBarPlace(): BarPlace | null {
-  try {
-    return parseBarPlace(localStorage.getItem(BAR_PLACE_KEY));
-  } catch {
-    return null;
-  }
+  return barPlace.read();
 }
 
 export function saveBarPlace(place: BarPlace): void {
-  try {
-    localStorage.setItem(BAR_PLACE_KEY, JSON.stringify({ x: place.x, y: place.y }));
-  } catch {
-    // Blocked storage: the place lasts until the crop closes.
-  }
+  barPlace.write(place);
 }

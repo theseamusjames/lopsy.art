@@ -1,6 +1,6 @@
 import { useRef, type PointerEvent } from 'react';
 import { clientToDoc, docScale, docToStage, type ClientOrigin, type StageGeometry } from '../stage-point';
-import { usePointerDrag } from '../../components/use-pointer-drag';
+import { usePointerDrag } from '@lopsy/ui/hooks/use-pointer-drag';
 import type { LinearGeometry, RadialGeometry } from '@lopsy/photos-core/library/recipe';
 import { linearFromDoc, linearToDoc, radialFromDoc, radialToDoc, type AreaFrame, type Point } from '../../engine/areas';
 import { dragLinear, dragRadial, ellipseAxes, type LinearHandle, type RadialHandle } from '../area-edit';

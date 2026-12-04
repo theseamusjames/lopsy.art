@@ -83,7 +83,9 @@ describe('exportPreviewKey', () => {
     expect(exportPreviewKey(blank, 'fit', null)).toBe(base);
   });
 });
-import { DEFAULT_EXTRAS } from './export-size';
+
+/** The size and packing fields at their defaults, spread into settings. */
+const EXTRAS = { size: { mode: 'original' as const }, allowEnlarge: false, pngDepth: 16 as const, zip: true };
 
 describe('export form', () => {
   it('offers Rec. 2020 and ProPhoto for the 16-bit files only, Adobe RGB for every print file', () => {
@@ -119,7 +121,7 @@ describe('WebP in the export form', () => {
     expect(offeredColorSpaces('webp')).toEqual(['srgb', 'display-p3']);
     expect(fixedColorWords('webp')).toBeNull();
     expect(sizeChoicesFor('webp', 'long')).toEqual({ canChoose: true, offersEnlarge: true, note: null });
-    expect(fitExportChoices({ ...DEFAULT_EXPORT_SETTINGS, format: 'webp', colorSpace: 'rec2020' }, DEFAULT_EXTRAS).settings.colorSpace).toBe('srgb');
+    expect(fitExportChoices({ ...DEFAULT_EXPORT_SETTINGS, format: 'webp', colorSpace: 'rec2020', ...EXTRAS }).colorSpace).toBe('srgb');
   });
 
   it('says why WebP is not offered only once the browser has said it cannot write it', () => {
@@ -134,7 +136,7 @@ describe('WebP in the export form', () => {
     const huge = { ...keep, frame: { canvas: { width: 16384, height: 6000 }, background: '#ffffff', border: null } };
     expect(problemGroup(huge)).toBe('size');
     const photo = { width: 6000, height: 4000 };
-    expect(estimateExportBytes([photo], keep, DEFAULT_EXTRAS)).toBeLessThan(estimateExportBytes([photo], DEFAULT_EXPORT_SETTINGS, DEFAULT_EXTRAS));
+    expect(estimateExportBytes([photo], { ...keep, ...EXTRAS })).toBeLessThan(estimateExportBytes([photo], { ...DEFAULT_EXPORT_SETTINGS, ...EXTRAS }));
   });
 });
 
@@ -179,16 +181,16 @@ describe('the size choices in the export form', () => {
   });
 
   it('keeps an HDR format at the size asked for, without enlarging', () => {
-    const extras = { ...DEFAULT_EXTRAS, size: { mode: 'long' as const, px: 2000 }, allowEnlarge: true };
-    const png = fitExportChoices({ ...DEFAULT_EXPORT_SETTINGS, format: 'hdr-png' }, extras);
-    expect(png.extras).toMatchObject({ size: { mode: 'long', px: 2000 }, allowEnlarge: false });
-    expect(png.settings).toMatchObject({ colorSpace: 'rec2020', size: { mode: 'long', px: 2000 }, allowEnlarge: false });
-    const jpeg = fitExportChoices({ ...DEFAULT_EXPORT_SETTINGS, format: 'hdr-jpeg' }, { ...extras, size: { mode: 'megapixels', mp: 12 } });
-    expect(jpeg.extras).toMatchObject({ size: { mode: 'megapixels', mp: 12 }, allowEnlarge: false });
-    expect(jpeg.settings).toMatchObject({ size: { mode: 'megapixels', mp: 12 }, allowEnlarge: false });
-    const tiff = fitExportChoices({ ...DEFAULT_EXPORT_SETTINGS, format: 'tiff' }, extras);
-    expect(tiff.extras).toMatchObject({ size: { mode: 'original' }, allowEnlarge: false });
-    expect(fitExportChoices({ ...DEFAULT_EXPORT_SETTINGS, format: 'jpeg' }, extras).extras.allowEnlarge).toBe(true);
+    const extras = { ...EXTRAS, size: { mode: 'long' as const, px: 2000 }, allowEnlarge: true };
+    const png = fitExportChoices({ ...DEFAULT_EXPORT_SETTINGS, format: 'hdr-png', ...extras });
+    expect(png).toMatchObject({ size: { mode: 'long', px: 2000 }, allowEnlarge: false });
+    expect(png).toMatchObject({ colorSpace: 'rec2020', size: { mode: 'long', px: 2000 }, allowEnlarge: false });
+    const jpeg = fitExportChoices({ ...DEFAULT_EXPORT_SETTINGS, format: 'hdr-jpeg', ...{ ...extras, size: { mode: 'megapixels', mp: 12 } } });
+    expect(jpeg).toMatchObject({ size: { mode: 'megapixels', mp: 12 }, allowEnlarge: false });
+    expect(jpeg).toMatchObject({ size: { mode: 'megapixels', mp: 12 }, allowEnlarge: false });
+    const tiff = fitExportChoices({ ...DEFAULT_EXPORT_SETTINGS, format: 'tiff', ...extras });
+    expect(tiff).toMatchObject({ size: { mode: 'original' }, allowEnlarge: false });
+    expect(fitExportChoices({ ...DEFAULT_EXPORT_SETTINGS, format: 'jpeg', ...extras }).allowEnlarge).toBe(true);
   });
 });
 
@@ -197,41 +199,41 @@ describe('deviceSizeNote', () => {
   const small = { width: 6000, height: 4000 };
 
   it('names the largest size this device can export of one photo larger than its textures', () => {
-    expect(deviceSizeNote([q2], 8192, 'jpeg', DEFAULT_EXTRAS)).toBe(
+    expect(deviceSizeNote([q2], 8192, { format: 'jpeg', ...EXTRAS })).toBe(
       'This photo is 8368 × 5584 pixels, more than this device’s graphics can edit (8190 on a side). ' +
         'The largest this device can export of it is 8190 × 5465, a crop smaller in proportion.',
     );
-    expect(deviceSizeNote([q2], 8192, 'tiff', { ...DEFAULT_EXTRAS, size: { mode: 'long', px: 2048 } })).toContain('8190 × 5465');
+    expect(deviceSizeNote([q2], 8192, { format: 'tiff', ...{ ...EXTRAS, size: { mode: 'long', px: 2048 } } })).toContain('8190 × 5465');
   });
 
   it('says nothing when the photos fit, the size asked for fits, or the limit is unknown', () => {
-    expect(deviceSizeNote([small], 8192, 'jpeg', DEFAULT_EXTRAS)).toBeNull();
-    expect(deviceSizeNote([q2], 16384, 'png', DEFAULT_EXTRAS)).toBeNull();
-    expect(deviceSizeNote([q2], 8192, 'jpeg', { ...DEFAULT_EXTRAS, size: { mode: 'long', px: 4096 } })).toBeNull();
-    expect(deviceSizeNote([q2], null, 'jpeg', DEFAULT_EXTRAS)).toBeNull();
-    expect(deviceSizeNote([null], 8192, 'jpeg', DEFAULT_EXTRAS)).toBeNull();
+    expect(deviceSizeNote([small], 8192, { format: 'jpeg', ...EXTRAS })).toBeNull();
+    expect(deviceSizeNote([q2], 16384, { format: 'png', ...EXTRAS })).toBeNull();
+    expect(deviceSizeNote([q2], 8192, { format: 'jpeg', ...{ ...EXTRAS, size: { mode: 'long', px: 4096 } } })).toBeNull();
+    expect(deviceSizeNote([q2], null, { format: 'jpeg', ...EXTRAS })).toBeNull();
+    expect(deviceSizeNote([null], 8192, { format: 'jpeg', ...EXTRAS })).toBeNull();
   });
 
   it('says a photo larger than the textures is exported a part at a time where the engine makes tiles', () => {
-    expect(deviceSizeNote([q2], 8192, 'jpeg', DEFAULT_EXTRAS, true)).toBe(
+    expect(deviceSizeNote([q2], 8192, { format: 'jpeg', ...EXTRAS }, true)).toBe(
       'This photo is 8368 × 5584 pixels, more than this device’s graphics can edit at once (8190 on a side). It is exported at its full size, a part at a time.',
     );
-    expect(deviceSizeNote([q2], 8192, 'png', { ...DEFAULT_EXTRAS, size: { mode: 'long', px: 8300 } }, true)).toBe(
+    expect(deviceSizeNote([q2], 8192, { format: 'png', ...{ ...EXTRAS, size: { mode: 'long', px: 8300 } } }, true)).toBe(
       'This photo is 8368 × 5584 pixels, more than this device’s graphics can edit at once (8190 on a side). It is exported a part at a time.',
     );
-    expect(deviceSizeNote([q2], 8192, 'tiff', DEFAULT_EXTRAS, true)).toContain('at its full size, a part at a time');
-    expect(deviceSizeNote([q2], 8192, 'hdr-png', DEFAULT_EXTRAS, true)).toContain('at its full size, a part at a time');
-    expect(deviceSizeNote([q2], 8192, 'hdr-jpeg', { ...DEFAULT_EXTRAS, size: { mode: 'long', px: 8300 } }, true)).toContain(
+    expect(deviceSizeNote([q2], 8192, { format: 'tiff', ...EXTRAS }, true)).toContain('at its full size, a part at a time');
+    expect(deviceSizeNote([q2], 8192, { format: 'hdr-png', ...EXTRAS }, true)).toContain('at its full size, a part at a time');
+    expect(deviceSizeNote([q2], 8192, { format: 'hdr-jpeg', ...{ ...EXTRAS, size: { mode: 'long', px: 8300 } } }, true)).toContain(
       'An HDR file is made a part at a time only at its full size; smaller, the largest this device can make is 8190 × 5465.',
     );
-    expect(deviceSizeNote([q2, { width: 9000, height: 6000 }], 8192, 'jpeg', DEFAULT_EXTRAS, true)).toBe(
+    expect(deviceSizeNote([q2, { width: 9000, height: 6000 }], 8192, { format: 'jpeg', ...EXTRAS }, true)).toBe(
       '2 of these photos are more than this device’s graphics can edit at once (8190 pixels on a side), so each is exported a part at a time.',
     );
-    expect(deviceSizeNote([q2], 8192, 'jpeg', { ...DEFAULT_EXTRAS, size: { mode: 'long', px: 4096 } }, true)).toBeNull();
+    expect(deviceSizeNote([q2], 8192, { format: 'jpeg', ...{ ...EXTRAS, size: { mode: 'long', px: 4096 } } }, true)).toBeNull();
   });
 
   it('counts the photos it affects among several, and says an enlargement is made from the largest size', () => {
-    const note = deviceSizeNote([q2, small, { width: 9000, height: 6000 }], 8192, 'png', { ...DEFAULT_EXTRAS, size: { mode: 'long', px: 9000 }, allowEnlarge: true });
+    const note = deviceSizeNote([q2, small, { width: 9000, height: 6000 }], 8192, { format: 'png', ...{ ...EXTRAS, size: { mode: 'long', px: 9000 }, allowEnlarge: true } });
     expect(note).toBe(
       '2 of these photos are more than this device’s graphics can edit (8190 pixels on a side), so each is exported at most 8190 pixels on its long edge, ' +
         'a crop smaller in proportion. Larger sizes are enlarged from that.',
@@ -245,20 +247,20 @@ describe('a border and a fixed size in the dialog', () => {
   const extras = { size: { mode: 'original' as const }, allowEnlarge: false, pngDepth: 16 as const, zip: true };
 
   it('the Size field shows a fixed size when the frame has one', () => {
-    expect(sizeModeOf({}, extras)).toBe('original');
-    expect(sizeModeOf({ frame: { canvas, background: '#ffffff', border: null } }, extras)).toBe('fixed');
-    expect(sizeModeOf({ frame: { canvas: null, background: '#ffffff', border } }, { size: { mode: 'long', px: 2048 } })).toBe('long');
+    expect(sizeModeOf({ ...{}, ...extras })).toBe('original');
+    expect(sizeModeOf({ ...{ frame: { canvas, background: '#ffffff', border: null } }, ...extras })).toBe('fixed');
+    expect(sizeModeOf({ ...{ frame: { canvas: null, background: '#ffffff', border } }, ...{ size: { mode: 'long', px: 2048 } } })).toBe('long');
   });
 
   it('a TIFF keeps its border and drops a fixed size; a frame that draws nothing goes', () => {
     const framed = { ...DEFAULT_EXPORT_SETTINGS, format: 'tiff' as const, frame: { canvas, background: '#ffffff', border } };
-    expect(fitExportChoices(framed, extras).settings.frame).toEqual({ canvas: null, background: '#ffffff', border });
+    expect(fitExportChoices({ ...framed, ...extras }).frame).toEqual({ canvas: null, background: '#ffffff', border });
     const fixedOnly = { ...framed, frame: { canvas, background: '#ffffff', border: null } };
-    expect('frame' in fitExportChoices(fixedOnly, extras).settings).toBe(false);
+    expect('frame' in fitExportChoices({ ...fixedOnly, ...extras })).toBe(false);
     const jpeg = { ...framed, format: 'jpeg' as const };
-    expect(fitExportChoices(jpeg, extras).settings.frame).toEqual(jpeg.frame);
+    expect(fitExportChoices({ ...jpeg, ...extras }).frame).toEqual(jpeg.frame);
     const empty = { ...DEFAULT_EXPORT_SETTINGS, frame: { canvas: null, background: '#000000', border: null } };
-    expect('frame' in fitExportChoices(empty, extras).settings).toBe(false);
+    expect('frame' in fitExportChoices({ ...empty, ...extras })).toBe(false);
   });
 
   it('says a PNG at another size than the original is 8-bit', () => {
@@ -275,36 +277,36 @@ describe('a border and a fixed size in the dialog', () => {
     const small = { width: 3000, height: 2000 };
     const bordered = { canvas: null, background: '#ffffff', border };
     // No frame, no photo over the limit, or a limit unknown: nothing to say.
-    expect(framedDeviceNote([big], 8192, 'jpeg', extras, undefined)).toBeNull();
-    expect(framedDeviceNote([small], 8192, 'jpeg', extras, bordered)).toBeNull();
-    expect(framedDeviceNote([big], null, 'jpeg', extras, bordered)).toBeNull();
-    const one = framedDeviceNote([big], 8192, 'jpeg', extras, bordered);
+    expect(framedDeviceNote([big], 8192, { format: 'jpeg', ...extras })).toBeNull();
+    expect(framedDeviceNote([small], 8192, { format: 'jpeg', ...extras, frame: bordered })).toBeNull();
+    expect(framedDeviceNote([big], null, { format: 'jpeg', ...extras, frame: bordered })).toBeNull();
+    const one = framedDeviceNote([big], 8192, { format: 'jpeg', ...extras, frame: bordered });
     expect(one).toMatch(/12000 × 8000/);
     expect(one).toMatch(/not a part at a time/);
     // A fixed size holds the photo far smaller than the held image: nothing is lost.
-    expect(framedDeviceNote([big], 8192, 'jpeg', extras, { canvas, background: '#ffffff', border })).toBeNull();
+    expect(framedDeviceNote([big], 8192, { format: 'jpeg', ...extras, frame: { canvas, background: '#ffffff', border } })).toBeNull();
     // So does a small size asked for.
-    expect(framedDeviceNote([big], 8192, 'jpeg', { size: { mode: 'long', px: 2048 }, allowEnlarge: false }, bordered)).toBeNull();
-    expect(framedDeviceNote([big, small, big], 8192, 'jpeg', extras, bordered)).toMatch(/^2 of these photos are/);
+    expect(framedDeviceNote([big], 8192, { format: 'jpeg', ...{ size: { mode: 'long', px: 2048 }, allowEnlarge: false }, frame: bordered })).toBeNull();
+    expect(framedDeviceNote([big, small, big], 8192, { format: 'jpeg', ...extras, frame: bordered })).toMatch(/^2 of these photos are/);
     // A TIFF is always the full size, whatever the size setting says.
-    expect(framedDeviceNote([big], 8192, 'tiff', { size: { mode: 'long', px: 2048 }, allowEnlarge: false }, bordered)).not.toBeNull();
+    expect(framedDeviceNote([big], 8192, { format: 'tiff', ...{ size: { mode: 'long', px: 2048 }, allowEnlarge: false }, frame: bordered })).not.toBeNull();
   });
 
   it('estimates an export’s size well enough to tell small from large', () => {
     const photo = { width: 6000, height: 4000 };
-    const jpeg = estimateExportBytes([photo], DEFAULT_EXPORT_SETTINGS, extras);
+    const jpeg = estimateExportBytes([photo], { ...DEFAULT_EXPORT_SETTINGS, ...extras });
     expect(jpeg).toBeGreaterThan(5e6);
     expect(jpeg).toBeLessThan(30e6);
-    expect(estimateExportBytes([photo, photo], DEFAULT_EXPORT_SETTINGS, extras)).toBe(2 * jpeg);
-    expect(estimateExportBytes([null], DEFAULT_EXPORT_SETTINGS, extras)).toBe(jpeg);
-    const tiff = estimateExportBytes([photo], { ...DEFAULT_EXPORT_SETTINGS, format: 'tiff' }, { ...extras, size: { mode: 'long', px: 100 } });
+    expect(estimateExportBytes([photo, photo], { ...DEFAULT_EXPORT_SETTINGS, ...extras })).toBe(2 * jpeg);
+    expect(estimateExportBytes([null], { ...DEFAULT_EXPORT_SETTINGS, ...extras })).toBe(jpeg);
+    const tiff = estimateExportBytes([photo], { ...DEFAULT_EXPORT_SETTINGS, format: 'tiff', ...{ ...extras, size: { mode: 'long', px: 100 } } });
     expect(tiff).toBeGreaterThan(100e6);
-    const fixed = estimateExportBytes([photo], { ...DEFAULT_EXPORT_SETTINGS, frame: { canvas, background: '#ffffff', border: null } }, extras);
+    const fixed = estimateExportBytes([photo], { ...{ ...DEFAULT_EXPORT_SETTINGS, frame: { canvas, background: '#ffffff', border: null } }, ...extras });
     expect(fixed).toBeLessThan(2e6);
     // A 16-bit PNG at a fixed size is written in 8 bits.
     const png = { ...DEFAULT_EXPORT_SETTINGS, format: 'png' as const };
-    const png16 = estimateExportBytes([photo], png, extras);
-    const pngFixed = estimateExportBytes([photo], { ...png, frame: { canvas, background: '#ffffff', border: null } }, extras);
+    const png16 = estimateExportBytes([photo], { ...png, ...extras });
+    const pngFixed = estimateExportBytes([photo], { ...{ ...png, frame: { canvas, background: '#ffffff', border: null } }, ...extras });
     expect(pngFixed).toBe(Math.round(1080 * 1350 * 2.5));
     expect(png16).toBe(Math.round(24e6 * 5.5));
   });
@@ -317,16 +319,16 @@ describe('Rec. 2020 and a PNG that is not at its original size', () => {
     expect(offeredColorSpaces('png', 16, true)).toContain('rec2020');
     expect(offeredColorSpaces('png', 16, false)).toEqual(['srgb', 'display-p3', 'adobe-rgb']);
     expect(offeredColorSpaces('tiff', 16, false)).toContain('rec2020');
-    expect(isOriginalSize(png, extras)).toBe(true);
-    expect(isOriginalSize(png, { ...extras, size: { mode: 'long', px: 2048 } })).toBe(false);
-    expect(isOriginalSize({ frame: { canvas: { width: 1080, height: 1080 }, background: '#ffffff', border: null } }, extras)).toBe(false);
+    expect(isOriginalSize({ ...png, ...extras })).toBe(true);
+    expect(isOriginalSize({ ...png, ...{ ...extras, size: { mode: 'long', px: 2048 } } })).toBe(false);
+    expect(isOriginalSize({ ...{ frame: { canvas: { width: 1080, height: 1080 }, background: '#ffffff', border: null } }, ...extras })).toBe(false);
   });
 
   it('falls back to a space the file can hold when the size changes', () => {
-    expect(fitExportChoices(png, extras).settings.colorSpace).toBe('rec2020');
-    expect(fitExportChoices(png, { ...extras, size: { mode: 'long', px: 2048 } }).settings.colorSpace).toBe('srgb');
+    expect(fitExportChoices({ ...png, ...extras }).colorSpace).toBe('rec2020');
+    expect(fitExportChoices({ ...png, ...{ ...extras, size: { mode: 'long', px: 2048 } } }).colorSpace).toBe('srgb');
     const fixed = { ...png, frame: { canvas: { width: 1080, height: 1080 }, background: '#ffffff', border: null } };
-    expect(fitExportChoices(fixed, extras).settings.colorSpace).toBe('srgb');
+    expect(fitExportChoices({ ...fixed, ...extras }).colorSpace).toBe('srgb');
   });
 });
 
@@ -349,21 +351,21 @@ describe('the sizes the exports will be', () => {
   const photos = [{ width: 6000, height: 4000 }, { width: 4000, height: 6000 }, null, { width: 6000, height: 4000 }];
 
   it('are each photo’s own, sized, or its frame’s', () => {
-    expect(exportFileSizes(photos, DEFAULT_EXPORT_SETTINGS, extras)).toEqual([{ width: 6000, height: 4000 }, { width: 4000, height: 6000 }, null, { width: 6000, height: 4000 }]);
-    expect(exportFileSizes(photos, DEFAULT_EXPORT_SETTINGS, { ...extras, size: { mode: 'long', px: 3000 } })[1]).toEqual({ width: 2000, height: 3000 });
+    expect(exportFileSizes(photos, { ...DEFAULT_EXPORT_SETTINGS, ...extras })).toEqual([{ width: 6000, height: 4000 }, { width: 4000, height: 6000 }, null, { width: 6000, height: 4000 }]);
+    expect(exportFileSizes(photos, { ...DEFAULT_EXPORT_SETTINGS, ...{ ...extras, size: { mode: 'long', px: 3000 } } })[1]).toEqual({ width: 2000, height: 3000 });
     const fixed = { ...DEFAULT_EXPORT_SETTINGS, frame: { canvas: { width: 1080, height: 1350 }, background: '#ffffff', border: null } };
-    expect(exportFileSizes(photos, fixed, extras)).toEqual([{ width: 1080, height: 1350 }, { width: 1080, height: 1350 }, null, { width: 1080, height: 1350 }]);
+    expect(exportFileSizes(photos, { ...fixed, ...extras })).toEqual([{ width: 1080, height: 1350 }, { width: 1080, height: 1350 }, null, { width: 1080, height: 1350 }]);
     const bordered = { ...DEFAULT_EXPORT_SETTINGS, frame: { canvas: null, background: '#ffffff', border: { size: 100, unit: 'px' as const, color: '#ffffff', outerRadius: 0, innerRadius: 0, filmEdge: false } } };
-    expect(exportFileSizes(photos, bordered, extras)[0]).toEqual({ width: 6200, height: 4200 });
+    expect(exportFileSizes(photos, { ...bordered, ...extras })[0]).toEqual({ width: 6200, height: 4200 });
     // A TIFF is the full size whatever the size setting says.
-    expect(exportFileSizes(photos, { ...DEFAULT_EXPORT_SETTINGS, format: 'tiff' }, { ...extras, size: { mode: 'long', px: 100 } })[0]).toEqual({ width: 6000, height: 4000 });
+    expect(exportFileSizes(photos, { ...DEFAULT_EXPORT_SETTINGS, format: 'tiff', ...{ ...extras, size: { mode: 'long', px: 100 } } })[0]).toEqual({ width: 6000, height: 4000 });
   });
 
   it('are said once each, in order, with a bar between', () => {
     expect(sizesLine([])).toBe('');
     expect(sizesLine([null])).toBe('');
     expect(sizesLine([{ width: 1080, height: 1350 }, { width: 1080, height: 1350 }])).toBe('1080 × 1350');
-    expect(sizesLine(exportFileSizes(photos, DEFAULT_EXPORT_SETTINGS, extras))).toBe('6000 × 4000 | 4000 × 6000');
+    expect(sizesLine(exportFileSizes(photos, { ...DEFAULT_EXPORT_SETTINGS, ...extras }))).toBe('6000 × 4000 | 4000 × 6000');
     const many = [1, 2, 3, 4, 5].map((n) => ({ width: n * 100, height: 50 }));
     expect(sizesLine(many)).toBe('100 × 50 | 200 × 50 | 300 × 50 | 2 more');
   });

@@ -19,8 +19,11 @@ import { LibraryLockLostError, LOCK_LOST_MESSAGE } from '@lopsy/photos-core/libr
 import { LibraryReadOnlyError } from '@lopsy/photos-core/library/session';
 import { NewerPipelineError } from '@lopsy/photos-core/library/pipeline';
 
-/** The session methods that change the library. */
-export const COMMANDS: ReadonlySet<string> = new Set([
+/** The session's members that are functions. */
+type SessionMethod = { [K in keyof LibrarySession]-?: LibrarySession[K] extends (...args: never[]) => unknown ? K : never }[keyof LibrarySession];
+
+/** The session methods that change the library: a refusal of any of them is said once and stops the command. */
+const COMMAND_LIST = [
   'addAsset',
   'setMarks',
   'setKeyword',
@@ -45,6 +48,7 @@ export const COMMANDS: ReadonlySet<string> = new Set([
   'goTo',
   'batch',
   'setSetting',
+  'setAssetFacts',
   'applyRecipeValues',
   'savePreset',
   'renamePreset',
@@ -52,7 +56,40 @@ export const COMMANDS: ReadonlySet<string> = new Set([
   'saveExportPreset',
   'renameExportPreset',
   'deleteExportPreset',
-]);
+] as const satisfies readonly SessionMethod[];
+
+/**
+ * The others, passed through as they are: reads, subscriptions, closing,
+ * and the camera profiles, which the backend writes on the unguarded session.
+ */
+const PASSED_THROUGH = [
+  'getView',
+  'subscribe',
+  'history',
+  'libraryHistory',
+  'libraryStep',
+  'withoutLibraryHistory',
+  'whenDurable',
+  'syncNow',
+  'getSyncStatus',
+  'subscribeSync',
+  'listCameraProfiles',
+  'readCameraProfile',
+  'addCameraProfile',
+  'removeCameraProfile',
+  'close',
+] as const satisfies readonly SessionMethod[];
+
+/** Every session method is one or the other: a method added to LibrarySession fails to compile until it is listed. */
+type Unlisted = Exclude<SessionMethod, (typeof COMMAND_LIST)[number] | (typeof PASSED_THROUGH)[number]>;
+const everyMethodListed: [Unlisted] extends [never] ? true : Unlisted = true;
+void everyMethodListed;
+
+export const COMMANDS: ReadonlySet<SessionMethod> = new Set<SessionMethod>(COMMAND_LIST);
+
+function isCommand(property: string | symbol): property is SessionMethod {
+  return typeof property === 'string' && (COMMANDS as ReadonlySet<string>).has(property);
+}
 
 export const READ_ONLY_MESSAGE = 'This library was made by a newer version of Photonamous, so it can only be looked at here.';
 
@@ -126,8 +163,8 @@ export function unguarded(session: LibrarySession): LibrarySession {
 /** Why the library may not be changed now (read-only, or another tab has it); null when it may. */
 export function writeRefusal(session: LibrarySession): string | null {
   const raw = unguarded(session);
-  if (Reflect.get(raw, 'lostToAnotherTab') === true) return LOCK_LOST_MESSAGE;
-  if (Reflect.get(raw, 'readOnly') === true) return READ_ONLY_MESSAGE;
+  if (raw.lostToAnotherTab) return LOCK_LOST_MESSAGE;
+  if (raw.readOnly) return READ_ONLY_MESSAGE;
   return null;
 }
 
@@ -145,7 +182,7 @@ export function guardSession(session: LibrarySession, onRefused: (message: strin
     get(target, property, receiver) {
       if (property === UNGUARDED) return target;
       const value: unknown = Reflect.get(target, property, receiver);
-      if (typeof property !== 'string' || !COMMANDS.has(property) || typeof value !== 'function') {
+      if (!isCommand(property) || typeof value !== 'function') {
         return typeof value === 'function' ? (value as (...a: unknown[]) => unknown).bind(target) : value;
       }
       return (...args: unknown[]) => {

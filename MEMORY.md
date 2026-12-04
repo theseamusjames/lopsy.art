@@ -1413,3 +1413,13 @@ a TypeError and its kin, or a non-Error, shows the plain sentence.
   its `root`. No tool should listen for Escape on the window.
 - Shift is compared for letters: `{ key: 'z', mod: true }` no longer
   matches Cmd+Shift+Z. Digits and symbols ignore Shift (layouts differ).
+
+## Shared controls live in `@lopsy/ui`: reach for them before writing one
+
+Both apps take Button, IconButton (its `size` is its side in pixels: 24,
+28 or 32), the Menu (with `placement` and checked items), the
+PointCurveEditor (a `PointCurveModel` says what a curve allows),
+InlineNameField, useTabs and SegmentedTabs, and usePointerDrag from
+`@lopsy/ui` (`packages/ui/README.md`). Text only a screen reader reads
+takes the global `className="sr-only"` from `reset.css`: no CSS Module
+defines its own visually-hidden rule.

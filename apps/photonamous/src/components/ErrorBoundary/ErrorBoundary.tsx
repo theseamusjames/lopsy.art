@@ -1,5 +1,5 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react';
-import { Button } from '../Button/Button';
+import { Button } from '@lopsy/ui/Button';
 import styles from './ErrorBoundary.module.css';
 
 interface ErrorBoundaryProps {

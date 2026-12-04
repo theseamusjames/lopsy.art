@@ -2,7 +2,7 @@ import { useEffect, useId, useRef } from 'react';
 import { ImageOff } from 'lucide-react';
 import { useCanvasMessageStore } from '../../app/canvas-message-store';
 import { useEditorStore } from '../../app/editor-store';
-import { Button } from '../Button/Button';
+import { Button } from '@lopsy/ui/Button';
 import styles from './CanvasMessage.module.css';
 
 interface CanvasMessageProps {

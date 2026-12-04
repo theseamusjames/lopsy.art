@@ -16,7 +16,7 @@ import { frameLayout, frameProblem, isFramed, type ExportFrame } from '@lopsy/ph
 import { DEFAULT_SHARPEN, type ExportSharpen, type SharpenAmount, type SharpenFor } from '@lopsy/photos-core/export/sharpen';
 import { DEFAULT_WATERMARK, hasWatermark, watermarkProblem, type ExportWatermark, type WatermarkColor, type WatermarkFont, type WatermarkPlace } from '@lopsy/photos-core/export/watermark';
 import { WEBP_MAX_SIDE } from '@lopsy/photos-core/export/webp';
-import { outputSize, withExtras, type ExportExtras, type PixelSize, type SizeSpec } from './export-size';
+import { allowsEnlarge, outputSize, pngDepthOf, sizingOf, zipsDownload, type PixelSize, type SizeSpec } from './export-size';
 import { editableLimit, heldSize } from '../engine/full-size';
 
 /**
@@ -33,8 +33,8 @@ export function offeredColorSpaces(format: ExportFormat, pngDepth: 8 | 16 = 16, 
 }
 
 /** Whether the photo is exported at its own size: no size asked for, no enlarging, no fixed size. */
-export function isOriginalSize(settings: Pick<ExportSettings, 'frame'>, extras: Pick<ExportExtras, 'size' | 'allowEnlarge'>): boolean {
-  return extras.size.mode === 'original' && !extras.allowEnlarge && !settings.frame?.canvas;
+export function isOriginalSize(settings: Pick<ExportSettings, 'frame' | 'size' | 'allowEnlarge'>): boolean {
+  return settings.size.mode === 'original' && !allowsEnlarge(settings) && !settings.frame?.canvas;
 }
 
 export const COLOR_SPACE_WORDS: Readonly<Record<ExportColorSpace, string>> = {
@@ -123,18 +123,25 @@ function fitFrame(settings: ExportSettings): ExportSettings {
   return fitted === frame ? settings : { ...rest, frame: fitted };
 }
 
-/** Settings and extras made consistent: a colour space the format can carry at this size, TIFF at full size with no fixed size, HDR files never enlarged. */
-export function fitExportChoices(settings: ExportSettings, extras: ExportExtras): { settings: ExportSettings; extras: ExportExtras } {
+/**
+ * Settings made consistent: a colour space the format can carry at this
+ * size, TIFF at full size with no fixed size, HDR files never enlarged;
+ * and enlarging, PNG depth and zipping set to what they mean, so two
+ * settings that export the same are the same.
+ */
+export function fitExportChoices(settings: ExportSettings): ExportSettings {
   const space = settings.colorSpace ?? 'srgb';
-  const offered = offeredColorSpaces(settings.format, extras.pngDepth, isOriginalSize(settings, extras));
+  const offered = offeredColorSpaces(settings.format, pngDepthOf(settings), isOriginalSize(settings));
   const framed = fitFrame(settings);
   const fitted = offered.includes(space) ? framed : { ...framed, colorSpace: offered[0] ?? 'srgb' };
-  const ex = isAlwaysFullSize(settings.format)
-    ? { ...extras, size: { mode: 'original' as const }, allowEnlarge: false }
-    : canEnlarge(settings.format)
-      ? extras
-      : { ...extras, allowEnlarge: false };
-  return { settings: withExtras(fitted, ex), extras: ex };
+  const isFull = isAlwaysFullSize(settings.format);
+  return {
+    ...fitted,
+    size: isFull ? { mode: 'original' } : settings.size,
+    allowEnlarge: !isFull && canEnlarge(settings.format) && allowsEnlarge(settings),
+    pngDepth: pngDepthOf(settings),
+    zip: zipsDownload(settings),
+  };
 }
 
 /** The dialog's groups a choice that cannot be exported may belong to. */
@@ -348,8 +355,8 @@ export function gamutWarningWords(target: GamutWarningSpace): string {
 export type SizeMode = SizeSpec['mode'] | 'fixed';
 
 /** What the Size field shows for these settings. */
-export function sizeModeOf(settings: Pick<ExportSettings, 'frame'>, extras: Pick<ExportExtras, 'size'>): SizeMode {
-  return settings.frame?.canvas ? 'fixed' : extras.size.mode;
+export function sizeModeOf(settings: Pick<ExportSettings, 'frame' | 'size'>): SizeMode {
+  return settings.frame?.canvas ? 'fixed' : settings.size.mode;
 }
 
 /**
@@ -390,17 +397,16 @@ export function sizeChoicesFor(
 export function framedDeviceNote(
   photos: readonly (PixelSize | null)[],
   textureLimit: number | null,
-  format: ExportFormat,
-  extras: Pick<ExportExtras, 'size' | 'allowEnlarge'>,
-  frame: ExportFrame | undefined,
+  settings: Pick<ExportSettings, 'format' | 'size' | 'allowEnlarge' | 'frame'>,
 ): string | null {
+  const { format, frame } = settings;
   if (!isFramed(frame) || textureLimit === null || !(textureLimit > 0)) return null;
   const limit = editableLimit(textureLimit);
   const long = (size: PixelSize) => Math.max(size.width, size.height);
   const options = {
     frame,
-    size: isAlwaysFullSize(format) ? ({ mode: 'original' } as const) : extras.size,
-    allowEnlarge: extras.allowEnlarge && canEnlarge(format),
+    size: isAlwaysFullSize(format) ? ({ mode: 'original' } as const) : settings.size,
+    allowEnlarge: allowsEnlarge(settings) && canEnlarge(format),
   };
   const over = photos.filter((own): own is PixelSize => {
     if (own === null || long(own) <= limit) return false;
@@ -420,6 +426,12 @@ export function framedDeviceNote(
   return `${count} more than this device’s graphics can edit at once (${limit} pixels on a side). With a border or a fixed size each is exported from at most ${limit} pixels on its long edge, not a part at a time.`;
 }
 
+/** The size the format makes the photo at: its own for TIFF, and enlarged only where the format can be. */
+function sizedFor(settings: ExportSettings): { readonly size: SizeSpec; readonly allowEnlarge: boolean } {
+  const fullSize = isAlwaysFullSize(settings.format);
+  return { size: fullSize ? { mode: 'original' } : settings.size, allowEnlarge: allowsEnlarge(settings) && canEnlarge(settings.format) };
+}
+
 /**
  * The size of the file each photo's export will be: the photo at the size
  * asked for, or in its frame. `photos` are the photos' sizes as edited
@@ -427,9 +439,8 @@ export function framedDeviceNote(
  * dialog's arithmetic, for saying the sizes of photos it has not drawn: the
  * export itself works its size out from the photo the engine has loaded.
  */
-export function exportFileSizes(photos: readonly (PixelSize | null)[], settings: ExportSettings, extras: ExportExtras): (PixelSize | null)[] {
-  const fullSize = isAlwaysFullSize(settings.format);
-  const sized = { size: fullSize ? ({ mode: 'original' } as const) : extras.size, allowEnlarge: extras.allowEnlarge && canEnlarge(settings.format) };
+export function exportFileSizes(photos: readonly (PixelSize | null)[], settings: ExportSettings): (PixelSize | null)[] {
+  const sized = sizedFor(settings);
   return photos.map((own) => {
     if (own === null) return null;
     const layout = frameLayout(own, { ...sized, frame: settings.frame });
@@ -470,10 +481,9 @@ function bytesPerPixel(settings: Pick<ExportSettings, 'format' | 'quality' | 'pn
  * download is handed over, not for showing. A 16-bit PNG at another size
  * than the original is written in 8 bits.
  */
-export function estimateExportBytes(photos: readonly (PixelSize | null)[], settings: ExportSettings, extras: ExportExtras): number {
+export function estimateExportBytes(photos: readonly (PixelSize | null)[], settings: ExportSettings): number {
   const unknown = { width: 6000, height: 4000 };
-  const fullSize = isAlwaysFullSize(settings.format);
-  const sized = { size: fullSize ? ({ mode: 'original' } as const) : extras.size, allowEnlarge: extras.allowEnlarge && canEnlarge(settings.format) };
+  const sized = sizedFor(settings);
   let pixels = 0;
   let isResized = false;
   for (const photo of photos) {
@@ -483,7 +493,7 @@ export function estimateExportBytes(photos: readonly (PixelSize | null)[], setti
     if (settings.frame?.canvas || out.width !== own.width) isResized = true;
     pixels += out.width * out.height;
   }
-  const depth = settings.format === 'png' && isResized ? 8 : extras.pngDepth;
+  const depth = settings.format === 'png' && isResized ? 8 : pngDepthOf(settings);
   return Math.round(pixels * bytesPerPixel({ ...settings, pngDepth: depth }));
 }
 
@@ -506,14 +516,15 @@ export function estimateExportBytes(photos: readonly (PixelSize | null)[], setti
 export function deviceSizeNote(
   photos: readonly (PixelSize | null)[],
   textureLimit: number | null,
-  format: ExportFormat,
-  extras: Pick<ExportExtras, 'size' | 'allowEnlarge'>,
+  settings: Pick<ExportSettings, 'format' | 'size' | 'allowEnlarge'>,
   canTile = false,
 ): string | null {
   if (textureLimit === null || !(textureLimit > 0)) return null;
+  const { format } = settings;
+  const asking = sizingOf(settings);
   const limit = editableLimit(textureLimit);
   const isHdr = isHdrFormat(format);
-  const asked = (own: PixelSize) => (isAlwaysFullSize(format) ? own : outputSize(own, isHdr ? { ...extras, allowEnlarge: false } : extras));
+  const asked = (own: PixelSize) => (isAlwaysFullSize(format) ? own : outputSize(own, isHdr ? { ...asking, allowEnlarge: false } : asking));
   const long = (size: PixelSize) => Math.max(size.width, size.height);
   const over = photos.filter((own): own is PixelSize => own !== null && long(own) > limit && long(asked(own)) > limit);
   const [first] = over;
@@ -534,7 +545,7 @@ export function deviceSizeNote(
     const hdr = over.some(isHdrReduced) ? ` An HDR file smaller than its photo’s own size is made at most ${limit} pixels on its long edge.` : '';
     return `${count} more than this device’s graphics can edit at once (${limit} pixels on a side), so each is exported a part at a time.${hdr}`;
   }
-  const enlarged = extras.allowEnlarge && !isAlwaysFullSize(format) && !isHdr ? ' Larger sizes are enlarged from that.' : '';
+  const enlarged = asking.allowEnlarge && !isAlwaysFullSize(format) && !isHdr ? ' Larger sizes are enlarged from that.' : '';
   if (photos.length === 1) {
     const held = heldSize(first, limit);
     return (

@@ -13,7 +13,7 @@ import {
   setHdrView,
   type EngineStatus,
 } from '../../engine/engine-status';
-import { IconButton } from '../IconButton/IconButton';
+import { IconButton } from '@lopsy/ui/IconButton';
 import { countWords, isReduced, sizeWords, uploadWords } from './status-text';
 import styles from './AppStatusBar.module.css';
 
@@ -92,7 +92,7 @@ export function StatusBarContent({ status, editSizes, isEditing, shownCount, sel
             </StatusItem>
             {/* Most people who receive the photo see the ordinary rendering, so it can be checked here. */}
             <IconButton
-              size="sm"
+              size={24}
               label={HDR_VIEW_SWITCH_LABEL}
               icon={<Sun size={14} aria-hidden />}
               pressed={status.isHdrView}

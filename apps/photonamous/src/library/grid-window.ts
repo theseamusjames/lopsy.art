@@ -4,6 +4,14 @@
  * rendered, so the cost stays the same for 50 photos or 50,000.
  */
 
+/** The space between tiles, in px. */
+export const GRID_GAP = 6;
+
+/** How many tiles of about `targetSize` fit across `width` px with the grid's gap: at least one. */
+export function gridColumns(width: number, targetSize: number, gap = GRID_GAP): number {
+  return Math.max(1, Math.floor((Math.max(0, width) + gap) / (Math.max(1, targetSize) + gap)));
+}
+
 export interface GridGeometryInput {
   /** Inner width available for tiles, in px. */
   readonly width: number;
@@ -25,8 +33,7 @@ export interface GridGeometry {
 
 export function gridGeometry({ width, targetSize, gap, itemCount }: GridGeometryInput): GridGeometry {
   const usable = Math.max(0, width);
-  const size = Math.max(1, targetSize);
-  const columns = Math.max(1, Math.floor((usable + gap) / (size + gap)));
+  const columns = gridColumns(usable, targetSize, gap);
   const tileSize = Math.max(1, (usable - gap * (columns - 1)) / columns);
   const rowHeight = tileSize + gap;
   const rowCount = Math.ceil(Math.max(0, itemCount) / columns);

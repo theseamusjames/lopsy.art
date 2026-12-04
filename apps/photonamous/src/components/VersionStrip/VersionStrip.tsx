@@ -7,8 +7,9 @@ import { deleteVersionOf, newVersion, selectVersion } from '../../app/commands';
 import { plural } from '../../import/import-summary';
 import { itemForVersion, parseItem, versionsByAsset, type ItemId } from '../../library/items';
 import { selectOne } from '../../library/selection';
-import { Button } from '../Button/Button';
-import { IconButton } from '../IconButton/IconButton';
+import { Button } from '@lopsy/ui/Button';
+import { InlineNameField } from '@lopsy/ui/InlineNameField';
+import { IconButton } from '@lopsy/ui/IconButton';
 import styles from './VersionStrip.module.css';
 
 /** Up to this many versions, the ones not selected are chips beside the box; more are chosen from a dropdown. */
@@ -48,7 +49,6 @@ export function VersionStrip({ itemId, className }: VersionStripProps) {
   const chips = useRef<HTMLUListElement>(null);
   /** Set when a rename ends from the keyboard: focus goes back to that version. */
   const refocus = useRef<VersionId | null>(null);
-  const cancelled = useRef(false);
   const otherId = useId();
   const hintId = useId();
   const selected = versions.find((v) => v.id === asset?.primaryVersionId) ?? versions[0];
@@ -80,31 +80,23 @@ export function VersionStrip({ itemId, className }: VersionStripProps) {
   // Shows the version, without selecting it: the Single view's photo, and what Edit opens.
   const show = (id: VersionId) => useUi.getState().setSelection(selectOne(itemForVersion({ assets }, asset.id, id)));
 
+  /** Ends a rename; from the keyboard (Enter, Escape), focus goes back to the version's button. */
+  const endRename = (v: Version, byKey: boolean) => {
+    if (byKey) refocus.current = v.id;
+    setRenaming(null);
+  };
+
   const renameField = (v: Version) => (
-    <input
+    <InlineNameField
       key={v.id}
       className={styles.input}
-      autoFocus
-      defaultValue={v.name}
-      aria-label="Version name"
-      onBlur={(e) => {
-        const name = e.target.value.trim();
-        if (!cancelled.current && name !== '' && name !== v.name) session.renameVersion(v.id, name);
-        cancelled.current = false;
-        setRenaming(null);
+      initial={v.name}
+      label="Version name"
+      onCommit={(name, byKey) => {
+        session.renameVersion(v.id, name);
+        endRename(v, byKey);
       }}
-      onKeyDown={(e) => {
-        if (e.key !== 'Enter' && e.key !== 'Escape') return;
-        // Escape leaves the name as it was, and leaves the view open.
-        if (e.key === 'Escape') {
-          e.stopPropagation();
-          cancelled.current = true;
-        }
-        // Focus goes back to the version's button before this key is done: without this, Enter would press that button too.
-        if (e.key === 'Enter') e.preventDefault();
-        refocus.current = v.id;
-        e.currentTarget.blur();
-      }}
+      onCancel={(byKey) => endRename(v, byKey)}
     />
   );
 
@@ -112,13 +104,13 @@ export function VersionStrip({ itemId, className }: VersionStripProps) {
   const otherActions = (v: Version) => (
     <>
       <IconButton
-        size="sm"
+        size={24}
         label={`Make ${v.name} the selected version`}
         title="Make it the selected version: the photo uses it in the grid, albums and exports"
         icon={<BadgeCheck size={13} />}
         onClick={() => selectVersion(asset.id, v.id)}
       />
-      <IconButton size="sm" label={`Delete ${v.name}`} icon={<Trash2 size={11} />} onClick={() => deleteVersionOf(asset.id, v.id)} />
+      <IconButton size={24} label={`Delete ${v.name}`} icon={<Trash2 size={11} />} onClick={() => deleteVersionOf(asset.id, v.id)} />
     </>
   );
 
@@ -145,7 +137,7 @@ export function VersionStrip({ itemId, className }: VersionStripProps) {
 
   const otherVersions = isMenu ? (
     <span className={styles.other}>
-      <label className={styles.srOnly} htmlFor={otherId}>
+      <label className="sr-only" htmlFor={otherId}>
         Other versions
       </label>
       <select
@@ -190,9 +182,9 @@ export function VersionStrip({ itemId, className }: VersionStripProps) {
             {selected.name}
           </button>
         )}
-        <IconButton size="sm" label={`Rename ${selected.name}`} icon={<Pencil size={11} />} onClick={() => setRenaming(selected.id)} />
+        <IconButton size={24} label={`Rename ${selected.name}`} icon={<Pencil size={11} />} onClick={() => setRenaming(selected.id)} />
         {versions.length > 1 && (
-          <IconButton size="sm" label={`Delete ${selected.name}`} icon={<Trash2 size={11} />} onClick={() => deleteVersionOf(asset.id, selected.id)} />
+          <IconButton size={24} label={`Delete ${selected.name}`} icon={<Trash2 size={11} />} onClick={() => deleteVersionOf(asset.id, selected.id)} />
         )}
       </span>
       {otherVersions}

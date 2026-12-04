@@ -317,9 +317,13 @@ describe('MaskPanel', () => {
     const input = host.querySelector<HTMLInputElement>('input[aria-label="Mask name"]');
     expect(input).not.toBeNull();
     expect(document.activeElement).toBe(input);
-    const form = input?.closest('form');
-    act(() => form?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
-    expect(onRename).toHaveBeenCalledWith('r1', '');
+    const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+    act(() => {
+      setValue?.call(input, ' Sky ');
+      input?.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    act(() => input?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })));
+    expect(onRename).toHaveBeenCalledWith('r1', 'Sky');
     expect(document.activeElement).toBe(button(host, 'Mask 1'));
   });
 

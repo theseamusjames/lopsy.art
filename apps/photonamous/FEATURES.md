@@ -1397,7 +1397,9 @@ the newer version made.
   bright as what is clicked) and **Color range** (everything the colour
   of what is clicked). Each mask is a section, as the Edit panel's are:
   its name ("Mask 1" until it has its own) opens and folds it, a pencil
-  beside the name renames it, and at the right of the heading are Delete
+  beside the name renames it (Enter or leaving the field keeps the name,
+  an empty one goes back to "Mask 1"; Escape keeps the old one), and at
+  the right of the heading are Delete
   and its eye; a dot after the name says its adjustments are in use. One
   is open at a time, and the open one is the selected one. Inside, in
   order:

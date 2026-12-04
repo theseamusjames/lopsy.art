@@ -40,7 +40,7 @@ export interface StatusItemProps {
 export function StatusItem({ children, name, isEmphasized = false, 'data-testid': testId }: StatusItemProps) {
   return (
     <span className={isEmphasized ? `${styles.item} ${styles.emphasized}` : styles.item} data-testid={testId}>
-      {name && <span className={styles.name}>{`${name}: `}</span>}
+      {name && <span className="sr-only">{`${name}: `}</span>}
       {children}
     </span>
   );

@@ -10,6 +10,7 @@ import type { ImportJob } from '@lopsy/photos-core/import/types';
 import type { InterruptedImport } from '@lopsy/photos-core/import/interrupted';
 import type { Connection, ExportJob, StorageChoice } from './backend';
 import { EMPTY_SELECTION, type Selection } from '../library/selection';
+import { gridColumns } from '../library/grid-window';
 import type { Collection, SortOrder } from '../library/asset-query';
 import { NO_FACETS, type FacetFilter } from '../library/finding';
 import type { CopiedEdits } from '../library/recipe-copy';
@@ -64,8 +65,8 @@ export interface UiState {
   readonly editing: EditTarget | null;
   /** What the Edit view's status bar shows: the photo's size and the size it is edited at; null while nothing is loaded. */
   readonly editSizes: EditSizes | null;
-  /** Columns the grid is showing, for up/down arrows. */
-  readonly gridColumns: number;
+  /** The grid's inner width, as measured when it resizes (0 until then): its columns, for the up and down arrows, follow from it (gridColumnsOf). */
+  readonly gridWidth: number;
 
   readonly importJob: ImportJob | null;
   /** What a reload left of imports, files to choose again (backend getInterruptedImport); null when nothing is missing. */
@@ -97,7 +98,7 @@ export interface UiState {
   setPopover(popover: PopoverName | null): void;
   setEditing(target: EditTarget | null): void;
   setEditSizes(sizes: EditSizes | null): void;
-  setGridColumns(columns: number): void;
+  setGridWidth(width: number): void;
   setImportJob(job: ImportJob | null): void;
   setInterruptedImport(interrupted: InterruptedImport | null): void;
   setExportJob(job: ExportJob | null): void;
@@ -134,7 +135,7 @@ export const useUi = create<UiState>()((set) => ({
   popover: null,
   editing: null,
   editSizes: null,
-  gridColumns: 1,
+  gridWidth: 0,
   importJob: null,
   interruptedImport: null,
   exportJob: null,
@@ -192,9 +193,14 @@ export const useUi = create<UiState>()((set) => ({
   setPopover: (popover) => set({ popover }),
   setEditSizes: (editSizes) => set({ editSizes }),
   setEditing: (editing) => set(editing ? { editing, mobilePanel: null } : { editing, editSizes: null }),
-  setGridColumns: (gridColumns) => set({ gridColumns }),
+  setGridWidth: (gridWidth) => set({ gridWidth }),
   setImportJob: (importJob) => set({ importJob }),
   setInterruptedImport: (interruptedImport) => set({ interruptedImport }),
   setExportJob: (exportJob) => set({ exportJob }),
   setCopiedEdits: (copiedEdits) => set({ copiedEdits }),
 }));
+
+/** The columns the grid shows: as many tiles of the chosen size as fit its width. */
+export function gridColumnsOf(ui: Pick<UiState, 'gridWidth' | 'thumbSize'>): number {
+  return gridColumns(ui.gridWidth, ui.thumbSize);
+}

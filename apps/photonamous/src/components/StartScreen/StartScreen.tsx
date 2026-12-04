@@ -3,7 +3,7 @@ import { Folder, LoaderCircle, Monitor } from 'lucide-react';
 import type { ReconnectOffer, StorageChoice } from '../../app/backend';
 import { Cloud02 } from '../../icons/Cloud02';
 import { GitHubMark } from '../../icons/GitHubMark';
-import { Button } from '../Button/Button';
+import { Button } from '@lopsy/ui/Button';
 import { DemoReel } from '../DemoReel/DemoReel';
 import { GetStarted } from '../GetStarted/GetStarted';
 import { Wordmark } from '../Wordmark/Wordmark';

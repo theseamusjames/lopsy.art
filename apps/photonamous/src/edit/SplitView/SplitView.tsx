@@ -1,6 +1,6 @@
 import { useId, type CSSProperties, type PointerEvent } from 'react';
 import type { StageBox } from '../stage-point';
-import { usePointerDrag } from '../../components/use-pointer-drag';
+import { usePointerDrag } from '@lopsy/ui/hooks/use-pointer-drag';
 import { SPLIT_SWAP_KEY, splitAfterKey, splitSidesText, splitValueText } from '../edit-keys';
 import styles from './SplitView.module.css';
 
@@ -81,7 +81,7 @@ export function SplitView({ imageBox, beforeSrc, at, onChange, isSwapped, onSwap
       <span className={styles.labelRight} style={vars} data-testid="split-label-right">
         {isSwapped ? 'Before' : 'After'}
       </span>
-      <span id={descriptionId} className={styles.srOnly}>
+      <span id={descriptionId} className="sr-only">
         {splitSidesText(isSwapped)}. {SWAP_HINT}.
       </span>
       <div

@@ -4,7 +4,7 @@ import { useUi } from '../../app/store';
 import { resetEdits, runCommand } from '../../app/commands';
 import { isMac } from '../../app/hooks';
 import { formatChord, SHORTCUTS, type CommandId } from '../../shortcuts/registry';
-import { Button } from '../Button/Button';
+import { Button } from '@lopsy/ui/Button';
 import { PresetMenu } from '../PresetMenu/PresetMenu';
 import styles from './GridEdits.module.css';
 

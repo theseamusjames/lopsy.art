@@ -2,7 +2,6 @@ import { useState } from 'react';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { DEFAULT_EXPORT_SETTINGS, type ExportColorSpace, type ExportFormat } from '@lopsy/photos-core/export/types';
 import { fitExportChoices } from '../../library/export-form';
-import { DEFAULT_EXTRAS } from '../../library/export-size';
 import { SettingsSection } from '../SettingsSection/SettingsSection';
 import { ExportFileOptions } from './ExportFileOptions';
 
@@ -22,19 +21,18 @@ interface LiveProps {
 }
 
 function Live({ hdrUnavailable, canWebp = true, format = 'jpeg', colorSpace = 'srgb' }: LiveProps) {
-  const [state, setState] = useState(() => fitExportChoices({ ...DEFAULT_EXPORT_SETTINGS, format, colorSpace }, DEFAULT_EXTRAS));
+  const [state, setState] = useState(() => fitExportChoices({ ...DEFAULT_EXPORT_SETTINGS, format, colorSpace }));
   return (
     <SettingsSection title="File" level={3}>
       {(headingId) => (
         <ExportFileOptions
-          settings={state.settings}
-          extras={state.extras}
+          settings={state}
           headingId={headingId}
           disabled={false}
           canTiff
           canWebp={canWebp}
           hdrUnavailable={hdrUnavailable}
-          onChange={(patch, extras = {}) => setState((s) => fitExportChoices({ ...s.settings, ...patch }, { ...s.extras, ...extras }))}
+          onChange={(patch) => setState((s) => fitExportChoices({ ...s, ...patch }))}
         />
       )}
     </SettingsSection>

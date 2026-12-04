@@ -6,7 +6,7 @@ import { useUi } from '../../app/store';
 import { backOut, setLabel, setRating } from '../../app/commands';
 import { orderedSelection, positionOf } from '../../library/selection';
 import { parseItem } from '../../library/items';
-import { Button } from '../Button/Button';
+import { Button } from '@lopsy/ui/Button';
 import { LabelPicker } from '../LabelPicker/LabelPicker';
 import { Preview, type ZoomPoint } from '../Preview/Preview';
 import { Stars } from '../Stars/Stars';
@@ -71,7 +71,7 @@ export function CompareView({ orderedIds }: CompareViewProps) {
           <ArrowLeft size={14} />
           Back
         </Button>
-        <h1 id={headingId} className={styles.visuallyHidden}>
+        <h1 id={headingId} className="sr-only">
           Compare {ids.length} photos
         </h1>
         {extra > 0 && (

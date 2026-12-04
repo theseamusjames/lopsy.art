@@ -1,6 +1,6 @@
 import { useId, useRef, type ReactNode } from 'react';
 import { X } from 'lucide-react';
-import { IconButton } from '../IconButton/IconButton';
+import { IconButton } from '@lopsy/ui/IconButton';
 import { focusedElement, tabStops } from '@lopsy/ui/a11y/focus-trap';
 import { answerLayerKey } from '@lopsy/ui/a11y/layers';
 import { useLayer } from '@lopsy/ui/a11y/use-layer';
@@ -73,7 +73,7 @@ export function Modal({ title, onClose, children, footer, width = 'md' }: ModalP
           <h2 className={styles.title} id={titleId}>
             {title}
           </h2>
-          <IconButton label="Close" icon={<X size={16} />} size="sm" onClick={onClose} />
+          <IconButton label="Close" icon={<X size={16} />} size={24} onClick={onClose} />
         </div>
         <div className={styles.body}>{children}</div>
         {footer && <div className={styles.footer}>{footer}</div>}

@@ -16,7 +16,7 @@ import {
   syncAnnouncement,
 } from './sync-words';
 import { useAnnouncement } from '@lopsy/ui/a11y/use-announcement';
-import { Button } from '../Button/Button';
+import { Button } from '@lopsy/ui/Button';
 import { ExportShare } from '../ExportShare/ExportShare';
 import styles from './SyncPanel.module.css';
 
@@ -71,13 +71,13 @@ export function SyncPanel() {
 
   return (
     <div className={styles.panel}>
-      <p className={styles.srOnly} role="status">
+      <p className="sr-only" role="status">
         {spokenSync}
       </p>
-      <p className={styles.srOnly} role="status">
+      <p className="sr-only" role="status">
         {spokenDownload}
       </p>
-      <p className={styles.srOnly} role="status">
+      <p className="sr-only" role="status">
         {spokenPreviews}
       </p>
       <section className={styles.section}>

@@ -472,8 +472,9 @@ phone gets; `e2e/mobile-layout.spec.ts` walks it at three sizes.
   - every focusable element shows the `--ph-focus-ring` ring; never set
     `outline: none` without one;
   - dialogs use `Modal`, drawers `@lopsy/ui/Drawer`, menus `@lopsy/ui/Menu` or `use-menu-keys`,
-    radio groups `radio-keys` (both `@lopsy/ui/a11y/…`), toggles
-    `IconButton`'s `pressed`; status and errors go through `showToast` /
+    radio groups `radio-keys` (both `@lopsy/ui/a11y/…`), buttons
+    `@lopsy/ui/Button` and `@lopsy/ui/IconButton`, toggles `IconButton`'s
+    `pressed`, renaming in place `@lopsy/ui/InlineNameField`; status and errors go through `showToast` /
     `showErrorToast` or a live region, not colour alone;
   - sliders are `@lopsy/ui/Slider`, in the Edit view through
     `edit/EditSlider` (this app's readouts, one commit per change);

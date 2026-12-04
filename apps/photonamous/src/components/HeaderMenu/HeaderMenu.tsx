@@ -3,7 +3,7 @@ import { Download, FolderOpen, Images, LogOut, Menu as MenuIcon, Settings } from
 import { useMenuKeys } from '@lopsy/ui/a11y/use-menu-keys';
 import { Menu, MenuGroup, MenuItem, MenuSeparator } from '@lopsy/ui/Menu';
 import { Cloud02 } from '../../icons/Cloud02';
-import { IconButton } from '../IconButton/IconButton';
+import { IconButton } from '@lopsy/ui/IconButton';
 import { useImportActions } from '../ImportButton/use-import-actions';
 import styles from './HeaderMenu.module.css';
 

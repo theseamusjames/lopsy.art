@@ -1,5 +1,6 @@
 import { useState, type KeyboardEvent } from 'react';
-import { RotateCcw, Trash2 } from 'lucide-react';
+import { Trash2 } from 'lucide-react';
+import { SectionReset } from '../SectionReset/SectionReset';
 import { handleRadioKeys, radioTabIndex } from '@lopsy/ui/a11y/radio-keys';
 import { MAX_SPOTS, SPOT_MODES, liveSpots, type Recipe, type Spot, type SpotFields, type SpotMode } from '@lopsy/photos-core/library/recipe';
 import type { AreaFrame } from '../../engine/areas';
@@ -185,16 +186,7 @@ export function SpotPanel({
           isChanged={spots.length > 0}
           hide={hide}
           actions={
-            <button
-              type="button"
-              className={styles.reset}
-              aria-label="Delete every spot fix"
-              title="Delete every spot fix"
-              disabled={isDisabled || spots.length === 0}
-              onClick={onDeleteAll}
-            >
-              <RotateCcw size={14} aria-hidden />
-            </button>
+            <SectionReset title="Spot removal" label="Delete every spot fix" isDisabled={isDisabled || spots.length === 0} onReset={onDeleteAll} />
           }
         >
           <p className={styles.help}>{isTouch ? HELP_TOUCH : HELP}</p>

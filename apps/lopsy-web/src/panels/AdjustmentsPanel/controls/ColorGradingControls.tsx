@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { ColorWheel } from '../../../components/ColorWheel/ColorWheel';
 import { Slider } from '@lopsy/ui/Slider';
+import { useTabs } from '@lopsy/ui/use-tabs';
 import { DEFAULT_GRADE_BLENDING } from '../../../filters/color-grading';
 import type { ColorGradeWheel, ColorGradingNode } from '../../../types/adjustment-nodes';
 import type { NodeControlProps } from './types';
@@ -17,6 +18,7 @@ const WHEELS: readonly { key: WheelKey; label: string }[] = [
 
 export function ColorGradingControls({ node, onChange }: NodeControlProps<ColorGradingNode>) {
   const [selected, setSelected] = useState<WheelKey>('midtones');
+  const { tabProps, panelProps } = useTabs(WHEELS.map((w) => w.key), selected, setSelected);
   const wheel = node[selected];
   const updateWheel = (key: WheelKey, params: Partial<ColorGradeWheel>) =>
     onChange({ [key]: { ...node[key], ...params } });
@@ -37,21 +39,21 @@ export function ColorGradingControls({ node, onChange }: NodeControlProps<ColorG
       </div>
       <div className={styles.gradeTabs} role="tablist" aria-label="Tone range">
         {WHEELS.map(({ key, label }) => (
-          <button key={key} type="button" role="tab"
-            aria-selected={selected === key}
+          <button key={key} type="button" {...tabProps(key)}
             className={`${styles.gradeTab} ${selected === key ? styles.gradeTabActive : ''}`}
-            onClick={() => setSelected(key)}
           >
             {label}
           </button>
         ))}
       </div>
+      <div className={styles.tabPanel} {...panelProps}>
       <Slider label="Hue" value={wheel.hue} min={0} max={360} step={1} defaultValue={0} suffix="°"
         onChange={(v) => updateWheel(selected, { hue: v })} />
       <Slider label="Saturation" value={wheel.saturation} min={0} max={100} step={1} defaultValue={0}
         onChange={(v) => updateWheel(selected, { saturation: v })} />
       <Slider label="Luminance" value={wheel.luminance} min={-100} max={100} step={1} defaultValue={0}
         onChange={(v) => updateWheel(selected, { luminance: v })} />
+      </div>
       <div className={styles.gradeDivider} />
       <Slider label="Blending" value={node.blending} min={0} max={100} step={1} defaultValue={DEFAULT_GRADE_BLENDING}
         onChange={(v) => onChange({ blending: v })} />

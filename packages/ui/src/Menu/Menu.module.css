@@ -94,3 +94,55 @@
   font-size: var(--font-size-sm);
   color: var(--color-text-secondary);
 }
+
+/* Placed beside its button (`placement`): the button's wrapper is positioned. */
+.menu[data-opens] {
+  position: absolute;
+  z-index: var(--z-popover);
+  max-height: min(360px, 60vh);
+  overflow-y: auto;
+}
+
+.menu[data-opens='down'] {
+  top: calc(100% + var(--space-1));
+}
+
+.menu[data-opens='up'] {
+  bottom: calc(100% + var(--space-1));
+}
+
+.menu[data-side='start'] {
+  left: 0;
+}
+
+.menu[data-side='end'] {
+  right: 0;
+}
+
+/* At a point in the window (a context menu), kept inside it. */
+.menu[data-at] {
+  position: fixed;
+  left: min(var(--menu-x), calc(100vw - 260px));
+  top: min(var(--menu-y), calc(100vh - 360px));
+  z-index: var(--z-popover);
+}
+
+.text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.tick {
+  flex: none;
+  margin-top: 2px;
+  color: var(--color-accent);
+}
+
+/* A choice's tick, in a column of its own so the titles line up whichever is on. */
+.radio {
+  display: flex;
+  flex: none;
+  width: 14px;
+}

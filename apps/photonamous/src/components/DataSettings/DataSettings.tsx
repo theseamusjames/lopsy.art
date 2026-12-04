@@ -11,7 +11,7 @@ import { clearPreviewCache } from '../../app/preview-cache';
 import { describeHealth } from '../../app/device-settings';
 import { formatBytes, plural } from '../../import/import-summary';
 import { focusedElement } from '@lopsy/ui/a11y/focus-trap';
-import { Button } from '../Button/Button';
+import { Button } from '@lopsy/ui/Button';
 import { LeftoverAction } from '../LeftoverAction/LeftoverAction';
 import { SettingsSection } from '../SettingsSection/SettingsSection';
 import form from '../SettingsSection/settings-form.module.css';
@@ -174,7 +174,7 @@ export function DataSettings({ device, onDeviceChange }: DataSettingsProps) {
             <p className={form.muted}>Photos are fetched again when you open them. Changes not yet saved are kept.</p>
           </>
         )}
-        <p className={form.srOnly} role="status">
+        <p className="sr-only" role="status">
           {cleared}
         </p>
         <PersistenceFacts />

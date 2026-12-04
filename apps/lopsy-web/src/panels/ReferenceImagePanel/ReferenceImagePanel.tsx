@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { FlipHorizontal, FlipVertical, ImagePlus, Plus, Trash2, X } from 'lucide-react';
-import { IconButton } from '../../components/IconButton/IconButton';
+import { IconButton } from '@lopsy/ui/IconButton';
 import { useUIStore } from '../../app/ui-store';
 import styles from './ReferenceImagePanel.module.css';
 
@@ -235,6 +235,7 @@ export function ReferenceImagePanel() {
       <div className={styles.drawerHeader}>
         <span className={styles.drawerTitle}>Reference</span>
         <IconButton
+          size={28}
           icon={<X size={14} />}
           label="Close reference"
           onClick={() => setShowReferenceModal(false)}
@@ -308,16 +309,19 @@ export function ReferenceImagePanel() {
                 />
               </label>
               <IconButton
+                size={28}
                 icon={<FlipHorizontal size={14} />}
                 label="Flip horizontal"
                 onClick={() => updateView(activeImage.id, { flipH: !activeView.flipH })}
               />
               <IconButton
+                size={28}
                 icon={<FlipVertical size={14} />}
                 label="Flip vertical"
                 onClick={() => updateView(activeImage.id, { flipV: !activeView.flipV })}
               />
               <IconButton
+                size={28}
                 icon={<Trash2 size={14} />}
                 label="Remove image"
                 onClick={() => {

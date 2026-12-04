@@ -35,6 +35,8 @@ export class FakeLibrarySession implements LibrarySession {
   readonly libraryId = 'lib-test';
   readonly deviceId = 'device-test';
   readonly layout: LibraryLayout;
+  readonly readOnly = false;
+  readonly lostToAnotherTab = false;
   readonly adapter: StorageAdapter;
   readonly albumMembers: { albumId: AlbumId; assetId: AssetId }[] = [];
   private view: LibraryView = {

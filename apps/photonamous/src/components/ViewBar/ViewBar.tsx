@@ -4,7 +4,7 @@ import { backOut, compareTwo, openCompare, openCull, openSingle } from '../../ap
 import { THUMB_SIZE, useUi } from '../../app/store';
 import { isMac } from '../../app/hooks';
 import { formatChord, SHORTCUTS, type CommandId } from '../../shortcuts/registry';
-import { IconButton } from '../IconButton/IconButton';
+import { IconButton } from '@lopsy/ui/IconButton';
 import styles from './ViewBar.module.css';
 
 interface ViewBarProps {

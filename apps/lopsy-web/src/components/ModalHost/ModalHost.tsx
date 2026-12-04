@@ -16,7 +16,7 @@ import { ShapeSizeModal } from '../ShapeSizeModal/ShapeSizeModal';
 import { MarqueeRegionModal } from '../MarqueeRegionModal/MarqueeRegionModal';
 import { BrushModal } from '../BrushModal/BrushModal';
 import { StrokePathModal } from '../StrokePathModal/StrokePathModal';
-import { Button } from '../Button/Button';
+import { Button } from '@lopsy/ui/Button';
 import styles from './ModalHost.module.css';
 import { ProgressBar } from '@lopsy/ui/ProgressBar';
 

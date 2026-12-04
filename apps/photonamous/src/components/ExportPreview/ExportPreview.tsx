@@ -5,7 +5,7 @@ import { handleRadioKeys, radioTabIndex } from '@lopsy/ui/a11y/radio-keys';
 import { useAnnouncement } from '@lopsy/ui/a11y/use-announcement';
 import { usePreviewUrl, useThumbnailStrip } from '../../app/hooks';
 import { plural } from '../../import/import-summary';
-import { IconButton } from '../IconButton/IconButton';
+import { IconButton } from '@lopsy/ui/IconButton';
 import styles from './ExportPreview.module.css';
 
 export interface ExportPreviewPhoto {
@@ -252,7 +252,7 @@ export function ExportPreview({
         <span className={styles.toggles}>
           {onActualSizeChange && (
             <IconButton
-              size="sm"
+              size={24}
               label="Show at 100 %"
               icon={<ZoomIn size={14} aria-hidden />}
               pressed={isActualSize}
@@ -261,7 +261,7 @@ export function ExportPreview({
           )}
           {gamut && (
             <IconButton
-              size="sm"
+              size={24}
               label={gamut.label}
               icon={<Palette size={14} aria-hidden />}
               pressed={gamut.unavailable === null && gamut.isPressed}
@@ -276,10 +276,10 @@ export function ExportPreview({
           {error}
         </p>
       )}
-      <p className={styles.srOnly} role="status">
+      <p className="sr-only" role="status">
         {spoken}
       </p>
-      <p className={styles.srOnly} role="status">
+      <p className="sr-only" role="status">
         {gamutSpoken}
       </p>
     </section>
