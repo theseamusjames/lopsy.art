@@ -16,12 +16,15 @@ export interface MaskFlash {
  * added, or the Masks panel opens on one. `selectedId` is the selected
  * mask while the panel is open, else null; `draft` is the drag in
  * progress. The moment's timer stops when the Edit view closes.
+ * `onShown`, when given, hears each mask the engine is told to show (null
+ * for none), as it is told: the Edit harness's record.
  */
 export function useMaskOverlay(
   engine: DevelopEngine | null,
   selectedId: string | null,
   isShown: boolean,
   draft: RecipeValues | null,
+  onShown?: (areaId: string | null) => void,
 ): MaskFlash {
   const [isFlashing, setIsFlashing] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -55,8 +58,10 @@ export function useMaskOverlay(
 
   const overlayId = maskOverlayId({ selectedId, isShown, isFlashing, draft });
   useEffect(() => {
-    engine?.setAreaOverlay(overlayId);
-  }, [engine, overlayId]);
+    if (!engine) return;
+    engine.setAreaOverlay(overlayId);
+    onShown?.(overlayId);
+  }, [engine, overlayId, onShown]);
 
   return { flash, endFlash };
 }

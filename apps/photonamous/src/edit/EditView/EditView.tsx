@@ -520,7 +520,7 @@ export function EditView(viewProps: EditViewProps) {
   const [isMaskShown, setIsMaskShown] = useState(false);
   // A mask hidden by its eye is not in what the engine shows, so it has nothing to show in red.
   const overlayAreaId = selectedArea && !hiddenMasks.has(selectedArea.id) ? selectedArea.id : null;
-  const { flash: flashMask, endFlash: endMaskFlash } = useMaskOverlay(engine, overlayAreaId, isMaskShown, draft);
+  const { flash: flashMask, endFlash: endMaskFlash } = useMaskOverlay(engine, overlayAreaId, isMaskShown, draft, props.onMaskOverlay);
   const showMask = (isShown: boolean) => {
     setIsMaskShown(isShown);
     endMaskFlash();

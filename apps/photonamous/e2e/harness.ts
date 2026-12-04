@@ -10,6 +10,9 @@ declare global {
       readonly exports: { readonly blob: Blob; readonly fileName: string }[];
       readonly steps: string[];
       readonly lopsyPngs: ArrayBuffer[];
+      /** Each mask the photo was told to show in red, in order (its area id; null for none). */
+      readonly maskOverlays: (string | null)[];
+      readonly recipe?: { readonly areas?: Readonly<Record<string, unknown>> } | null;
     };
   }
 }
@@ -273,6 +276,31 @@ export async function lastExportSize(page: Page): Promise<{ width: number; heigh
 /** The harness's history steps so far. */
 export async function harnessSteps(page: Page): Promise<string[]> {
   return page.evaluate(() => [...(window.__photosHarness?.steps ?? [])]);
+}
+
+/** The live masks' ids, as the recipe the harness holds has them. */
+export async function harnessMaskIds(page: Page): Promise<string[]> {
+  return page.evaluate(() => Object.keys(window.__photosHarness?.recipe?.areas ?? {}));
+}
+
+/** The masks the photo was told to show in red so far, in order (area ids; null for none): the harness's record. */
+export async function maskOverlays(page: Page): Promise<(string | null)[]> {
+  return page.evaluate(() => [...(window.__photosHarness?.maskOverlays ?? [])]);
+}
+
+/**
+ * Waits until no mask is shown in red, runs `act`, and waits until the
+ * photo has been told to show the mask `areaId` for a moment after it and
+ * then not. Read from the harness's record, not the screen: on a slow
+ * machine a frame and a screenshot each take longer than the moment
+ * (MASK_FLASH_MS), which says nothing of what was asked for. Whether the
+ * red lies where the mask is belongs to Show mask, which stays.
+ */
+export async function expectMaskFlash(page: Page, areaId: string, act: () => Promise<void>): Promise<void> {
+  await expect.poll(async () => (await maskOverlays(page)).at(-1), { message: 'no mask shown in red before' }).toBeNull();
+  const from = (await maskOverlays(page)).length;
+  await act();
+  await expect.poll(async () => (await maskOverlays(page)).slice(from), { message: `mask ${areaId} shown for a moment` }).toEqual([areaId, null]);
 }
 
 /**
