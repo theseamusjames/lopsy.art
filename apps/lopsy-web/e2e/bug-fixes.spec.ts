@@ -992,6 +992,8 @@ test.describe('Masterpiece: Full Feature Integration', () => {
         whites: 0,
         blacks: 0,
         vignette: 30,
+        saturation: 0,
+        vibrance: 0,
       });
     });
     await page.waitForTimeout(300);
@@ -1093,6 +1095,7 @@ test.describe('Masterpiece: Full Feature Integration', () => {
       state.setAdjustmentsEnabled(true);
       state.setAdjustments({
         exposure: 0, contrast: 0, highlights: 0, shadows: 0, whites: 0, blacks: 0, vignette: 0,
+        saturation: 0, vibrance: 0,
       });
     });
   });
