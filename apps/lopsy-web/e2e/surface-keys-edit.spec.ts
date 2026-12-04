@@ -450,6 +450,43 @@ test.describe('Cmd/Ctrl keys (characterization)', () => {
     }
   });
 
+  // The Layer menu's accelerators run the menu items' commands (#1950).
+  test('Cmd+J duplicates the active layer as "<name> copy" above it', async ({ page }) => {
+    await fillRect(page, 20, 20, 80, 60, RED);
+    const source = (await surfaceState(page)).activeLayerId!;
+
+    await pressKey(page, 'ControlOrMeta+j');
+
+    const after = await surfaceState(page);
+    expect(await historyLabels(page)).toEqual(['New Document', 'Fill', 'Duplicate Layer']);
+    expect(await toasts(page)).toEqual([]);
+    expect(after.orderNames).toEqual(['Background', 'Layer 1', 'Layer 1 copy', 'Project']);
+    expect(after.activeLayerId).not.toBe(source);
+    expect(await getPixelAt(page, 50, 40, after.activeLayerId!)).toEqual(OPAQUE_RED);
+  });
+
+  test('Cmd+G wraps the selected layer in a new "Group"', async ({ page }) => {
+    const layer1 = (await surfaceState(page)).activeLayerId!;
+
+    await pressKey(page, 'ControlOrMeta+g');
+
+    const after = await surfaceState(page);
+    expect(await historyLabels(page)).toEqual(['New Document', 'Group Layers']);
+    expect(await toasts(page)).toEqual([]);
+    expect(after.orderNames).toEqual(['Background', 'Layer 1', 'Group', 'Project']);
+    expect(layerByName(after, 'Group').children).toEqual([layer1]);
+  });
+
+  test('Cmd+Shift+N adds a new layer above the active one', async ({ page }) => {
+    await pressKey(page, 'ControlOrMeta+Shift+N');
+
+    const after = await surfaceState(page);
+    expect(await historyLabels(page)).toEqual(['New Document', 'Add Layer']);
+    expect(await toasts(page)).toEqual([]);
+    expect(after.orderNames).toEqual(['Background', 'Layer 1', 'Layer 2', 'Project']);
+    expect(after.activeLayerName).toBe('Layer 2');
+  });
+
   // ---------------------------------------------------------------------------
   // View toggles
   // ---------------------------------------------------------------------------
@@ -646,9 +683,6 @@ test.describe('Cmd/Ctrl keys (characterization)', () => {
     { key: 'ControlOrMeta+Shift+E', label: '⇧⌘E Quick Export PNG' },
     { key: 'ControlOrMeta+Alt+Shift+E', label: '⌥⇧⌘E Export…' },
     { key: 'Shift+F5', label: '⇧F5 Fill' },
-    { key: 'ControlOrMeta+Shift+N', label: '⇧⌘N New Layer' },
-    { key: 'ControlOrMeta+j', label: '⌘J Duplicate Layer' },
-    { key: 'ControlOrMeta+g', label: '⌘G Group Layers' },
   ];
 
   for (const c of labelOnly) {

@@ -38,6 +38,23 @@ export function handleEditShortcut(e: KeyboardEvent): boolean {
     runKeyCommand('mergeDown');
     return true;
   }
+  // The Layer menu's hints. Chrome keeps Cmd+Shift+N (a private window) for
+  // itself; the page gets it where the browser lets it through.
+  if ((e.key === 'n' || e.key === 'N') && e.shiftKey && !e.altKey) {
+    e.preventDefault();
+    runKeyCommand('newLayer');
+    return true;
+  }
+  if (e.key === 'j' && !e.altKey) {
+    e.preventDefault();
+    runKeyCommand('duplicateLayer');
+    return true;
+  }
+  if (e.key === 'g' && !e.altKey) {
+    e.preventDefault();
+    runKeyCommand('groupLayers');
+    return true;
+  }
   if (e.key === 'a') {
     e.preventDefault();
     runKeyCommand('selectAll');

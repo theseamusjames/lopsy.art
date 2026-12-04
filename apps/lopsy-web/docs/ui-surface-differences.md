@@ -578,8 +578,7 @@ panel and has no colour variant.
 
 ⌘N (New), ⌘O (Open...), ⌘S (Save Project), ⌥⇧⌘E (Export…), ⇧⌘E (Quick
 Export PNG: Cmd+Shift+E reports `e.key` `E`, which no handler matches),
-⇧F5 (Fill), ⇧⌘N (New Layer), ⌘J (Duplicate Layer), ⌘G (Group Layers) and
-⌘R (Show Rulers). The menu shows them, and pressing them does nothing in
+⇧F5 (Fill) and ⌘R (Show Rulers). The menu shows them, and pressing them does nothing in
 the app; ⌘N, ⌘O and ⌘R are left to the browser.
 
 **Pinned by**: `surface-keys-edit.spec.ts` "label-only shortcut <label>

@@ -41,7 +41,7 @@ const HANDLERS = [
   'deleteMaskClear', 'deleteSelectedPixels', 'deleteLayer',
   'toolLetter', 'swapColors', 'resetColors', 'toggleQuickMask', 'arrowNudge', 'bracketSize',
   'zoomIn', 'zoomOut', 'zoomFit', 'zoomActualSize',
-  'liquify', 'copy', 'copyMerged', 'cut', 'paste', 'mergeDown', 'selectAll', 'invertSelection', 'deselect',
+  'liquify', 'copy', 'copyMerged', 'cut', 'paste', 'mergeDown', 'newLayer', 'duplicateLayer', 'groupLayers', 'selectAll', 'invertSelection', 'deselect',
   'toggleGrid', 'toggleGuides', 'undo', 'redo', 'autoTone', 'autoContrast', 'autoColor',
   'keyupRelease', 'pasteEvent', 'windowBlur',
 ];
