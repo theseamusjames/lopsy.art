@@ -3,6 +3,7 @@ use web_sys::{WebGl2RenderingContext, WebGlTexture};
 
 use crate::gpu::pool_policy::{self, FreeTexture};
 use crate::gpu::Channels;
+use lopsy_core::half::f32_to_f16;
 pub use crate::gpu::TextureHandle;
 
 struct TextureEntry {
@@ -23,8 +24,8 @@ struct TextureEntry {
     clear_pending: std::cell::Cell<bool>,
 }
 
-/// Floats converted per `tex_sub_image_2d` call when uploading u8 data to a
-/// float texture (16 MB of f32).
+/// Values converted to halves per `tex_sub_image_2d` call when uploading to
+/// a float texture (8 MB of halves).
 const UPLOAD_BAND_FLOATS: usize = 4 * 1024 * 1024;
 
 /// The values in an RGBA read of `w`×`h`, counted so they fit a JavaScript
@@ -571,17 +572,8 @@ impl TexturePool {
         let _bound = BoundTexture::bind(gl, texture);
 
         if self.use_float {
-            // Convert a band of rows at a time: the f32 copy is 4x the u8
-            // source, which for a large text raster would be over a gigabyte.
-            let row_len = w as usize * 4;
-            let band_rows = (UPLOAD_BAND_FLOATS / row_len.max(1)).max(1);
-            let mut band: Vec<f32> = Vec::with_capacity(band_rows.min(h as usize) * row_len);
-            for (i, rows) in data[..row_len * h as usize].chunks(band_rows * row_len).enumerate() {
-                band.clear();
-                band.extend(rows.iter().map(|&b| b as f32 / 255.0));
-                let band_y = y + (i * band_rows) as i32;
-                tex_sub_image_2d_f32(gl, x, band_y, w, (rows.len() / row_len) as u32, &band)?;
-            }
+            let lut: [u16; 256] = std::array::from_fn(|b| f32_to_f16(b as f32 / 255.0));
+            tex_sub_image_2d_as_halves(gl, x, y, w, h, data, |b| lut[b as usize])?;
         } else {
             gl.tex_sub_image_2d_with_i32_and_i32_and_u32_and_type_and_opt_u8_array(
                 WebGl2RenderingContext::TEXTURE_2D,
@@ -612,7 +604,7 @@ impl TexturePool {
         let _bound = BoundTexture::bind(gl, texture);
 
         if self.use_float {
-            tex_sub_image_2d_f32(gl, x, y, w, h, data)?;
+            tex_sub_image_2d_as_halves(gl, x, y, w, h, data, f32_to_f16)?;
         } else {
             // Quantize f32 → u8 for RGBA8 textures
             let u8_data: Vec<u8> = data.iter().map(|&v| (v.clamp(0.0, 1.0) * 255.0 + 0.5) as u8).collect();
@@ -776,8 +768,7 @@ impl TexturePool {
         let _bound = BoundTexture::bind(gl, texture);
 
         if self.use_float {
-            let f32_data: Vec<f32> = data.iter().map(|&v| v as f32 / 65535.0).collect();
-            tex_sub_image_2d_f32(gl, x, y, w, h, &f32_data)?;
+            tex_sub_image_2d_as_halves(gl, x, y, w, h, data, |v| f32_to_f16(v as f32 / 65535.0))?;
         } else {
             let u8_data: Vec<u8> = data.iter().map(|&v| (v >> 8) as u8).collect();
             gl.tex_sub_image_2d_with_i32_and_i32_and_u32_and_type_and_opt_u8_array(
@@ -879,32 +870,50 @@ impl TexturePool {
     }
 }
 
-/// Scoped wrapper around `tex_sub_image_2d` for f32 data.
-/// `Float32Array::view` returns a borrow into wasm linear memory; keeping
-/// the view's lifetime bounded by a single function body means no
-/// intervening allocation can relocate the underlying buffer between view
-/// creation and the GL call. Extracting the helper makes the safety
-/// guarantee structural rather than commented-only.
-fn tex_sub_image_2d_f32(
+/// Write `w` by `h` RGBA texels at `(x, y)` of the bound RGBA16F texture,
+/// each value made a half here (`to_half`, `lopsy_core::half` rounding to
+/// nearest) and handed over as `HALF_FLOAT`, a band of rows at a time so the
+/// converted copy stays small. Handing the driver floats instead leaves the
+/// rounding to the browser: Firefox truncates, so a value a 16-bit `.lopsy`
+/// reopens came back one half lower than it was saved (#1780's round trip),
+/// while the wgpu backend converts with the same function as here.
+fn tex_sub_image_2d_as_halves<T: Copy>(
     gl: &WebGl2RenderingContext,
     x: i32,
     y: i32,
     w: u32,
     h: u32,
-    data: &[f32],
+    data: &[T],
+    to_half: impl Fn(T) -> u16,
 ) -> Result<(), String> {
-    // SAFETY: `view` is consumed by the GL call within this function body
-    // before any allocation can occur — wasm memory cannot be relocated.
-    let view = unsafe { js_sys::Float32Array::view(data) };
-    gl.tex_sub_image_2d_with_i32_and_i32_and_u32_and_type_and_array_buffer_view_and_src_offset(
-        WebGl2RenderingContext::TEXTURE_2D,
-        0, x, y,
-        w as i32, h as i32,
-        WebGl2RenderingContext::RGBA,
-        WebGl2RenderingContext::FLOAT,
-        &view,
-        0,
-    ).map_err(|e| format!("tex_sub_image_2d float failed: {:?}", e))
+    let row_len = w as usize * 4;
+    if row_len == 0 || h == 0 {
+        return Ok(());
+    }
+    let values = row_len * h as usize;
+    if data.len() < values {
+        return Err(format!("upload of {w}x{h} was given {} values", data.len()));
+    }
+    let band_rows = (UPLOAD_BAND_FLOATS / row_len).max(1);
+    let mut band: Vec<u16> = Vec::with_capacity(band_rows.min(h as usize) * row_len);
+    for (i, rows) in data[..values].chunks(band_rows * row_len).enumerate() {
+        band.clear();
+        band.extend(rows.iter().map(|&value| to_half(value)));
+        let band_y = y + (i * band_rows) as i32;
+        // SAFETY: `view` is consumed by the GL call below before any
+        // allocation can occur — wasm memory cannot be relocated.
+        let view = unsafe { js_sys::Uint16Array::view(&band) };
+        gl.tex_sub_image_2d_with_i32_and_i32_and_u32_and_type_and_array_buffer_view_and_src_offset(
+            WebGl2RenderingContext::TEXTURE_2D,
+            0, x, band_y,
+            w as i32, (rows.len() / row_len) as i32,
+            WebGl2RenderingContext::RGBA,
+            WebGl2RenderingContext::HALF_FLOAT,
+            &view,
+            0,
+        ).map_err(|e| format!("tex_sub_image_2d half float failed: {:?}", e))?;
+    }
+    Ok(())
 }
 
 /// A released handle's slot goes straight back into the pool, so the next
