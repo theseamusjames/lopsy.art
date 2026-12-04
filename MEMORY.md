@@ -1491,3 +1491,26 @@ Vite: `@lopsy/engine-web` maps `./pkg/lopsy_wasm` to the `.js` file
 explicitly, and `./pkg-wgpu/*` to `["./pkg-wgpu/*", "./pkg/*"]`, which
 TypeScript follows to the WebGL build when the wgpu one is not built
 (Vite takes only the first, so Photonamous' vite config aliases it).
+
+## Lopsy text in the engine: what a font family needs, and how to measure one
+
+- The engine draws a family only when its binary has been loaded into it
+  (`loadFontBinaryToEngine` for a catalog web font, `loadLocalFontToEngine`
+  for an installed one); anything else is drawn in the bundled Inter. The
+  catalog's `source: 'system'` families (Arial, Courier New, JetBrains
+  Mono…) are never loaded by the Text tool or when a project reopens
+  (`load-document-fonts.ts`), so text in them is Inter in the engine. A
+  feature that depends on a face's metrics should default to a
+  `source: 'google'` family.
+- To measure a face without the DOM, lay a probe out under a layer id no
+  layer has (`setTextLayerContent`), read `getGlyphPositions` (`[x, y,
+  advance, lineHeight, byteOffset]` per glyph, spaces included, relative
+  to the anchor, which is the first line box's top-left) and drop the
+  state with `removeTextLayerState`. Edit > Fill with ASCII... does this
+  (`app/MenuBar/ascii-fill-actions.ts`, with `metricsFromProbe` in
+  `filters/ascii-fill.ts`).
+  Point text keeps leading and repeated spaces.
+- Don't borrow `packages/engine-web/pkg` from another worktree to skip a
+  build: nothing says which sources it was built from, so a failure on it
+  cannot be told from one in the checkout. With sccache warm,
+  `pnpm run wasm:build:e2e` takes under a minute.
