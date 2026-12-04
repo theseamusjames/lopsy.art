@@ -109,7 +109,7 @@ test.describe('Moving a layer-alpha selection of a layer hanging off the canvas 
 
     // ⌘-click the thumbnail: the selection is the bar's on-canvas part.
     await page.locator(`[data-layer-id="${layerId}"]`).locator('[class*="thumbnail"]').first()
-      .click({ modifiers: ['Control'] });
+      .click({ modifiers: ['ControlOrMeta'] });
     await page.waitForTimeout(300);
 
     // Drag the selection 400 px down from inside it, commit and deselect.

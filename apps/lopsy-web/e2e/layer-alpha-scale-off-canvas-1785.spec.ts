@@ -46,7 +46,7 @@ async function opaqueBounds(page: Page, layerId: string): Promise<Bounds> {
   }, layerId);
 }
 
-async function dragDoc(page: Page, x0: number, y0: number, x1: number, y1: number, modifier?: 'Control'): Promise<void> {
+async function dragDoc(page: Page, x0: number, y0: number, x1: number, y1: number, modifier?: 'ControlOrMeta'): Promise<void> {
   const a = await docToScreen(page, x0, y0);
   const b = await docToScreen(page, x1, y1);
   await page.mouse.move(a.x, a.y);
@@ -95,7 +95,7 @@ test.describe('Scaling a layer-alpha selection of a layer hanging off the canvas
     expect(placed.maxX).toBeGreaterThan(890);
 
     await page.locator(`[data-layer-id="${layerId}"]`).locator('[class*="thumbnail"]').first()
-      .click({ modifiers: ['Control'] });
+      .click({ modifiers: ['ControlOrMeta'] });
     await page.waitForTimeout(300);
 
     // Scale from the top-left handle (600, 150) 50 px in: the box's
