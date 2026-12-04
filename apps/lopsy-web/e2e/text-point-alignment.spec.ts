@@ -149,10 +149,48 @@ test.describe('Point text alignment', () => {
     expect(after[1]!.left - before[1]!.left).toBeGreaterThan(100);
   });
 
-  test('re-aligning while typing keeps the block in place and clicks follow the moved line', async ({ page }) => {
+  test('re-aligning new text while typing aligns it about the click point (#1956)', async ({ page }) => {
+    await clickAtDoc(page, 350, 80);
+    await typeTwoLines(page);
+    const layerId = (await getTextEditing(page))!.layerId;
+    const before = await lineInk(page, layerId);
+    expect(before).toHaveLength(2);
+    expect(Math.abs(before[0]!.left - 350)).toBeLessThanOrEqual(4);
+
+    await pickOptionsBarAlign(page, 'center');
+    await page.screenshot({ path: 'e2e/screenshots/point-text-align-new-recentred.png' });
+    const live = await lineInk(page, layerId);
+    expect(Math.abs(centre(live[0]!) - 350)).toBeLessThanOrEqual(4);
+    expect(Math.abs(centre(live[1]!) - 350)).toBeLessThanOrEqual(4);
+
+    await commit(page);
+    const centred = await lineInk(page, layerId);
+    expect(centred).toHaveLength(2);
+    expect(Math.abs(centre(centred[0]!) - 350)).toBeLessThanOrEqual(4);
+    expect(Math.abs(centre(centred[1]!) - 350)).toBeLessThanOrEqual(4);
+
+    // Right, picked while typing, ends every line at the click.
+    await page.locator('[data-layer-id]', { hasText: 'Background' }).first().click();
+    await pickOptionsBarAlign(page, 'left');
+    await clickAtDoc(page, 600, 200);
+    await page.keyboard.type('RIGHT');
+    const rightId = (await getTextEditing(page))!.layerId;
+    await pickOptionsBarAlign(page, 'right');
+    await commit(page);
+    const right = await lineInk(page, rightId);
+    expect(right).toHaveLength(1);
+    expect(Math.abs(right[0]!.right - 600)).toBeLessThanOrEqual(5);
+  });
+
+  test('re-aligning a committed layer while editing it keeps the block in place and clicks follow the moved line', async ({ page }) => {
     await clickAtDoc(page, 120, 80);
     await typeTwoLines(page);
     const layerId = (await getTextEditing(page))!.layerId;
+    await commit(page);
+    // Open the committed layer for editing again, with the caret at the end.
+    await clickAtDoc(page, 140, 100);
+    expect((await getTextEditing(page))?.layerId).toBe(layerId);
+    await page.keyboard.press('ControlOrMeta+End');
     const before = await lineInk(page, layerId);
     expect(before).toHaveLength(2);
 
