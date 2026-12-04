@@ -1,6 +1,8 @@
 import { chromium, defineConfig, devices } from '@playwright/test';
 import { existsSync } from 'node:fs';
-import { join } from 'node:path';
+import { createHash } from 'node:crypto';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { firefoxUserPrefs, gpuArgs, hardwareGpuArgs, isHardwareGpu, rendererEnv, suiteBrowser } from './e2e/gpu-args';
 
 /**
@@ -23,10 +25,12 @@ export function chromiumExecutable(): string | undefined {
 }
 
 /**
- * E2E tests for Photonamous, against the Vite dev server (5174, or
- * VITE_PORT). The server is always started here and never adopted: a dev
- * server left running in another worktree would otherwise be tested in
- * this one's place.
+ * E2E tests for Photonamous, against a Vite dev server on a port of this
+ * checkout's own (or VITE_PORT). The server is always started here and
+ * never adopted: a dev server left running in another worktree would
+ * otherwise be tested in this one's place. The port is derived from the
+ * checkout's path, as Lopsy's is, so a run never takes the dev server's
+ * 5174 or another worktree's run's port.
  *
  * The suite runs on WebGPU, the app's default, or on WebGL with
  * PHOTONAMOUS_RENDERER=webgl: both dev servers are started with it, and the
@@ -42,7 +46,10 @@ export function chromiumExecutable(): string | undefined {
  * Firefox or WebKit instead of Chromium (gpu-args.ts); the specs that need
  * Chromium's flags or CDP skip themselves there.
  */
-const port = Number(process.env.VITE_PORT ?? 5174);
+// 43000–44998 in steps of two (the Drive server takes the next one); Lopsy's e2e uses 41000–42999.
+const checkoutRoot = dirname(fileURLToPath(import.meta.url));
+const portOffset = createHash('sha256').update(checkoutRoot).digest().readUInt16BE(0) % 1000;
+const port = Number(process.env.VITE_PORT ?? 43000 + portOffset * 2);
 /**
  * Specs named `*.drive.spec.ts` run against a second dev server built
  * with a Google client ID, so the start screen offers Google Drive (served
@@ -127,7 +134,8 @@ export default defineConfig({
   testIgnore: OWN_CONFIG_SPECS,
   timeout: 300_000,
   expect: { timeout: 30_000 },
-  workers: 1,
+  // Four at once: the suite is long, and its specs keep their state per page.
+  workers: 4,
   retries: 0,
   use: {
     baseURL: `http://localhost:${port}`,
