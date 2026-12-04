@@ -9,15 +9,14 @@
 //! units, and `rawAutoWhiteBalance` for Auto. Every call after
 //! `rawPrepare` takes the format id (`RawPrepared.format`) and that
 //! format's own params string. Rendered rows come back as a
-//! [`RawRenderedBand`]. None of these touch the GPU except
-//! `decodeAndUploadRawBaked`. Lopsy's RAF import keeps its own `raf…`
-//! exports (`api/raf.rs`).
+//! [`RawRenderedBand`], whose pixels go out as floats or, for a float
+//! texture, as half floats. None of these touch the GPU; the baked decode
+//! is `decodeRawBaked` (`api/decode.rs`). Lopsy's RAF import keeps its own
+//! `raf…` exports (`api/raf.rs`).
 
 use wasm_bindgen::prelude::*;
 
 use lopsy_core::raw::{self, RawBand, RawBandPixels, RawFormatId};
-
-use crate::Engine;
 
 fn err(e: String) -> JsError {
     JsError::new(&e)
@@ -72,6 +71,60 @@ impl RawRenderedBand {
     #[wasm_bindgen(js_name = "takePixels")]
     pub fn take_pixels(&mut self) -> Vec<f32> {
         std::mem::take(&mut self.pixels)
+    }
+
+    /// Moves the pixels out as RGBA half floats (`lopsy_core::half` bits,
+    /// ties to even), which a float texture stores as they are: half the
+    /// bytes to send and upload, and no conversion on the page (review
+    /// 6.11).
+    #[wasm_bindgen(js_name = "takeHalves")]
+    pub fn take_halves(&mut self) -> Vec<u16> {
+        std::mem::take(&mut self.pixels).into_iter().map(lopsy_core::half::f32_to_f16).collect()
+    }
+
+    /// Keeps only the part inside the window (`x`, `y`, `width` ×
+    /// `height`, in frame pixels), with `x` and `y` moved to it: a tile's
+    /// band is rendered whole rows (or columns) wide, and only the window's
+    /// part is sent (review 6.10). False, with nothing left, when the band
+    /// is outside the window.
+    #[wasm_bindgen(js_name = "cropTo")]
+    pub fn crop_to(&mut self, x: u32, y: u32, width: u32, height: u32) -> bool {
+        let span = |a: u32, a_len: u32, b: u32, b_len: u32| {
+            let start = u64::from(a).max(u64::from(b));
+            let end = (u64::from(a) + u64::from(a_len)).min(u64::from(b) + u64::from(b_len));
+            (start < end).then_some((start as u32, end as u32))
+        };
+        let (Some((x0, x1)), Some((y0, y1))) = (span(self.x, self.width, x, width), span(self.y, self.height, y, height)) else {
+            *self = RawRenderedBand { x, y, width: 0, height: 0, pixels: Vec::new() };
+            return false;
+        };
+        if (x0, y0, x1 - x0, y1 - y0) == (self.x, self.y, self.width, self.height) {
+            return true;
+        }
+        let row = self.width as usize * 4;
+        let (col, first) = ((x0 - self.x) as usize * 4, (y0 - self.y) as usize);
+        let kept = (x1 - x0) as usize * 4;
+        let rows = (y1 - y0) as usize;
+        if kept == row {
+            // Whole rows are one run: moved down in place.
+            self.pixels.drain(..first * row);
+            self.pixels.truncate(rows * row);
+        } else {
+            let mut part = Vec::with_capacity(kept * rows);
+            for r in first..first + rows {
+                part.extend_from_slice(&self.pixels[r * row + col..r * row + col + kept]);
+            }
+            self.pixels = part;
+        }
+        (self.x, self.y, self.width, self.height) = (x0, y0, x1 - x0, y1 - y0);
+        true
+    }
+
+    /// Auto white balance of these pixels (linear camera RGB) as
+    /// `rawAutoWhiteBalance` measures it, without moving them out.
+    #[wasm_bindgen(js_name = "autoWhiteBalance")]
+    pub fn auto_white_balance(&self, clip_levels: &[f32]) -> Vec<f32> {
+        raw_auto_white_balance(&self.pixels, clip_levels)
     }
 }
 
@@ -229,7 +282,7 @@ pub fn raw_renders_finished_bands(format: &str) -> Result<bool, JsError> {
 
 /// The finished look of a band, for a format whose description has
 /// `finishedBands` (RAF); an error for the others, which use
-/// `decodeAndUploadRawBaked`.
+/// `decodeRawBaked`.
 #[wasm_bindgen(js_name = "rawRenderFinishedBand")]
 pub fn raw_render_finished_band(format: &str, src: &[f32], params_json: &str, y0: u32, y1: u32, src_y0: u32, src_y1: u32) -> Result<RawRenderedBand, JsError> {
     let out = raw::render_finished_band(format_of(format)?, src, params_json, RawBand { y0, y1, src_y0, src_y1 }).map_err(err)?;
@@ -269,18 +322,6 @@ pub fn raw_white_balance(format: &str, params_json: &str, temperature: f32, tint
 #[wasm_bindgen(js_name = "rawTemperatureForKelvin")]
 pub fn raw_temperature_for_kelvin(format: &str, params_json: &str, kelvin: f32, tint: f32) -> Result<f32, JsError> {
     raw::temperature_for_kelvin(format_of(format)?, params_json, kelvin, tint).map_err(err)
-}
-
-/// Decode any RAW to its finished look, whole-frame, into a layer (the
-/// legacy path, and DNG versions edited before DNG took the RAW path).
-/// Returns that decode's JSON with `format` added. A picture wider or
-/// taller than an editable layer may be (the GPU's largest texture less
-/// two pixels, `commands::layer::TRANSFORM_BORDER`) is reduced to fit:
-/// `width` and `height` are then the layer's, and `fullWidth` and
-/// `fullHeight` the picture's own.
-#[wasm_bindgen(js_name = "decodeAndUploadRawBaked")]
-pub fn decode_and_upload_raw_baked(engine: &mut Engine, layer_id: &str, data: &[u8]) -> Result<String, JsError> {
-    lopsy_engine::commands::layer::decode_and_upload_raw_baked(&mut engine.inner, layer_id, data).map_err(|e| JsError::new(&e))
 }
 
 #[cfg(test)]
@@ -341,6 +382,58 @@ mod tests {
         assert_eq!((band.x(), band.y(), band.width(), band.height()), (3, 7, 2, 1));
         assert_eq!(band.take_pixels(), vec![0.5; 8]);
         assert!(band.take_pixels().is_empty());
+    }
+
+    fn numbered(x: u32, y: u32, width: u32, height: u32) -> RawRenderedBand {
+        let pixels = (0..width * height * 4).map(|i| i as f32).collect();
+        RawRenderedBand::from(RawBandPixels { x, y, width, height, pixels })
+    }
+
+    /// The band's value at frame pixel (fx, fy), channel c.
+    fn at(band: &RawRenderedBand, fx: u32, fy: u32, c: u32) -> f32 {
+        band.pixels[(((fy - band.y) * band.width + (fx - band.x)) * 4 + c) as usize]
+    }
+
+    #[test]
+    fn a_band_cropped_to_a_window_keeps_the_window_part_at_its_place() {
+        let whole = numbered(0, 10, 12, 5);
+        let mut band = numbered(0, 10, 12, 5);
+        assert!(band.crop_to(3, 12, 4, 20));
+        assert_eq!((band.x(), band.y(), band.width(), band.height()), (3, 12, 4, 3));
+        assert_eq!(band.pixels.len(), 4 * 3 * 4);
+        for fy in 12..15 {
+            for fx in 3..7 {
+                for c in 0..4 {
+                    assert_eq!(at(&band, fx, fy, c), at(&whole, fx, fy, c), "({fx}, {fy}) {c}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_band_inside_its_window_or_cut_to_whole_rows_keeps_its_pixels() {
+        let whole = numbered(2, 0, 6, 8);
+        let mut inside = numbered(2, 0, 6, 8);
+        assert!(inside.crop_to(0, 0, 100, 100));
+        assert_eq!(inside.pixels, whole.pixels);
+        let mut rows = numbered(2, 0, 6, 8);
+        assert!(rows.crop_to(0, 3, 100, 2));
+        assert_eq!((rows.x(), rows.y(), rows.width(), rows.height()), (2, 3, 6, 2));
+        assert_eq!(rows.pixels, whole.pixels[3 * 6 * 4..5 * 6 * 4]);
+    }
+
+    #[test]
+    fn a_band_outside_its_window_keeps_nothing() {
+        let mut band = numbered(0, 0, 4, 4);
+        assert!(!band.crop_to(4, 0, 3, 3));
+        assert_eq!((band.width(), band.height()), (0, 0));
+        assert!(band.take_pixels().is_empty());
+    }
+
+    #[test]
+    fn halves_are_the_floats_rounded_to_even() {
+        let mut band = RawRenderedBand::from(RawBandPixels { x: 0, y: 0, width: 1, height: 1, pixels: vec![0.1, 1.0, 70000.0, -0.25] });
+        assert_eq!(band.take_halves(), vec![0x2e66, 0x3c00, 0x7c00, 0xb400]);
     }
 }
 

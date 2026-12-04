@@ -1,12 +1,19 @@
 /**
- * Messages between the RAW decode (main thread, `raw-decode.ts`) and its
- * workers (`raw-worker.ts`), for every format on the engine's RAW
- * interface (`rawPrepare` and the `raw…` band renders). Each worker runs
- * its own instance of the WASM module: one prepares the whole frame
- * (`prepare`), then every worker renders row bands of its plane (`band`).
- * Every request but `init` carries an `id` its reply repeats, and replies
- * are routed by it (review 1.15): a reply to a request its caller gave up
- * on is dropped, never taken as the next one's.
+ * Messages between the page (`raw-decode.ts`) and its decode workers
+ * (`raw-worker.ts`). For every format on the engine's RAW interface
+ * (`rawPrepare` and the `raw…` band renders) each worker runs its own
+ * instance of the WASM module: one prepares the whole frame (`prepare`),
+ * then every worker renders row bands of its plane (`band`). A worker also
+ * makes a whole picture the page would otherwise decode on its own thread
+ * (review 6.12): the baked decode of a RAW file (`baked`) and a PNG at its
+ * own depth (`png`). Every request but `init` carries an `id` its reply
+ * repeats, and replies are routed by it (review 1.15): a reply to a
+ * request its caller gave up on is dropped, never taken as the next one's.
+ *
+ * Pixels go to the page as half floats where its textures are float
+ * (`halves`, review 6.11): what the texture stores, so the page copies them
+ * in without converting, and half the bytes of floats. Floats otherwise:
+ * a GPU whose textures are 8-bit quantizes them as it always has.
  */
 
 export type RawWorkerRequest =
@@ -21,6 +28,8 @@ export type RawWorkerRequest =
        * edge (`binnedLinear`), for a first view; null for none.
        */
       binnedLongEdge: number | null;
+      /** The binned view as half floats rather than floats. */
+      halves: boolean;
     }
   | {
       kind: 'band';
@@ -43,7 +52,23 @@ export type RawWorkerRequest =
        * null at the frame's own size.
        */
       scaled: RawScaledBand | null;
-    };
+      /**
+       * A tile's window of the frame: only the band's part inside it is sent
+       * (`cropTo`, review 6.10); null for the whole band.
+       */
+      window: RawWindow | null;
+      /** The pixels as half floats rather than floats. */
+      halves: boolean;
+    }
+  | {
+      kind: 'baked';
+      id: number;
+      data: Uint8Array;
+      /** The longest side the picture may have (an editable layer's limit): a larger one is reduced by area. */
+      maxSide: number;
+      halves: boolean;
+    }
+  | { kind: 'png'; id: number; data: Uint8Array; halves: boolean };
 
 /** A band of the frame reduced for a GPU whose textures are smaller than it (`rawPlanScaledBands`). */
 export interface RawScaledBand {
@@ -52,6 +77,17 @@ export interface RawScaledBand {
   readonly d0: number;
   readonly d1: number;
 }
+
+/** A rectangle of the oriented frame, in its own pixels. */
+export interface RawWindow {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+/** RGBA values: half floats (IEEE 754 bits) or floats. */
+export type RawPixels = Uint16Array | Float32Array;
 
 export type RawWorkerResponse =
   | {
@@ -68,17 +104,12 @@ export type RawWorkerResponse =
       /** Auto white balance of the binned frame: camera-space multipliers, green 1. */
       autoWbRatio: [number, number, number] | null;
     }
+  | ({ kind: 'band'; id: number; index: number } & RawBandPixels)
   | {
-      kind: 'band';
+      kind: 'picture';
       id: number;
-      index: number;
-      /** Where the band lands in the final (oriented) image. */
-      x: number;
-      y: number;
-      width: number;
-      height: number;
-      /** RGBA f32, `width`×`height`. */
-      pixels: Float32Array;
+      /** Null when the file could not be read that way (a PNG the engine's decoder does not read). */
+      picture: DecodedPixels | null;
     }
   | {
       kind: 'error';
@@ -96,9 +127,21 @@ export type RawWorkerResponse =
     };
 
 export interface RawBandPixels {
+  /** Where the band lands in the final (oriented) image; a band cropped to a window it misses is 0 × 0. */
   x: number;
   y: number;
   width: number;
   height: number;
-  pixels: Float32Array;
+  /** RGBA, `width`×`height`. */
+  pixels: RawPixels;
+}
+
+/** A whole decoded picture (`decodeRawBaked`, `decodePngPicture`), at the size it goes to the GPU at. */
+export interface DecodedPixels {
+  width: number;
+  height: number;
+  /** The baked decode's meta (`parseBakedMeta`); null for a PNG. */
+  metaJson: string | null;
+  /** RGBA, `width`×`height`. */
+  pixels: RawPixels;
 }

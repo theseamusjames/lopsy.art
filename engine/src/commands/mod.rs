@@ -6,6 +6,7 @@
 
 pub mod adjustment;
 pub mod color_mode;
+pub mod decode;
 pub mod develop;
 pub mod drawing;
 pub mod export;

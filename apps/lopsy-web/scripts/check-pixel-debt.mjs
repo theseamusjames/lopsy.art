@@ -222,6 +222,8 @@ const PHOTONAMOUS_ALLOWLIST = {
   'src/engine/encode/encode-client.test.ts': 3,
   'src/engine/lens.test.ts': 1,
   'src/engine/perspective-auto.test.ts': 2,
+  'src/engine/raw/decode-exports.test.ts': 1,
+  'src/engine/raw/pixel-upload.test.ts': 2,
   'src/engine/scene-white-balance.test.ts': 6,
 
   // Settings as the engine's float layouts: curve tables, looks, masks, spots, lens gains.

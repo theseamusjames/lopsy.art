@@ -137,16 +137,24 @@ nothing in `src/engine` or `src/edit` names a format: what differs comes from th
 file's description (`src/engine/raw/raw-format.ts`, `RawDescription`).
 `rawPrepare` runs in a worker (`raw/raw-worker.ts`), bands are planned
 with `rawPlanBands` and rendered by every worker (`raw/raw-decode.ts`; a
-plane row is `planeWidth × samplesPerPixel` values). The white balance
+plane row is `planeWidth × samplesPerPixel` values). Bands come to the page
+as half floats where its textures are float (`takeHalves`), and the page
+copies them in without converting (`uploadLayerPixelsF16Rect`, through
+`raw/pixel-upload.ts`); a tile's bands only as their part inside its
+window (`cropTo`). The white balance
 follows the description's model (`raw/raw-white-balance.ts`): a fixed
 matrix takes `wbRatioFor` and the profile's matrix; one that follows the
 white asks `rawWhiteBalance` for each white's gains and matrix; Kelvin is
 fitted, measured or absent. The Profile menu is the description's
 profiles by their roles (`profiles.ts`; the camera's entry is the
-recipe's `standard`). The baked decode (`decodeAndUploadRawBaked`) is
+recipe's `standard`). The baked decode (`decodeRawBaked`) is
 only a fallback: a file `rawPrepare` refuses, and a format that renders
 no finished bands (`rawRendersFinishedBands`) on a GPU without float
-targets. When the baked decode refuses the file too, its sentence is the
+targets. It runs in a worker of its own, as does the engine's PNG decode
+(`decodePngPicture`), and the page uploads what they made a band of rows
+at a time (`decodeBakedOffPage`, `decodePngOffPage`); nothing decodes a
+whole picture on the page's thread but the browser. When the baked
+decode refuses the file too, its sentence is the
 Edit view's load error (`LoadStatus`): that is how a Canon sRAW or a
 High Efficiency NEF says why it does not open. Import (photos-core's
 `detectFormat`) knows a format by its bytes as the engine's `sniff`

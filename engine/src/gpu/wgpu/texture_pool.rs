@@ -21,8 +21,8 @@ fn format(channels: Channels) -> wgpu::TextureFormat {
     }
 }
 
-/// Values converted per `write_texture` call when an upload is not already
-/// half floats (32 MB of them).
+/// Values per `write_texture` call (32 MB of half floats): an upload is
+/// converted, or for half floats copied, a band at a time.
 const UPLOAD_BAND_VALUES: usize = 4 * 1024 * 1024;
 
 /// How a texture is sampled. WebGL keeps this on the texture; here the
@@ -378,9 +378,17 @@ impl TexturePool {
         self.upload_as_halves(handle, x, y, w, h, data, |v| f32_to_f16(v as f32 / 65535.0))
     }
 
+    /// Half floats (`lopsy_core::half` bits), which the texture stores as
+    /// they are: copied, not converted. What the RAW band workers and the
+    /// decode worker send (review 6.11).
+    pub fn upload_rgba_f16(&self, handle: TextureHandle, x: i32, y: i32, w: u32, h: u32, data: &[u16]) -> Result<(), String> {
+        self.upload_as_halves(handle, x, y, w, h, data, |half| half)
+    }
+
     /// Write `w` by `h` RGBA texels at `(x, y)`, converting each value to
-    /// the half float the texture stores. Large uploads go up in bands so
-    /// the converted copy stays small.
+    /// the half float the texture stores (`to_half`; the identity for half
+    /// floats). Large uploads go up in bands so the converted copy stays
+    /// small.
     fn upload_as_halves<T: Copy>(
         &self,
         handle: TextureHandle,

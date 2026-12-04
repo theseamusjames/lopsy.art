@@ -800,6 +800,62 @@ impl TexturePool {
         Ok(())
     }
 
+    /// Half floats (`lopsy_core::half` bits): on RGBA16F textures handed to
+    /// the driver as they are (`HALF_FLOAT`, no conversion, half the bytes
+    /// of a float upload); on RGBA8 textures quantized as
+    /// `upload_rgba_f32` quantizes. What the RAW band workers and the
+    /// decode worker send (review 6.11).
+    pub fn upload_rgba_f16(
+        &self,
+        handle: TextureHandle,
+        x: i32,
+        y: i32,
+        w: u32,
+        h: u32,
+        data: &[u16],
+    ) -> Result<(), String> {
+        let gl = &self.gl;
+        let texture = self.get(handle).ok_or("Texture not found")?;
+        if w == 0 || h == 0 {
+            return Ok(());
+        }
+        let values = w as usize * h as usize * 4;
+        if data.len() < values {
+            return Err(format!("upload of {w}x{h} was given {} values", data.len()));
+        }
+        let _bound = BoundTexture::bind(gl, texture);
+
+        if self.use_float {
+            // SAFETY: `view` is consumed by the GL call below before any
+            // allocation can occur — wasm memory cannot be relocated.
+            let view = unsafe { js_sys::Uint16Array::view(&data[..values]) };
+            gl.tex_sub_image_2d_with_i32_and_i32_and_u32_and_type_and_array_buffer_view_and_src_offset(
+                WebGl2RenderingContext::TEXTURE_2D,
+                0, x, y,
+                w as i32, h as i32,
+                WebGl2RenderingContext::RGBA,
+                WebGl2RenderingContext::HALF_FLOAT,
+                &view,
+                0,
+            ).map_err(|e| format!("tex_sub_image_2d half float failed: {:?}", e))?;
+        } else {
+            let u8_data: Vec<u8> = data[..values]
+                .iter()
+                .map(|&half| (lopsy_core::half::f16_to_f32(half).clamp(0.0, 1.0) * 255.0 + 0.5) as u8)
+                .collect();
+            gl.tex_sub_image_2d_with_i32_and_i32_and_u32_and_type_and_opt_u8_array(
+                WebGl2RenderingContext::TEXTURE_2D,
+                0, x, y,
+                w as i32, h as i32,
+                WebGl2RenderingContext::RGBA,
+                WebGl2RenderingContext::UNSIGNED_BYTE,
+                Some(&u8_data),
+            ).map_err(|e| format!("tex_sub_image_2d failed: {:?}", e))?;
+        }
+
+        Ok(())
+    }
+
     /// Read pixels from the currently-bound FBO as u8 RGBA.
     /// Handles float→u8 conversion when using RGBA16F textures.
     pub(in crate::gpu) fn read_rgba(

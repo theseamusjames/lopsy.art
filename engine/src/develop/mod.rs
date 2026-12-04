@@ -297,13 +297,16 @@
 //! for every format: `rawPrepare(bytes)` (its `format`, `describeJson`,
 //! `paramsJson`, `binnedLinear(minLongEdge)`, `takePlane()`); `rawPlanBands`,
 //! `rawRenderLinearBand`, `rawRenderFinishedBand` (rows come back as a
-//! `RawRenderedBand`); `rawWhiteBalance`, `rawTemperatureForKelvin`;
+//! `RawRenderedBand`: `takePixels`, or `takeHalves` for a float texture;
+//! `cropTo` a tile's window); `rawWhiteBalance`, `rawTemperatureForKelvin`;
 //! `rawAutoWhiteBalance(linearRgba, clipLevels)`. The description's
 //! `profiles` carry each entry's `role`, `menuName`, `listed`, `sameAs` and
 //! `makerStandard` (`lopsy_core::raf::develop::DevelopProfile`), and its
 //! `whiteBalance` the presets and the Kelvin model. A refusal from
-//! `rawPrepare` that starts "DNG cannot open as RAW:" means the host opens
-//! the file with `decodeAndUploadRawBaked`, the baked decode.
+//! `rawPrepare` with the code `use-baked` means the host opens the file
+//! with `decodeRawBaked`, the baked decode (`hosts/wasm/src/api/decode.rs`,
+//! pure: a worker runs it), and uploads its picture with
+//! `uploadLayerPixelsF16Rect` (half floats) or `uploadLayerPixelsF32Rect`.
 //! - `setRawDevelop(engine, json)`, `clearRawDevelop(engine)`.
 //!
 //! Lopsy's own imports keep `rafPrepare`, `rafPlanBands`, `rafRenderBand`
@@ -334,6 +337,8 @@
 //!   pixels)`: the part of a band (frame pixels, RGBA f32 rows as
 //!   `uploadLayerPixelsF32Rect` takes) inside a window of the frame, into
 //!   a layer texture that is the window; a band outside it does nothing.
+//!   Photonamous crops its bands to the window in the worker instead
+//!   (`RawRenderedBand.cropTo`) and uploads the part with the rect upload.
 //! - `beginExportAssembly(engine, kind, value, width, height)`: a whole
 //!   picture to assemble (kind 0 the 16-bit export in colour space
 //!   `value`, 1 the HDR picture at peak `value`, 2 the 8-bit sRGB export);

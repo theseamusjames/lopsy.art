@@ -1,10 +1,11 @@
 /// <reference lib="webworker" />
 
 /**
- * RAW decode worker, for every format on the engine's RAW interface. Runs a
- * private instance of the engine's WASM module, instantiated from the
- * module the main thread compiled, and only calls its pure decode
- * functions: no engine, no GPU.
+ * Decode worker: the RAW interface for every format, and the whole-picture
+ * decodes the page would otherwise run on its own thread (the baked RAW
+ * decode, a PNG at its own depth; review 6.12). Runs a private instance of
+ * the engine's WASM module, instantiated from the module the main thread
+ * compiled, and only calls its pure decode functions: no engine, no GPU.
  *
  * The module is whichever build the page runs, and the JS glue must be that
  * build's: the init message says which, and only that glue is loaded. The
@@ -12,14 +13,14 @@
  * (vite.config.ts) does not stand in for it.
  */
 
-import type { RawRenderedBand } from '@lopsy/engine-pkg/lopsy_wasm.js';
-import type { RawBandPixels, RawWorkerRequest, RawWorkerResponse } from './raw-worker-protocol';
+import type { DecodedPicture, RawRenderedBand } from '@lopsy/engine-pkg/lopsy_wasm.js';
+import type { DecodedPixels, RawBandPixels, RawWorkerRequest, RawWorkerResponse } from './raw-worker-protocol';
 import { checkEngineAbi } from '../engine-abi';
 
 /** What this worker calls: the same on both builds, unlike the glue's engine exports. */
 type Glue = Pick<
   typeof import('@lopsy/engine-pkg/lopsy_wasm.js'),
-  'engineAbi' | 'rawAutoWhiteBalance' | 'rawPrepare' | 'rawRenderFinishedBand' | 'rawRenderLinearBand' | 'rawRenderScaledBand'
+  'engineAbi' | 'decodePngPicture' | 'decodeRawBaked' | 'rawPrepare' | 'rawRenderFinishedBand' | 'rawRenderLinearBand' | 'rawRenderScaledBand'
 > & { initSync(module: { module: WebAssembly.Module }): unknown };
 
 let glue: Promise<Glue> | null = null;
@@ -37,11 +38,21 @@ function reply(message: RawWorkerResponse, transfer: Transferable[] = []): void 
   self.postMessage(message, transfer);
 }
 
-function takeBand(band: RawRenderedBand): RawBandPixels {
+/** The band's place and pixels, as half floats with `halves`, freed after. */
+function takeBand(band: RawRenderedBand, halves: boolean): RawBandPixels {
   try {
-    return { x: band.x, y: band.y, width: band.width, height: band.height, pixels: band.takePixels() };
+    return { x: band.x, y: band.y, width: band.width, height: band.height, pixels: halves ? band.takeHalves() : band.takePixels() };
   } finally {
     band.free();
+  }
+}
+
+function takePicture(picture: DecodedPicture): DecodedPixels {
+  try {
+    const pixels = picture.isHalves ? picture.takeHalves() : picture.takePixels();
+    return { width: picture.width, height: picture.height, metaJson: picture.metaJson ?? null, pixels };
+  } finally {
+    picture.free();
   }
 }
 
@@ -58,9 +69,8 @@ function clipLevelsOf(describeJson: string): Float32Array {
  * decode may reconstruct clipped highlights, and those are not
  * measurements of a neutral.
  */
-function autoWbRatio(wasm: Glue, binned: RawBandPixels | null, describeJson: string): [number, number, number] | null {
-  if (!binned) return null;
-  const [r = 1, g = 1, b = 1] = wasm.rawAutoWhiteBalance(binned.pixels, clipLevelsOf(describeJson));
+function autoWbRatio(binned: RawRenderedBand, describeJson: string): [number, number, number] {
+  const [r = 1, g = 1, b = 1] = binned.autoWhiteBalance(clipLevelsOf(describeJson));
   return [r, g, b];
 }
 
@@ -71,26 +81,37 @@ function handle(wasm: Glue, req: Exclude<RawWorkerRequest, { kind: 'init' }>): v
       const { format, describeJson, paramsJson } = prepared;
       // Bin from the plane the prepared result still holds: binning after
       // takePlane would copy the plane (160 MB for a 40 MP file) back into the module.
-      const binned = req.binnedLongEdge === null ? null : takeBand(prepared.binnedLinear(req.binnedLongEdge));
+      let binned: RawBandPixels | null = null;
+      let autoWb: [number, number, number] | null = null;
+      if (req.binnedLongEdge !== null) {
+        const band = prepared.binnedLinear(req.binnedLongEdge);
+        // Measured before its pixels leave the module.
+        autoWb = autoWbRatio(band, describeJson);
+        binned = takeBand(band, req.halves);
+      }
       const plane = prepared.takePlane();
       const transfer: Transferable[] = [plane.buffer];
       if (binned) transfer.push(binned.pixels.buffer);
-      reply({ kind: 'prepared', id: req.id, format, describeJson, paramsJson, plane, binned, autoWbRatio: autoWbRatio(wasm, binned, describeJson) }, transfer);
+      reply({ kind: 'prepared', id: req.id, format, describeJson, paramsJson, plane, binned, autoWbRatio: autoWb }, transfer);
     } finally {
       prepared.free();
     }
     return;
   }
-  const { scaled } = req;
-  if (scaled) {
-    const band = takeBand(
-      wasm.rawRenderScaledBand(req.format, req.src, req.paramsJson, req.y0, req.y1, req.srcY0, req.srcY1, scaled.dstWidth, scaled.dstHeight, scaled.d0, scaled.d1, req.linear),
-    );
-    reply({ kind: 'band', id: req.id, index: req.index, ...band }, [band.pixels.buffer]);
+  if (req.kind === 'baked' || req.kind === 'png') {
+    const decoded = req.kind === 'baked' ? wasm.decodeRawBaked(req.data, req.maxSide, req.halves) : wasm.decodePngPicture(req.data, req.halves);
+    const picture = decoded ? takePicture(decoded) : null;
+    reply({ kind: 'picture', id: req.id, picture }, picture ? [picture.pixels.buffer] : []);
     return;
   }
+  const { scaled, window } = req;
   const render = req.linear ? wasm.rawRenderLinearBand : wasm.rawRenderFinishedBand;
-  const band = takeBand(render(req.format, req.src, req.paramsJson, req.y0, req.y1, req.srcY0, req.srcY1));
+  const rendered = scaled
+    ? wasm.rawRenderScaledBand(req.format, req.src, req.paramsJson, req.y0, req.y1, req.srcY0, req.srcY1, scaled.dstWidth, scaled.dstHeight, scaled.d0, scaled.d1, req.linear)
+    : render(req.format, req.src, req.paramsJson, req.y0, req.y1, req.srcY0, req.srcY1);
+  // Only a tile's window leaves the worker (review 6.10): the band is rendered whole rows wide.
+  if (window) rendered.cropTo(window.x, window.y, window.width, window.height);
+  const band = takeBand(rendered, req.halves);
   reply({ kind: 'band', id: req.id, index: req.index, ...band }, [band.pixels.buffer]);
 }
 
@@ -122,7 +143,7 @@ self.onmessage = (e: MessageEvent<RawWorkerRequest>) => {
     return;
   }
   if (!glue || isTrapped) {
-    replyError(req.id, new Error('The RAW worker was asked to decode before it was given the engine'));
+    replyError(req.id, new Error('The decode worker was asked to decode before it was given the engine'));
     return;
   }
   glue.then((wasm) => handle(wasm, req)).catch((err: unknown) => replyError(req.id, err));

@@ -10,7 +10,14 @@
  * of it follow; its band workers start when bands are first asked for and
  * are ended when it goes idle, which hands their never-shrinking WASM
  * memory back to the browser. An abort stops a render's bands; a worker
- * that fails is ended and replaced (review 3.3).
+ * that fails is ended and replaced (review 3.3). Bands come as half floats
+ * where the page's textures are float (`halves`, review 6.11), and a
+ * tile's bands only as the part inside its window (review 6.10).
+ *
+ * The whole-picture decodes the page would otherwise run on its own thread
+ * run in a worker of their own, ended once it has answered (review 6.12):
+ * the baked decode of a RAW file (`decodeBakedOffPage`) and a PNG at its
+ * own depth (`decodePngOffPage`).
  */
 
 import { rawPlanBands, rawPlanScaledBands, rawPlanWindowBands } from '@lopsy/engine-pkg/lopsy_wasm';
@@ -19,7 +26,9 @@ import { rendererName } from '../wasm';
 import { isMobileNow } from '../../app/mobile';
 import { rawBandCount, rawWorkerCount, type RawPoolDevice } from './raw-decode-plan';
 import { parseRawDescription, type RawDescription } from './raw-format';
-import type { RawBandPixels, RawWorkerRequest, RawWorkerResponse } from './raw-worker-protocol';
+import type { DecodedPixels, RawBandPixels, RawWindow, RawWorkerRequest, RawWorkerResponse } from './raw-worker-protocol';
+
+export type { DecodedPixels, RawBandPixels, RawPixels } from './raw-worker-protocol';
 
 /** A width and height in pixels. */
 export interface FrameSize {
@@ -78,7 +87,7 @@ export class RawWorkerFailedError extends Error {
   }
 }
 
-/** The engine's baked decode (`decodeAndUploadRawBaked`) refused the file: its message is the engine's sentence. */
+/** The engine's baked decode (`decodeRawBaked`, run by `decodeBakedOffPage`) refused the file: its message is the engine's sentence. */
 export class RawRefusedError extends Error {
   constructor(message: string) {
     super(message);
@@ -243,10 +252,16 @@ function spawnWorkers(compiled: CompiledEngine, count: number): RawWorker[] {
 }
 
 /** The frame prepared by `worker`: a refusal as `RawPrepareError`, a failed worker or an abort as it is. */
-async function prepareIn(worker: RawWorker, data: Uint8Array, binnedLongEdge: number | null, signal: AbortSignal | undefined): Promise<Extract<RawWorkerResponse, { kind: 'prepared' }>> {
+async function prepareIn(
+  worker: RawWorker,
+  data: Uint8Array,
+  binnedLongEdge: number | null,
+  halves: boolean,
+  signal: AbortSignal | undefined,
+): Promise<Extract<RawWorkerResponse, { kind: 'prepared' }>> {
   let prepared: RawWorkerResponse;
   try {
-    prepared = await worker.request({ kind: 'prepare', data, binnedLongEdge }, [], signal);
+    prepared = await worker.request({ kind: 'prepare', data, binnedLongEdge, halves }, [], signal);
   } catch (err) {
     if (err instanceof RawEngineError) throw new RawPrepareError(err.message, err.code);
     throw err;
@@ -267,6 +282,8 @@ interface PreparedPlane {
   readonly description: RawDescription;
   readonly paramsJson: string;
   readonly plane: Float32Array;
+  /** Bands as half floats rather than floats. */
+  readonly halves: boolean;
 }
 
 /**
@@ -283,7 +300,7 @@ async function renderScaledBands(
   onBand: (band: RawBandPixels, done: number, count: number) => void,
   signal: AbortSignal | undefined,
 ): Promise<void> {
-  const { format, description, paramsJson, plane } = prepared;
+  const { format, description, paramsJson, plane, halves } = prepared;
   const plan = rawPlanScaledBands(format, paramsJson, frame.width, frame.height, rawBandCount(workers.length, poolDevice()));
   const bandCount = plan.length / 6;
   const rowLength = description.planeWidth * description.samplesPerPixel;
@@ -296,7 +313,7 @@ async function renderScaledBands(
       const [y0 = 0, y1 = 0, srcY0 = 0, srcY1 = 0, d0 = 0, d1 = 0] = plan.subarray(index * 6, index * 6 + 6);
       const src = plane.slice(srcY0 * rowLength, srcY1 * rowLength);
       const scaled = { dstWidth: frame.width, dstHeight: frame.height, d0, d1 };
-      const res = await renderBand(worker, { kind: 'band', index, format, src, paramsJson, y0, y1, srcY0, srcY1, linear, scaled }, signal);
+      const res = await renderBand(worker, { kind: 'band', index, format, src, paramsJson, y0, y1, srcY0, srcY1, linear, scaled, window: null, halves }, signal);
       done++;
       onBand(res, done, bandCount);
     }
@@ -312,7 +329,7 @@ async function renderBands(
   onBand: (band: RawBandPixels, done: number, count: number) => void,
   signal: AbortSignal | undefined,
 ): Promise<void> {
-  const { format, description, paramsJson, plane } = prepared;
+  const { format, description, paramsJson, plane, halves } = prepared;
   const plan = rawPlanBands(format, paramsJson, rawBandCount(workers.length, poolDevice()));
   const bandCount = plan.length / 4;
   // A plane row holds every sample of each pixel: one for a mosaic, three for linear RGB.
@@ -325,7 +342,7 @@ async function renderBands(
       const index = next++;
       const [y0 = 0, y1 = 0, srcY0 = 0, srcY1 = 0] = plan.subarray(index * 4, index * 4 + 4);
       const src = plane.slice(srcY0 * rowLength, srcY1 * rowLength);
-      const res = await renderBand(worker, { kind: 'band', index, format, src, paramsJson, y0, y1, srcY0, srcY1, linear, scaled: null }, signal);
+      const res = await renderBand(worker, { kind: 'band', index, format, src, paramsJson, y0, y1, srcY0, srcY1, linear, scaled: null, window: null, halves }, signal);
       done++;
       onBand(res, done, bandCount);
     }
@@ -342,12 +359,7 @@ export interface RawPrepared {
 }
 
 /** A rectangle of the oriented frame, in its own pixels. */
-export interface FrameWindow {
-  readonly x: number;
-  readonly y: number;
-  readonly width: number;
-  readonly height: number;
-}
+export type FrameWindow = RawWindow;
 
 /**
  * A RAW file prepared once (`prepareRaw`) and kept (review 6.5): its plane
@@ -379,10 +391,11 @@ export interface PreparedRaw {
   ): Promise<void>;
   /**
    * Renders the bands that cover `window` (`rawPlanWindowBands`) and hands
-   * each to `onBand` as it is ready, oriented and placed in the frame:
-   * whole rows, or whole columns for a frame turned a quarter, of which
-   * only the part inside `window` belongs to it. Linear camera RGB.
-   * `onProgress` hears the bands delivered so far, of how many, after each.
+   * each to `onBand` as it is ready: the part of the band inside `window`
+   * (the worker renders whole rows, or whole columns for a frame turned a
+   * quarter, and sends only that part, review 6.10), placed in the frame.
+   * A band with nothing inside `window` is not handed on. Linear camera
+   * RGB. `onProgress` hears the bands done so far, of how many, after each.
    */
   renderWindow(
     window: FrameWindow,
@@ -403,6 +416,12 @@ export interface PrepareRawOptions {
   readonly signal?: AbortSignal;
   /** Also bin the whole frame to linear camera RGB with at least this long edge, for a first view. */
   readonly binnedLongEdge?: number | null;
+  /**
+   * Every band (and the binned view) as half floats, which a float texture
+   * stores as they are (review 6.11): for a page whose textures are float.
+   * Floats otherwise.
+   */
+  readonly halves?: boolean;
 }
 
 /**
@@ -413,12 +432,13 @@ export interface PrepareRawOptions {
  */
 export async function prepareRaw(data: Uint8Array, options: PrepareRawOptions = {}): Promise<{ raw: PreparedRaw; first: RawPrepared }> {
   const { signal } = options;
+  const halves = options.halves === true;
   const compiled = await compileWasmModule();
   if (signal?.aborted) throw new DecodeAbortedError();
   const preparer = new RawWorker(compiled);
   let prepared: Extract<RawWorkerResponse, { kind: 'prepared' }>;
   try {
-    prepared = await prepareIn(preparer, data, options.binnedLongEdge ?? null, signal);
+    prepared = await prepareIn(preparer, data, options.binnedLongEdge ?? null, halves, signal);
   } catch (err) {
     preparer.terminate();
     throw err;
@@ -434,7 +454,7 @@ export async function prepareRaw(data: Uint8Array, options: PrepareRawOptions = 
 
   const planeOf = (): PreparedPlane => {
     if (!plane) throw new Error('The RAW frame was closed');
-    return { format, description, paramsJson, plane };
+    return { format, description, paramsJson, plane, halves };
   };
 
   const pool = (): RawWorker[] => {
@@ -500,8 +520,12 @@ export async function prepareRaw(data: Uint8Array, options: PrepareRawOptions = 
             const index = next++;
             const [y0 = 0, y1 = 0, srcY0 = 0, srcY1 = 0] = plan.subarray(index * 4, index * 4 + 4);
             const src = frame.slice(srcY0 * rowLength, srcY1 * rowLength);
-            const res = await renderBand(worker, { kind: 'band', index, format, src, paramsJson, y0, y1, srcY0, srcY1, linear: true, scaled: null }, windowSignal);
-            onBand(res);
+            const res = await renderBand(
+              worker,
+              { kind: 'band', index, format, src, paramsJson, y0, y1, srcY0, srcY1, linear: true, scaled: null, window, halves },
+              windowSignal,
+            );
+            if (res.width > 0 && res.height > 0) onBand(res);
             done += 1;
             onProgress?.(done, bandCount);
           }
@@ -524,4 +548,62 @@ export async function prepareRaw(data: Uint8Array, options: PrepareRawOptions = 
     },
   };
   return { raw, first: { paramsJson, binned: prepared.binned, autoWbRatio: prepared.autoWbRatio } };
+}
+
+/**
+ * `call` in a worker of its own, ended once it has answered: its WASM
+ * memory, which grows to the whole decoded picture and never shrinks,
+ * goes back to the browser with it. `data` is handed over, not copied.
+ */
+async function decodeInWorker(call: Extract<RawCall, { kind: 'baked' | 'png' }>, signal: AbortSignal | undefined): Promise<DecodedPixels | null> {
+  const compiled = await compileWasmModule();
+  if (signal?.aborted) throw new DecodeAbortedError();
+  const worker = new RawWorker(compiled);
+  try {
+    const res = await worker.request(call, [call.data.buffer], signal);
+    if (res.kind !== 'picture') throw new Error(`The decode worker sent ${res.kind} instead of the picture`);
+    return res.picture;
+  } finally {
+    worker.terminate();
+  }
+}
+
+export interface OffPageDecodeOptions {
+  /** As half floats, for a page whose textures are float (review 6.11); floats otherwise. */
+  readonly halves: boolean;
+  readonly signal?: AbortSignal;
+}
+
+/**
+ * A RAW file as the finished picture the engine's baked decode makes of it
+ * (`decodeRawBaked`), in a worker (review 6.12), reduced to `maxSide` on a
+ * side when larger. Rejects with `RawRefusedError` (the engine's sentence)
+ * when the engine refuses it, `RawWorkerFailedError` when the worker fails
+ * or its module traps: the page's own engine is never at risk.
+ */
+export async function decodeBakedOffPage(data: Uint8Array, maxSide: number, options: OffPageDecodeOptions): Promise<DecodedPixels> {
+  let picture: DecodedPixels | null;
+  try {
+    picture = await decodeInWorker({ kind: 'baked', data, maxSide, halves: options.halves }, options.signal);
+  } catch (err) {
+    if (err instanceof RawEngineError) throw new RawRefusedError(err.message);
+    throw err;
+  }
+  if (!picture || !picture.metaJson) throw new Error('The decode worker sent no picture for the RAW file');
+  return picture;
+}
+
+/**
+ * A PNG at its own size and depth (16 bits stay 16 bits;
+ * `decodePngPicture`), in a worker (review 6.12); null when the engine's
+ * decoder cannot read it (the browser's decode then can).
+ */
+export async function decodePngOffPage(data: Uint8Array, options: OffPageDecodeOptions): Promise<DecodedPixels | null> {
+  try {
+    return await decodeInWorker({ kind: 'png', data, halves: options.halves }, options.signal);
+  } catch (err) {
+    // A PNG the decoder failed on rather than refused: the browser's decode reads it.
+    if (err instanceof RawEngineError) return null;
+    throw err;
+  }
 }
