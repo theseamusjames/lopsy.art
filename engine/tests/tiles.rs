@@ -705,7 +705,7 @@ struct Files {
     png: Vec<u8>,
     tiff: Vec<u8>,
     pq: Vec<u8>,
-    gain_map: (u32, u32, Vec<u8>, [f64; 7]),
+    gain_map: (u32, u32, Vec<u8>, [f64; lopsy_core::gain_map::VALUES_LEN]),
 }
 
 impl std::fmt::Debug for Files {
@@ -714,7 +714,7 @@ impl std::fmt::Debug for Files {
     }
 }
 
-fn gain_map_of(map: lopsy_core::gain_map::GainMap) -> (u32, u32, Vec<u8>, [f64; 7]) {
+fn gain_map_of(map: lopsy_core::gain_map::GainMap) -> (u32, u32, Vec<u8>, [f64; lopsy_core::gain_map::VALUES_LEN]) {
     (map.width, map.height, map.rgba, map.metadata.to_values())
 }
 

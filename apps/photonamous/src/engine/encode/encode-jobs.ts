@@ -23,7 +23,7 @@ export interface GainMapLike {
   readonly width: number;
   readonly height: number;
   readonly metadata: ArrayLike<number>;
-  toPng(): Uint8Array;
+  toJpeg(quality: number): Uint8Array;
   free(): void;
 }
 
@@ -96,7 +96,7 @@ export function createPictures(glue: PictureGlue, specs: readonly PictureSpec[])
             if (!pictures[file.hdr] || !pictures[file.sdr] || file.hdr === file.sdr) throw new Error('A gain map needs two pictures of the session');
             const map = glue.gainMap(take(file.hdr), take(file.sdr), file.sdrSpace, file.scale);
             try {
-              return { kind: 'gain-map', map: { png: map.toPng(), metadata: Float64Array.from(map.metadata), width: map.width, height: map.height } };
+              return { kind: 'gain-map', map: { jpeg: map.toJpeg(file.quality), metadata: Float64Array.from(map.metadata), width: map.width, height: map.height } };
             } finally {
               map.free();
             }

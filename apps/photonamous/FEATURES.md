@@ -1713,10 +1713,18 @@ the newer version made.
   - **HDR JPEG (gain map)**: an ordinary sRGB JPEG, the same picture as
     the JPEG export at the same size and quality (its base is that
     export), carrying a half-size gain map
-    (ISO 21496-1, with the Ultra HDR metadata). It is designed to open
-    as an ordinary photo everywhere and with its highlights in HDR in
-    Chrome, Edge, Safari 26 and on Android. **Quality** applies to both
-    pictures.
+    (ISO 21496-1, with the Ultra HDR metadata). The map has a gain for
+    each colour channel, so the HDR rendition carries the HDR picture's
+    colour as well as its brightness: a deep blue sky the ordinary
+    picture pales comes back as the HDR view shows it, not as the pale
+    blue made brighter. The map is encoded by the engine with its three
+    channels at full resolution, so hard edges between colours (a red
+    tower against blue sky) carry no colour fringe. It is designed to
+    open as an ordinary photo everywhere and with its highlights and
+    colour in HDR in Chrome, Edge, Safari 26 and on Android; macOS 15
+    (ImageIO and Core Image) and Chromium rebuild the HDR picture from it
+    within about 1.5 % per channel, measured. Firefox and SDR displays
+    show the ordinary picture. **Quality** applies to both pictures.
   - **HDR PNG (16-bit, PQ)**: 16-bit Rec. 2020 with the BT.2100 PQ curve
     (`cICP`, with mastering and light-level chunks), SDR white at 203
     cd/m², made for HDR viewers such as Safari 26. No quality setting.
@@ -1733,10 +1741,13 @@ the newer version made.
   fallback the dialog says they are not available, and why. A file that
   cannot be made (a very large photo can need more memory than the
   browser allows) fails with a message saying so, in the dialog and in a
-  toast. **Unverified by a person on an HDR display**: whether Chrome,
-  Edge and Android show the gain-map JPEG in HDR, and whether Safari and
-  Lightroom show the PQ PNG in HDR; Apple's ImageIO reads the gain map
-  back (plan decision 15).
+  toast. A border with a film edge does not change the gain map's
+  headroom: the frame's soft edge is the same in both pictures.
+  **Unverified by a person on an HDR display**: whether Chrome, Edge,
+  Safari and Android show the gain-map JPEG's colour in HDR on screen,
+  and whether Safari and Lightroom show the PQ PNG in HDR; Apple's
+  ImageIO and Core Image, and Chromium's canvas, read the map back
+  (plan decisions 15 and 118 to 125).
 - **Size**: original, or by long edge, short edge or megapixels, with
   **Don't enlarge** on by default. TIFF is always the full size. The HDR
   files are never enlarged: Don't enlarge is not offered for them, and a

@@ -90,6 +90,8 @@ engine/
       perspective_lines.rs # Automatic perspective: straight edges (LSD-style), their upright and level
                       # families, each family's vanishing point and how precisely it is known
       output.rs       # The develop output step: roll-off, gamut mapping, transfer, dither
+      gain_map.rs     # An HDR JPEG's gain map: a gain per colour channel, its metadata; gain_map_jpeg.rs
+                      # writes the file (ISO 21496-1 and Ultra HDR), jpeg_encode.rs the map's 4:4:4 JPEG
       icc/            # ICC profiles (versions 2 and 4) of RGB and CMYK printers, from the specification: matrix/TRC,
                       # mft1, mft2, mAB and mBA tables, wtpt, desc, gamt; hardened like the decoders
       print_preview.rs # A print preview: a profile's round trip baked into a 3D table, its gamut measure, its CPU reference

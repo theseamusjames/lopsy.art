@@ -8,14 +8,15 @@
 //!
 //! The PQ PNG is one call: `encodePqPng`.
 //!
-//! The gain-map JPEG takes four steps, because the browser encodes JPEGs:
+//! The gain-map JPEG takes four steps, because the browser encodes the base:
 //! 1. `computeGainMap(hdr, sdr, …)` with the HDR picture and the same
 //!    picture as an ordinary screen shows it (8-bit sRGB or Display P3).
 //! 2. Draw the SDR picture on a canvas in its colour space and encode it
 //!    with `convertToBlob({ type: 'image/jpeg' })`: the base JPEG.
-//! 3. Decode `GainMapResult.toPng()` (`width`×`height`, grey) with
-//!    `createImageBitmap`, draw it on a canvas and encode it the same way:
-//!    the gain map JPEG. (`takeRgba` gives the same pixels raw.)
+//! 3. `GainMapResult.toJpeg(quality)`: the gain map JPEG (`width`×`height`,
+//!    RGB: one gain per colour channel), encoded by the engine with every
+//!    channel at full resolution, which a browser's encoder does not do
+//!    (`lopsy_core::jpeg_encode`). (`takeRgba` gives the same pixels raw.)
 //! 4. `assembleGainMapJpeg(base, gainMap, result.metadata, sdrSpace)`
 //!    gives the file.
 
@@ -61,26 +62,26 @@ impl GainMapResult {
         self.height
     }
 
-    /// The gain map as `width * height * 4` bytes of RGBA, grey (R = G =
-    /// B) and opaque, ready for an `ImageData`.
+    /// The gain map as `width * height * 4` bytes of RGBA, each colour
+    /// channel that channel's gains, opaque, ready for an `ImageData`.
     #[wasm_bindgen(js_name = "takeRgba")]
     pub fn take_rgba(&mut self) -> Vec<u8> {
         std::mem::take(&mut self.rgba)
     }
 
-    /// The gain map as an 8-bit greyscale PNG file, for a host that may not
-    /// handle pixels itself: decode it with `createImageBitmap`, draw it on
-    /// a canvas and encode that as the gain map JPEG. Call it before
-    /// `takeRgba`, which empties the map.
-    #[wasm_bindgen(js_name = "toPng")]
-    pub fn to_png(&self) -> Result<Vec<u8>, JsError> {
-        let map = gain_map::GainMap { width: self.width, height: self.height, rgba: self.rgba.clone(), metadata: self.metadata.clone() };
-        map.to_png().map_err(|e| JsError::new(&e))
+    /// The gain map as the JPEG file a gain-map file carries, at
+    /// `quality` (1 to 100; the base picture's), its three channels at the
+    /// map's own resolution. Call it before `takeRgba`, which empties the map.
+    #[wasm_bindgen(js_name = "toJpeg")]
+    pub fn to_jpeg(&self, quality: u8) -> Result<Vec<u8>, JsError> {
+        let map = gain_map::GainMap { width: self.width, height: self.height, rgba: self.rgba.clone(), metadata: self.metadata };
+        map.to_jpeg(quality).map_err(|e| JsError::new(&e))
     }
 
-    /// Seven numbers (a `Float64Array`) to pass to `assembleGainMapJpeg`
-    /// unchanged: gain map min and max (log2), gamma, offset SDR, offset
-    /// HDR (linear, in units of SDR white), HDR capacity min and max (log2).
+    /// Seventeen numbers (a `Float64Array`) to pass to `assembleGainMapJpeg`
+    /// unchanged: gain map min and max (log2), gamma, offset SDR and offset
+    /// HDR (linear, in units of SDR white), three each (red, green, blue),
+    /// then HDR capacity min and max (log2).
     #[wasm_bindgen(getter)]
     pub fn metadata(&self) -> Vec<f64> {
         self.metadata.to_values().to_vec()
@@ -114,8 +115,8 @@ pub fn compute_gain_map(
 ///
 /// - `base`: the SDR picture as a JPEG file (a `Uint8Array`). Its ICC
 ///   profile, JFIF and Exif segments are kept.
-/// - `gain_map`: the gain map (`GainMapResult.takeRgba`) as a JPEG file.
-/// - `metadata`: `GainMapResult.metadata`, the seven numbers unchanged.
+/// - `gain_map`: the gain map as a JPEG file (`GainMapResult.toJpeg`).
+/// - `metadata`: `GainMapResult.metadata`, the seventeen numbers unchanged.
 /// - `sdr_space`: the SDR picture's colour space (0 sRGB, 1 Display P3),
 ///   whose profile is added when `base` has none.
 ///

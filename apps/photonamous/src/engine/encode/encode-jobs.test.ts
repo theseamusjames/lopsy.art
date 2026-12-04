@@ -27,7 +27,7 @@ function glue(failAt: number | null = null) {
       free: () => void calls.push(`${name}: free`),
     };
   };
-  const gainMap = (): GainMapLike => ({ width: 2, height: 1, metadata: [1, 2, 3, 4, 5, 6, 7], toPng: () => Uint8Array.of(5), free: () => void calls.push('map: free') });
+  const gainMap = (): GainMapLike => ({ width: 2, height: 1, metadata: [1, 2, 3, 4, 5, 6, 7], toJpeg: (quality: number) => Uint8Array.of(quality), free: () => void calls.push('map: free') });
   const pictureGlueFake: PictureGlue = { newPicture, gainMap };
   return { glue: pictureGlueFake, calls };
 }
@@ -52,8 +52,8 @@ describe('createPictures', () => {
     ]);
     pictures.write(0, { x: 0, y: 0, width: 4, height: 2, pixels: new Float32Array(32) });
     pictures.write(1, { x: 0, y: 0, width: 4, height: 2, pixels: new Uint8Array(32) });
-    const result = pictures.encode({ kind: 'gain-map', hdr: 0, sdr: 1, sdrSpace: 0, scale: 2 });
-    expect(result).toEqual({ kind: 'gain-map', map: { png: Uint8Array.of(5), metadata: Float64Array.of(1, 2, 3, 4, 5, 6, 7), width: 2, height: 1 } });
+    const result = pictures.encode({ kind: 'gain-map', hdr: 0, sdr: 1, sdrSpace: 0, scale: 2, quality: 90 });
+    expect(result).toEqual({ kind: 'gain-map', map: { jpeg: Uint8Array.of(90), metadata: Float64Array.of(1, 2, 3, 4, 5, 6, 7), width: 2, height: 1 } });
     expect(calls.slice(3)).toEqual(['picture 0: writeF32 0 0 4×2', 'picture 1: writeU8 0 0 4×2', 'map: free', 'picture 2: free']);
   });
 
