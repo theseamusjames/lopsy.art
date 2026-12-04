@@ -10,13 +10,14 @@
 import type { OriginalsCache } from '../cache/originals-cache';
 import type { Recipe } from '../library/recipe';
 import type { AlbumId, AssetId, ImageFormat, LibrarySession } from '../library/types';
-import { shownMessage } from '../shown-message';
+import { shownMessage } from '../core/shown-message';
 import type { FileId, StoredFile } from '../storage/types';
-import { ensureFolderPath, originalsFolderSegments } from './folders';
-import type { FolderCache } from './folders';
+import { ensureFolderPath } from '../storage/folders';
+import { originalsFolderSegments } from './originals-folders';
+import type { FolderCache } from '../storage/folders';
 import { DEFAULT_IMPORT_OPTIONS } from './importer';
 import { ItemBoard, queuedItem, type ImportItemEvent } from './item';
-import { problem } from '../problem';
+import { problem } from '../core/problem';
 import { renderImportPreviews } from './render-previews';
 import { pairCandidatesByName } from './pairs';
 import type { PairableFile } from './pairs';
@@ -43,9 +44,11 @@ import {
   TOO_LARGE,
   type Deferred,
 } from './pipeline';
-import { applySidecarFile, applySidecarToExisting, SIDECAR_UNREADABLE_DUPLICATE, sidecarCameraProfiles } from '../xmp/sidecars';
+import { applySidecarFile, sidecarCameraProfiles } from '../xmp/sidecars';
+import { applySidecarToExisting, SIDECAR_UNREADABLE_DUPLICATE } from './duplicate-sidecar';
 import { ROLES, storageTags } from '../library/layout';
 import type { EmbeddedPreview, ImportJob, ImportNote, ImportOptions, ImportSkip, PreviewRenderer } from './types';
+import { newId } from '../library/ids';
 
 export interface StorageImportOptions extends ImportOptions {
   /** Move picked files into `Originals/` (default), or leave them where they are and only tag them. */
@@ -113,7 +116,7 @@ export function startImportFromStorage(fileIds: readonly FileId[], ctx: StorageI
   const works: Work[] = fileIds.map((fileId, index) => ({
     index,
     fileId,
-    assetId: crypto.randomUUID(),
+    assetId: newId<AssetId>(),
     file: null,
     sidecar: null,
     skipReason: null,

@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { importLabel, importLabels, datePrefixLabel, facetCounts, facetRule, findAssets, readsVersions, hasFacets, importBatches, NO_FACETS, ruleForSaving, toggleValue, type FindQuery } from './finding';
 import { makeAsset, makeView } from './test-fixtures';
+import { readId } from '@lopsy/photos-core/core/id';
+import type { AssetId } from '@lopsy/photos-core/library/types';
 
 const x100 = { make: 'FUJIFILM', model: 'X100VI' };
 const xt5 = { make: 'FUJIFILM', model: 'X-T5' };
@@ -27,8 +29,8 @@ describe('readsVersions', () => {
     expect(readsVersions({ ...query, sort: { key: 'rating', descending: true } })).toBe(false);
     expect(readsVersions({ ...query, sort: { key: 'edited', descending: true } })).toBe(true);
     expect(readsVersions({ ...query, facets: { ...NO_FACETS, edited: false } })).toBe(true);
-    expect(readsVersions({ ...query, expanded: new Set(['a']) })).toBe(true);
-    expect(readsVersions({ ...query, collection: { kind: 'album', albumId: 'al' } })).toBe(true);
+    expect(readsVersions({ ...query, expanded: new Set([readId<AssetId>('a')]) })).toBe(true);
+    expect(readsVersions({ ...query, collection: { kind: 'album', albumId: readId('al') } })).toBe(true);
     expect(readsVersions({ ...query, collection: { kind: 'saved', searchId: 's' } })).toBe(true);
   });
 });
@@ -61,8 +63,8 @@ describe('findAssets', () => {
   it('groups a burst behind its best-rated shot, and opens it', () => {
     const grouped = findAssets(view, { ...query, groupBursts: true }, null);
     expect(grouped.ids).toEqual(['a', 'c']);
-    expect(grouped.bursts.get('a')).toBe(2);
-    const open = findAssets(view, { ...query, groupBursts: true, expanded: new Set(['a']) }, null);
+    expect(grouped.bursts.get(readId('a'))).toBe(2);
+    const open = findAssets(view, { ...query, groupBursts: true, expanded: new Set([readId<AssetId>('a')]) }, null);
     expect(open.ids).toEqual(['a', 'b', 'c']);
   });
 });

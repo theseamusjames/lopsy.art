@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { TakenNames } from '../import/folders';
+import { TakenNames } from '../storage/folders';
 import { expandTemplate, exportFileName, extensionFor, sanitizeFileName } from './file-names';
 import { testAsset, testVersion } from './test-support/fixtures';
 

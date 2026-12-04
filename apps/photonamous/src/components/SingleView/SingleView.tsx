@@ -1,10 +1,9 @@
 import { useId, useRef, useState } from 'react';
 import { ArrowLeft, ChevronLeft, ChevronRight, Paintbrush, SlidersHorizontal } from 'lucide-react';
-import type { AssetId } from '@lopsy/photos-core/library/types';
 import { useAsset } from '../../app/hooks';
 import { useUi } from '../../app/store';
 import { isDevelopable } from '../../library/develop-source';
-import { parseItem } from '../../library/items';
+import { type ItemId, parseItem } from '../../library/items';
 import { backOut, openEdit, openFocusedInLopsy, runCommand, setLabel, setRating, toggleSetAside } from '../../app/commands';
 import { lopsyRefusalHere, reportLopsyRefusal } from '../../app/lopsy-handoff';
 import { ImageX } from '../../icons/ImageX';
@@ -20,7 +19,7 @@ import { useViewFocus } from './use-view-focus';
 import styles from './SingleView.module.css';
 
 interface SingleViewProps {
-  orderedIds: readonly AssetId[];
+  orderedIds: readonly ItemId[];
   /** Full screen (`cull` in the code, the name it had): it fills the screen, and marking moves to the next photo. */
   cull?: boolean;
 }
@@ -30,7 +29,7 @@ export function SingleView({ orderedIds, cull = false }: SingleViewProps) {
   const asset = useAsset(focus === null ? null : parseItem(focus).assetId);
   const index = focus === null ? -1 : positionOf(orderedIds, focus);
   // Zoom belongs to one photo; moving on fits the next one again.
-  const [zoomed, setZoomed] = useState<{ id: AssetId; point: ZoomPoint } | null>(null);
+  const [zoomed, setZoomed] = useState<{ id: ItemId; point: ZoomPoint } | null>(null);
   const zoom = zoomed !== null && zoomed.id === focus ? zoomed.point : null;
   const root = useRef<HTMLDivElement>(null);
   const headingId = useId();

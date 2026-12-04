@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Recipe } from '@lopsy/photos-core/library/recipe';
 import type { Asset, Version } from '@lopsy/photos-core/library/types';
-import { DEFAULT_EXPORT_SETTINGS } from '@lopsy/photos-core/export/types';
+import { DEFAULT_EXPORT_SETTINGS } from '@lopsy/photos-core/export/settings';
 import type { EditRenderer } from '../../engine/export-renderer';
 import { beforeRecipe } from '../edit-controls';
 

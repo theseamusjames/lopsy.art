@@ -17,6 +17,7 @@ import { sha256Hex } from '../../src/storage/content-hash';
 import { GoogleDriveAdapter } from '../../src/storage/google-drive/drive-adapter';
 import { IndexedDbUploadSessionStore } from '../../src/storage/google-drive/upload-sessions';
 import { openBrowserStorage } from '../../src/storage/local-folder-adapter';
+import { readId } from '../../src/core/id';
 
 const KIB = 1024;
 
@@ -151,10 +152,10 @@ export const harness = {
     onDisk: string[];
   }> {
     const adapter = await openBrowserStorage();
-    const text = await (await adapter.readContent(fileId)).text();
-    const range = await (await adapter.readContent(fileId, { range: { start: 4, end: 9 } })).text();
-    const children = (await adapter.listChildren(folderId)).map((child) => child.name);
-    const trashed = (await adapter.getFile(trashedId))?.trashed ?? null;
+    const text = await (await adapter.readContent(readId(fileId))).text();
+    const range = await (await adapter.readContent(readId(fileId), { range: { start: 4, end: 9 } })).text();
+    const children = (await adapter.listChildren(readId(folderId))).map((child) => child.name);
+    const trashed = (await adapter.getFile(readId(trashedId)))?.trashed ?? null;
     const found = (await adapter.findByProperty('lp.role', 'original')).length;
     const dir = await (await (await navigator.storage.getDirectory()).getDirectoryHandle('photonamous')).getDirectoryHandle('Photonamous');
     const raw = await (await dir.getFileHandle('DSCF1.RAF')).getFile();
@@ -225,7 +226,7 @@ export const harness = {
 
   async readWithProgress(fileId: string): Promise<{ size: number; calls: number; last: [number, number | null] | null }> {
     const calls: [number, number | null][] = [];
-    const blob = await driveAdapter().readContent(fileId, { onProgress: (received, total) => calls.push([received, total]) });
+    const blob = await driveAdapter().readContent(readId(fileId), { onProgress: (received, total) => calls.push([received, total]) });
     return { size: blob.size, calls: calls.length, last: calls[calls.length - 1] ?? null };
   },
 
@@ -246,7 +247,7 @@ export const harness = {
     if (!session) throw new Error(`No session ${device}`);
     return session.addAsset({
       kind: 'original',
-      fileId: `file-${fileName}`,
+      fileId: readId(`file-${fileName}`),
       sha256: '0'.repeat(64),
       fileName,
       byteSize: 1,
@@ -269,7 +270,7 @@ export const harness = {
   },
 
   setRating(device: string, assetId: string, rating: 0 | 1 | 2 | 3 | 4 | 5): void {
-    sessions.get(device)?.setMarks([assetId], { rating });
+    sessions.get(device)?.setMarks([readId(assetId)], { rating });
   },
 
   async syncNow(device: string): Promise<void> {

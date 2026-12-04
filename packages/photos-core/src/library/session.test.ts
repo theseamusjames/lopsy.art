@@ -8,13 +8,15 @@ import { NEWER_APP_MESSAGE, type SyncTimers } from './sync';
 import { canonicalView } from './test-support/canonical';
 import { TestAdapter } from './test-support/test-adapter';
 import type { LibrarySession, NewAsset } from './types';
+import { readId } from '../core/id';
+import type { VersionId } from './types';
 
 const DEFAULT_HASH = recipeHash(DEFAULT_RECIPE);
 
 function photo(n: number): NewAsset {
   return {
     kind: 'original',
-    fileId: `file-${n}`,
+    fileId: readId(`file-${n}`),
     sha256: `sha-${n}`,
     fileName: `DSCF${1000 + n}.RAF`,
     byteSize: 30_000_000,
@@ -97,7 +99,7 @@ describe('openLibrary', () => {
     session.restoreAssets([assetId]);
     const v2 = session.createVersion(assetId, 'B&W', undefined);
     session.renameVersion(v2, 'Mono');
-    session.setPreviews(v2, { thumb: { fileId: 'p1', recipeHash: DEFAULT_HASH, pipeline: 1, width: 512, height: 341 } });
+    session.setPreviews(v2, { thumb: { fileId: readId('p1'), recipeHash: DEFAULT_HASH, pipeline: 1, width: 512, height: 341 } });
     const album = session.createAlbum('Trip');
     session.setAlbumMember(album, assetId, true);
     session.renameAlbum(album, 'Trip 2026');
@@ -131,7 +133,7 @@ describe('openLibrary', () => {
     expect(asset?.keywords).toEqual(['k'.repeat(TEXT_LIMITS.keyword)]);
     const albumId = session.createAlbum('a'.repeat(20_000));
     expect(session.getView().albums.get(albumId)?.name.length).toBe(TEXT_LIMITS.text);
-    const versionId = session.getView().assets.get(assetId)?.primaryVersionId ?? '';
+    const versionId = session.getView().assets.get(assetId)?.primaryVersionId ?? readId<VersionId>('');
     session.editRecipe(versionId, { 'tone.exposure': 1 }, 'L'.repeat(500));
     expect(session.history(versionId).at(-1)?.label.length).toBe(200);
   });
@@ -141,18 +143,18 @@ describe('openLibrary', () => {
     const { assetId, versionId } = session.addAsset(photo(1));
     const albumId = session.createAlbum('Trip');
     const before = session.getSyncStatus().pendingOps;
-    session.setMarks(['nope'], { rating: 3 });
-    session.setKeyword(['nope'], 'x', true);
-    session.deleteAssets(['nope']);
-    session.editRecipe('nope', { 'tone.exposure': 1 }, 'Exposure');
-    session.applyRecipeValues(['nope'], { 'tone.exposure': 1 }, 'Paste');
-    session.renameVersion('nope', 'x');
-    session.renameAlbum('nope', 'x');
-    session.setAlbumMember('nope', assetId, true);
-    session.setAlbumMember(albumId, 'nope', true);
-    session.setAlbumMembers(albumId, [{ assetId, versionId: 'nope' }], true);
+    session.setMarks([readId('nope')], { rating: 3 });
+    session.setKeyword([readId('nope')], 'x', true);
+    session.deleteAssets([readId('nope')]);
+    session.editRecipe(readId('nope'), { 'tone.exposure': 1 }, 'Exposure');
+    session.applyRecipeValues([readId('nope')], { 'tone.exposure': 1 }, 'Paste');
+    session.renameVersion(readId('nope'), 'x');
+    session.renameAlbum(readId('nope'), 'x');
+    session.setAlbumMember(readId('nope'), assetId, true);
+    session.setAlbumMember(albumId, readId('nope'), true);
+    session.setAlbumMembers(albumId, [{ assetId, versionId: readId<VersionId>('nope') }], true);
     expect(session.getSyncStatus().pendingOps).toBe(before);
-    expect(() => session.createVersion('nope', 'V2')).toThrow();
+    expect(() => session.createVersion(readId('nope'), 'V2')).toThrow();
     session.setAlbumMembers(albumId, [{ assetId, versionId }, { assetId, versionId: null }, { assetId, versionId: null }], true);
     expect(session.getView().albums.get(albumId)?.members).toEqual([
       { assetId, versionId: null },

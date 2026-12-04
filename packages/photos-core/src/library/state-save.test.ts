@@ -5,6 +5,7 @@ import { MAX_ROWS_PER_DEVICE_WRITE } from './sync';
 import { ManualTimers } from './test-support/manual-timers';
 import { TestAdapter } from './test-support/test-adapter';
 import type { NewAsset } from './types';
+import { readId } from '../core/id';
 
 /** Records the state rows each device write carries. */
 class RowCountingStore extends MemoryLocalStore {
@@ -24,7 +25,7 @@ class RowCountingStore extends MemoryLocalStore {
 function photo(n: number): NewAsset {
   return {
     kind: 'original',
-    fileId: `file-${n}`,
+    fileId: readId(`file-${n}`),
     sha256: String(n).padStart(64, '0'),
     fileName: `IMG_${n}.JPG`,
     byteSize: 1000,

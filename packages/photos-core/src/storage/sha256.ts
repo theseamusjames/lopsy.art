@@ -1,7 +1,9 @@
 /**
  * SHA-256 that takes its input in pieces (FIPS 180-4), for hashing a
- * download as it arrives: WebCrypto's digest needs the whole input in one
- * buffer. `sha256Hex` (content-hash.ts) stays the one-shot path.
+ * download as it arrives or a file too large to hold whole (the import's
+ * hash worker, import/hash.ts): WebCrypto's digest needs the whole input
+ * in one buffer. `sha256Hex` (content-hash.ts) stays the one-shot path;
+ * the digests are the same, byte for byte (sha256.test.ts).
  */
 
 const K = new Uint32Array([

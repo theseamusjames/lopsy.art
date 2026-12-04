@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_EXPORT_SETTINGS, exportSettingsFromJson } from '@lopsy/photos-core/export/types';
+import { DEFAULT_EXPORT_SETTINGS, exportSettingsFromJson } from '@lopsy/photos-core/export/settings';
 import { allowsEnlarge, outputSize, pngDepthOf, sizingOf, zipsDownload } from './export-size';
 
 const image = { width: 6000, height: 4000 };

@@ -3,11 +3,13 @@ import { MemoryLocalStore } from './local-store';
 import { openLibrary, OPS_PER_WRITE, type PhotosLibrarySession } from './session';
 import { TestAdapter } from './test-support/test-adapter';
 import type { NewAsset } from './types';
+import { readId } from '../core/id';
+import type { AssetId } from './types';
 
 function photo(n: number): NewAsset {
   return {
     kind: 'original',
-    fileId: `file-${n}`,
+    fileId: readId(`file-${n}`),
     sha256: `sha-${n}`,
     fileName: `F${n}.JPG`,
     byteSize: 1,
@@ -47,7 +49,7 @@ describe('library undo', () => {
     s.setKeyword([a.assetId, b.assetId], 'sea', true);
     s.setAlbumMember(album, a.assetId, true);
     s.setAlbumMember(album, a.assetId, true, a.versionId);
-    const asset = (id: string) => s.getView().assets.get(id)!;
+    const asset = (id: string) => s.getView().assets.get(readId(id))!;
     expect(s.libraryHistory().undoLabel).toBe('Add to album');
 
     const labels: (string | null)[] = [];
@@ -207,7 +209,7 @@ describe('library undo at scale', () => {
 
   it('drops the oldest steps past the entry cap and forgets their op IDs', async () => {
     const s = await library();
-    const ids: string[] = [];
+    const ids: AssetId[] = [];
     for (let i = 0; i < 30; i++) ids.push(s.addAsset(photo(i)).assetId);
     for (let i = 0; i < 150; i++) s.setMarks(ids, { rating: i % 2 === 0 ? 1 : 2 });
     // At most 100 steps are kept, so at most 100 steps' op IDs (one envelope per photo).
@@ -220,20 +222,20 @@ describe('library undo at scale', () => {
 
   it('writes a grouped command over ids that are mostly not photos for the photos alone', async () => {
     const s = await library();
-    const ids: string[] = [];
+    const ids: AssetId[] = [];
     s.withoutLibraryHistory(() => {
       for (let i = 0; i < 2; i++) ids.push(s.addAsset(photo(i)).assetId);
     });
-    const many = Array.from({ length: 200_000 }, (_, i) => (i < 2 ? (ids[i] ?? '') : `missing-${i}`));
+    const many = Array.from({ length: 200_000 }, (_, i) => (i < 2 ? (ids[i] ?? readId<AssetId>('')) : readId<AssetId>(`missing-${i}`)));
     s.libraryStep('Rating', () => s.setMarks(many, { rating: 4 }));
     expect(s.getSyncStatus().pendingOps).toBeLessThan(10);
     expect(s.undoLibrary()).toBe('Rating');
-    expect(s.getView().assets.get(ids[0] ?? '')?.rating).toBe(0);
+    expect(s.getView().assets.get(ids[0] ?? readId(''))?.rating).toBe(0);
   });
 
   it('adds many photos to an album as one undo step, written in parts', async () => {
     const s = await library();
-    const ids: string[] = [];
+    const ids: AssetId[] = [];
     s.withoutLibraryHistory(() => {
       for (let i = 0; i < OPS_PER_WRITE + 10; i++) ids.push(s.addAsset(photo(i)).assetId);
     });
@@ -250,7 +252,7 @@ describe('library undo at scale', () => {
 
   it('runs a batch in parts as one undo step and tells listeners once', async () => {
     const s = await library();
-    const ids: string[] = [];
+    const ids: AssetId[] = [];
     s.withoutLibraryHistory(() => {
       for (let i = 0; i < 25; i++) ids.push(s.addAsset(photo(i)).assetId);
     });
@@ -267,7 +269,7 @@ describe('library undo at scale', () => {
 
   it('keeps the parts of a refused batch as a step that can be undone', async () => {
     const s = await library();
-    const ids: string[] = [];
+    const ids: AssetId[] = [];
     s.withoutLibraryHistory(() => {
       for (let i = 0; i < 6; i++) ids.push(s.addAsset(photo(i)).assetId);
     });
@@ -281,9 +283,9 @@ describe('library undo at scale', () => {
       { size: 3, label: 'Rating' },
     );
     await expect(run).rejects.toThrow('refused');
-    expect(s.getView().assets.get(ids[0] ?? '')?.rating).toBe(2);
+    expect(s.getView().assets.get(ids[0] ?? readId(''))?.rating).toBe(2);
     expect(s.undoLibrary()).toBe('Rating');
-    expect(s.getView().assets.get(ids[0] ?? '')?.rating).toBe(0);
+    expect(s.getView().assets.get(ids[0] ?? readId(''))?.rating).toBe(0);
   });
 });
 

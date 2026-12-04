@@ -7,11 +7,12 @@ import { addArea, BASE_COMPONENT, DEFAULT_RECIPE, strokeValues, type BrushStroke
 import { openLibrary } from './session';
 import { TestAdapter } from './test-support/test-adapter';
 import type { Json, NewAsset, VersionId } from './types';
+import { readId } from '../core/id';
 
 function photo(n: number): NewAsset {
   return {
     kind: 'original',
-    fileId: `file-${n}`,
+    fileId: readId(`file-${n}`),
     sha256: `sha-${n}`,
     fileName: `IMG_${n}.JPG`,
     byteSize: 1,

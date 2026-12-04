@@ -2,20 +2,21 @@ import type { Meta, StoryObj } from '@storybook/react-vite';
 import type { PrintProfile } from '@lopsy/photos-core/library/print-profiles';
 import type { PrintProfileShelf } from '../print-preview';
 import { PrintPreview } from './PrintPreview';
+import { readId } from '@lopsy/photos-core/core/id';
 
 /** Invented profiles: names only, no files (a story bakes nothing). */
 function shelf(names: readonly string[]): PrintProfileShelf {
   const profiles: PrintProfile[] = names.map((name, i) => ({
     id: `story-${i}`,
     name,
-    fileId: `story-file-${i}`,
+    fileId: readId(`story-file-${i}`),
     device: i === 1 ? 'cmyk' : 'rgb',
     bytes: 1000,
     addedAt: '2026-12-01T00:00:00.000Z',
   }));
   return {
     profiles,
-    add: async (p) => ({ id: 'story-new', name: p.name, fileId: 'story-file-new', device: p.device, bytes: p.content.size, addedAt: '2026-12-01T00:00:00.000Z' }),
+    add: async (p) => ({ id: 'story-new', name: p.name, fileId: readId('story-file-new'), device: p.device, bytes: p.content.size, addedAt: '2026-12-01T00:00:00.000Z' }),
     read: async () => new Blob([]),
     remove: async () => {},
   };

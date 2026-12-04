@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_EXPORT_SETTINGS, exportKeepsLocation, exportSettingsFromJson } from '../export/types';
+import { DEFAULT_EXPORT_SETTINGS, exportKeepsLocation, exportSettingsFromJson } from '../export/settings';
 import { MergeStore, type EntityRecord } from './merge-store';
 import { MemoryLocalStore } from './local-store';
 import { allExportPresets, allPresets, BUILT_IN_EXPORT_PRESETS, BUILT_IN_PRESETS, findPreset } from './presets';
@@ -8,12 +8,13 @@ import { openLibrary, type PhotosLibrarySession } from './session';
 import { canonicalView } from './test-support/canonical';
 import { pickOne, seededRandom, shuffled } from './test-support/random';
 import { TestAdapter } from './test-support/test-adapter';
-import type { Json, NewAsset } from './types';
+import type { Json, NewAsset, PresetId } from './types';
 import { exportPresetFromRecord, presetFromRecord } from './view';
+import { readId } from '../core/id';
 
 const PHOTO: NewAsset = {
   kind: 'original',
-  fileId: 'f',
+  fileId: readId('f'),
   sha256: 'a'.repeat(64),
   fileName: 'A.JPG',
   byteSize: 1,
@@ -114,16 +115,16 @@ describe('presets', () => {
     expect(names()).toEqual(BUILT_IN_PRESETS.map((p) => p.name));
 
     // Renamed: its name is the user's, what it does is still the starter's.
-    s.renamePreset('builtin:warm', 'Golden hour');
-    const renamed = findPreset(s.getView().presets, 'builtin:warm');
+    s.renamePreset(readId('builtin:warm'), 'Golden hour');
+    const renamed = findPreset(s.getView().presets, readId('builtin:warm'));
     expect(renamed?.name).toBe('Golden hour');
     expect(renamed?.values).toEqual(BUILT_IN_PRESETS.find((p) => p.id === 'builtin:warm')?.values);
     expect(names()).toContain('Golden hour');
     expect(names()).not.toContain('Warm');
 
     // Deleted: gone from the list, and from being found.
-    s.deletePreset('builtin:punchy');
-    expect(findPreset(s.getView().presets, 'builtin:punchy')).toBeNull();
+    s.deletePreset(readId('builtin:punchy'));
+    expect(findPreset(s.getView().presets, readId('builtin:punchy'))).toBeNull();
     expect(names()).not.toContain('Punchy');
     expect(names().length).toBe(BUILT_IN_PRESETS.length - 1);
 
@@ -132,14 +133,14 @@ describe('presets', () => {
     expect(names()).toContain('Mine');
 
     // Export presets, the same.
-    s.deleteExportPreset('builtin:web-2048');
-    s.renameExportPreset('builtin:full-jpeg', 'Everything');
+    s.deleteExportPreset(readId('builtin:web-2048'));
+    s.renameExportPreset(readId('builtin:full-jpeg'), 'Everything');
     expect(allExportPresets(s.getView().exportPresets).map((p) => p.name)).toEqual(['Everything', '16-bit TIFF, Display P3']);
 
     // An ID that only looks like a starter's is nothing.
     const before = s.getSyncStatus().pendingOps;
-    s.renamePreset('builtin:no-such', 'Evil');
-    s.deletePreset('builtin:no-such');
+    s.renamePreset(readId('builtin:no-such'), 'Evil');
+    s.deletePreset(readId('builtin:no-such'));
     expect(s.getSyncStatus().pendingOps).toBe(before);
   });
 });
@@ -161,14 +162,14 @@ describe('export presets', () => {
 describe('applyRecipeValues', () => {
   it('applies to many versions with one step each, and undo on one leaves the others', async () => {
     const s = await openLibrary({ adapter: new TestAdapter(), store: new MemoryLocalStore(), autoSync: false });
-    const one = s.addAsset({ ...PHOTO, fileId: 'f1' });
-    const two = s.addAsset({ ...PHOTO, fileId: 'f2' });
+    const one = s.addAsset({ ...PHOTO, fileId: readId('f1') });
+    const two = s.addAsset({ ...PHOTO, fileId: readId('f2') });
     s.applyRecipeValues(
       [one.versionId, two.versionId],
       { 'tone.exposure': 9, 'color.vibrance': 30, 'not.a.path': 1, 'framing.crop': { x: 0, y: 0, width: 2, height: 1 } },
       'Paste edits',
     );
-    const recipe = (v: string) => s.getView().versions.get(v)!.recipe;
+    const recipe = (v: string) => s.getView().versions.get(readId(v))!.recipe;
     expect(recipe(one.versionId).tone.exposure).toBe(5);
     expect(recipe(two.versionId).color.vibrance).toBe(30);
     expect(recipe(two.versionId).framing.crop).toBeNull();
@@ -191,16 +192,16 @@ describe('stored records claiming a built-in ID', () => {
 
   it('can rename or delete the starter, and nothing else: what it does cannot be replaced', () => {
     const punchy = BUILT_IN_PRESETS.find((p) => p.id === 'builtin:punchy')!;
-    const claimed = presetFromRecord('builtin:punchy', record({ name: 'Evil', values: { 'tone.exposure': 5 }, groups: ['color'] }));
+    const claimed = presetFromRecord(readId('builtin:punchy'), record({ name: 'Evil', values: { 'tone.exposure': 5 }, groups: ['color'] }));
     expect(claimed).toEqual({ ...punchy, name: 'Evil' });
-    expect(presetFromRecord('builtin:punchy', record({ deleted: true }))).toEqual({ ...punchy, deleted: true });
+    expect(presetFromRecord(readId('builtin:punchy'), record({ deleted: true }))).toEqual({ ...punchy, deleted: true });
     const web = BUILT_IN_EXPORT_PRESETS.find((p) => p.id === 'builtin:web-2048')!;
-    expect(exportPresetFromRecord('builtin:web-2048', record({ name: 'Leak', settings: {} }))).toEqual({ ...web, name: 'Leak' });
-    expect(presetFromRecord('builtin:no-such', record({ name: 'Evil' }))).toBeNull();
-    expect(presetFromRecord('p-1', record({ name: 'Mine' }))?.name).toBe('Mine');
-    expect(findPreset(new Map(), 'builtin:punchy')?.name).toBe('Punchy');
-    const evil = { ...BUILT_IN_PRESETS[0]!, id: 'builtin:x', name: 'Evil' };
-    expect(findPreset(new Map([['builtin:x', evil]]), 'builtin:x')).toBeNull();
+    expect(exportPresetFromRecord(readId('builtin:web-2048'), record({ name: 'Leak', settings: {} }))).toEqual({ ...web, name: 'Leak' });
+    expect(presetFromRecord(readId('builtin:no-such'), record({ name: 'Evil' }))).toBeNull();
+    expect(presetFromRecord(readId('p-1'), record({ name: 'Mine' }))?.name).toBe('Mine');
+    expect(findPreset(new Map(), readId('builtin:punchy'))?.name).toBe('Punchy');
+    const evil = { ...BUILT_IN_PRESETS[0]!, id: readId<PresetId>('builtin:x'), name: 'Evil' };
+    expect(findPreset(new Map([[evil.id, evil]]), evil.id)).toBeNull();
   });
 
   it('exportKeepsLocation says when GPS would leave with an export', () => {

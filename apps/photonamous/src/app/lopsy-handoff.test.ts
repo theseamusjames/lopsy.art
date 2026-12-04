@@ -7,12 +7,14 @@ import { handoffFailureMessage, isReceivePage, lopsyRefusal, openInLopsy, receiv
 import { setTracker } from './track';
 import { editInLopsy } from '../handoff/send-to-lopsy';
 import { showErrorToast } from './toasts';
+import { readId } from '@lopsy/photos-core/core/id';
+import type { AssetId } from '@lopsy/photos-core/library/types';
 
 vi.mock('../handoff/send-to-lopsy', () => ({ editInLopsy: vi.fn(), lopsyUrl: () => 'http://lopsy.test/' }));
 vi.mock('./toasts', () => ({ showErrorToast: vi.fn(), showToast: vi.fn(), dismissToast: vi.fn() }));
 vi.mock('../engine/texture-limit', () => ({ textureLimit: () => 16384 }));
 
-const stored = (outcome: 'created' | 'updated' | 'copied') => ({ revision: 'r', documentId: 'd', outcome, fileName: 'x.lopsy' });
+const stored = (outcome: 'created' | 'updated' | 'copied') => ({ revision: 'r', documentId: readId<AssetId>('d'), outcome, fileName: 'x.lopsy' });
 
 describe('Lopsy handoff words', () => {
   it('says how a save was stored', () => {
@@ -68,7 +70,7 @@ describe('Lopsy handoff words', () => {
   it('Edit in Lopsy refuses such a photo with that sentence, handing nothing over', () => {
     const asset = { id: 'a1', kind: 'original', width: 17504, height: 3440, primaryVersionId: 'v1' };
     const session = { getView: () => ({ assets: new Map([['a1', asset]]) }) } as unknown as LibrarySession;
-    openInLopsy({ session } as unknown as Library, 'a1');
+    openInLopsy({ session } as unknown as Library, readId('a1'));
     expect(editInLopsy).not.toHaveBeenCalled();
     expect(showErrorToast).toHaveBeenCalledWith('This photo is 17504 × 3440 pixels, larger than Lopsy can open on this device (16382 on a side).');
   });
@@ -82,9 +84,9 @@ describe('Edit in Lopsy refused', () => {
       const asset = { id: 'tracked-1', kind: 'original', width: 17504, height: 3440, primaryVersionId: 'v1', format: 'raf', fileName: 'Ada Lovelace.RAF' };
       const session = { getView: () => ({ assets: new Map([['tracked-1', asset]]) }) } as unknown as LibrarySession;
       const library = { session } as unknown as Library;
-      openInLopsy(library, 'tracked-1');
+      openInLopsy(library, readId('tracked-1'));
       reportLopsyRefusal(asset as unknown as Parameters<typeof reportLopsyRefusal>[0]);
-      openInLopsy(library, 'tracked-1');
+      openInLopsy(library, readId('tracked-1'));
       expect(tracker.calls).toEqual([
         {
           event: 'file_error',

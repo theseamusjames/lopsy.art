@@ -9,6 +9,8 @@ import { guardSession } from '../guard-session';
 import { fileMovesMessage, trashAssets, trashLeftoverOriginals, TrashRefusedError, untrashAssets } from './trash-assets';
 import { FileMoves, MemoryFileMoveStore, type FileMovesReport } from './file-moves';
 import { storeEditPreviews } from './edit-previews';
+import { readId } from '@lopsy/photos-core/core/id';
+import type { FileId } from '@lopsy/photos-core/storage/types';
 
 async function libraryWithPhoto() {
   const adapter = new MemoryAdapter();
@@ -170,7 +172,7 @@ describe('trashAssets', () => {
   it('moves a few files at a time', async () => {
     const { adapter, session } = await libraryWithPhoto();
     const root = await adapter.getRoot();
-    const ids: string[] = [];
+    const ids: FileId[] = [];
     for (let i = 0; i < 20; i++) ids.push((await adapter.createFile({ parentId: root.id, name: `f${i}`, mimeType: 'image/jpeg' }, new Blob(['x']))).id);
     let inFlight = 0;
     let most = 0;
@@ -186,7 +188,7 @@ describe('trashAssets', () => {
     await moves.add(ids.map((fileId) => ({ fileId, to: 'trash' as const, assetId: null })));
     await moves.whenIdle();
     expect(most).toBe(4);
-    for (const id of ids) expect((await adapter.getFile(id))?.trashed).toBe(true);
+    for (const id of ids) expect((await adapter.getFile(readId(id)))?.trashed).toBe(true);
   });
 });
 
@@ -217,7 +219,7 @@ describe('untrashAssets', () => {
         return trash(id);
       });
     const { moves } = movesFor(session);
-    await moves.add([{ fileId: 'x', to: 'trash', assetId: null }, { fileId: 'y', to: 'trash', assetId: null }, { fileId: 'z', to: 'trash', assetId: null }, { fileId: 'w', to: 'trash', assetId: null }]);
+    await moves.add([{ fileId: readId('x'), to: 'trash', assetId: null }, { fileId: readId('y'), to: 'trash', assetId: null }, { fileId: readId('z'), to: 'trash', assetId: null }, { fileId: readId('w'), to: 'trash', assetId: null }]);
     // Four run; the photo's files wait behind them.
     await trashAssets(session, [assetId], moves);
     await untrashAssets(session, [assetId], moves);
@@ -277,7 +279,7 @@ describe('storeEditPreviews', () => {
     expect(session.getView().versions.get(versionId)?.thumb?.fileId).toBe(previewId);
     expect(await adapter.getFile(previewId)).not.toBeNull();
     expect(created).toHaveLength(2);
-    for (const id of created) expect(await adapter.getFile(id)).toBeNull();
+    for (const id of created) expect(await adapter.getFile(readId(id))).toBeNull();
   });
 });
 

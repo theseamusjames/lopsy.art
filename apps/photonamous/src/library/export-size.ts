@@ -6,7 +6,7 @@
  * read the optional ones with their defaults. Pure.
  */
 
-import type { ExportSettings } from '@lopsy/photos-core/export/types';
+import type { ExportSettings } from '@lopsy/photos-core/export/settings';
 import type { ExportSize } from '@lopsy/photos-core/export/size';
 
 export { outputSize, type PixelSize } from '@lopsy/photos-core/export/size';

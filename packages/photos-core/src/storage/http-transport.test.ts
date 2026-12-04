@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { StaticTokenSource } from '../../test-support/static-token-source';
 import type { TokenSource } from '../auth/types';
-import { StorageError } from './errors';
+import { StorageError } from '../core/errors';
 import { HttpTransport, TokenBucket, type FetchFunction } from './http-transport';
 
 function transport(fetch: FetchFunction, options: { maxAttempts?: number; responseTimeoutMs?: number; idleTimeoutMs?: number } = {}): HttpTransport {

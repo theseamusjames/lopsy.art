@@ -4,7 +4,7 @@
  * its hex digest goes back. Only the chunk being hashed is in memory.
  */
 
-import { Sha256 } from './sha256';
+import { Sha256 } from '../storage/sha256';
 import { HASH_CHUNK, type HashRequest, type HashResponse } from './hash';
 
 interface WorkerScope {

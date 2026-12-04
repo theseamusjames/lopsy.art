@@ -6,7 +6,7 @@
  * browser without writable files) the read still returns the bytes.
  */
 
-import { StorageError } from '../storage/errors';
+import { StorageError } from '../core/errors';
 import { Sha256 } from '../storage/sha256';
 import type { FileId, StorageAdapter } from '../storage/types';
 import { bestEffort, type BlobCache } from './blob-cache';

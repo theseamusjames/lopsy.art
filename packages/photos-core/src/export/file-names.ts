@@ -1,6 +1,6 @@
-import type { TakenNames } from '../import/folders';
+import type { TakenNames } from '../storage/folders';
 import type { Asset, Version } from '../library/types';
-import { containerOf, type ExportContainer, type ExportSettings } from './types';
+import { containerOf, type ExportContainer, type ExportSettings } from './settings';
 
 export interface FileNameContext {
   readonly asset: Asset;

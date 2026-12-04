@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_RECIPE, recipeHash, recipeWithChanges } from '../library/recipe';
 import { itemRows, jobRow, MemoryImportQueueStore, parseItemRow, parseJobRow, QUEUE_SCHEMA, type ImportJobRecord } from './queue-store';
+import { readId } from '../core/id';
+import type { AssetId } from '../library/types';
 
 const job: ImportJobRecord = {
   id: 'job-1',
@@ -16,7 +18,7 @@ const job: ImportJobRecord = {
     fileName: `IMG_${index}.JPG`,
     byteSize: 100,
     lastModified: 0,
-    plannedAssetId: `a${index}`,
+    plannedAssetId: readId<AssetId>(`a${index}`),
     sha256: null,
     state: 'queued' as const,
     assetId: null,

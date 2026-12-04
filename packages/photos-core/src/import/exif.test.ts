@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { detectFormat } from './detect-format';
 import { formatExifDate, formatExposureTime, readMetadata } from './exif';
 import { inspectImage } from './inspect';
-import { remainingOrientation } from './orientation';
+import { remainingOrientation } from '../library/orientation';
 import { buildJpeg, buildPng, buildTiff, buildWebp } from './test-support/builders';
 import type { EntrySpec, IfdSpec } from './test-support/builders';
 

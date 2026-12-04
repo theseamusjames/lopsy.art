@@ -12,7 +12,8 @@ import { ViewCache } from "./view";
 import { openLibrary } from "./session";
 import { decodeSnapshot, encodeSnapshot, listSnapshots } from "./snapshot";
 import { TestAdapter } from "./test-support/test-adapter";
-import type { LibrarySession, NewAsset } from "./types";
+import type { AssetId, LibrarySession, NewAsset, VersionId } from "./types";
+import { readId } from '../core/id';
 
 interface NodeProcess {
   env: Record<string, string | undefined>;
@@ -57,7 +58,7 @@ function photo(n: number): NewAsset {
   const day = 1 + (n % 28);
   return {
     kind: "original",
-    fileId: `1AbCdEfGhIjKlMnOpQrStUvWxYz${n.toString(36).padStart(6, "0")}`,
+    fileId: readId(`1AbCdEfGhIjKlMnOpQrStUvWxYz${n.toString(36).padStart(6, "0")}`),
     sha256: (n * 2654435761)
       .toString(16)
       .padStart(16, "0")
@@ -137,7 +138,7 @@ describe.skipIf(!enabled)("scale: 50,000 photos", () => {
       const ids = await time(
         `addAsset x${ASSETS} (batches of 1000)`,
         async () => {
-          const out: { assetId: string; versionId: string }[] = [];
+          const out: { assetId: AssetId; versionId: VersionId }[] = [];
           for (let n = 0; n < ASSETS; n++) {
             out.push(a.addAsset(photo(n)));
             if (n % 1000 === 999) await Promise.resolve();
@@ -168,7 +169,7 @@ describe.skipIf(!enabled)("scale: 50,000 photos", () => {
       const samples: number[] = [];
       for (let i = 0; i < 100; i++) {
         const start = performance.now();
-        a.setMarks([target.assetId], {
+        a.setMarks([readId(target.assetId)], {
           rating: ((i % 5) + 1) as 1 | 2 | 3 | 4 | 5,
         });
         a.getView();
@@ -183,7 +184,7 @@ describe.skipIf(!enabled)("scale: 50,000 photos", () => {
       for (let i = 0; i < 100; i++) {
         const start = performance.now();
         a.editRecipe(
-          target.versionId,
+          readId(target.versionId),
           { "tone.exposure": i / 100 },
           "Exposure",
         );

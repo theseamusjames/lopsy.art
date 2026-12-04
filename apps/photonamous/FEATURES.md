@@ -1908,6 +1908,20 @@ the newer version made.
   hold: `e2e/export-batch.spec.ts` and `export-batch.drive.spec.ts`
   (every file there, once, at its size; one refused by Drive; stopped;
   in the background).
+- **Save XMP sidecars** (the grid toolbar's More menu, or ⇧⌘X in the
+  grid and the Single view) hands the selected photos' sidecars to the
+  browser's downloads, for moving to other software: one `.xmp` per
+  photo, named `<base name>.xmp` (`<file name>.xmp` when two photos
+  share a base name, as a RAW+JPEG pair does), with the stars, label,
+  keywords, title, caption and the shown version's edits as `crs:`
+  settings. More than twenty go into one zip, `XMP sidecars.zip`, made
+  as each is written. A message then says how many were saved and what
+  other editors do not get ("Other editors read the stars, label,
+  keywords, title, caption and the basic edits, approximately. Masks,
+  and the edits they have no setting for, come back only in
+  Photonamous."). A RAW photo opened in the Edit view on this page
+  writes its white balance in Kelvin, through its camera's own scale;
+  another RAW's says As Shot.
 
 ## Lopsy round trips
 
@@ -2362,6 +2376,7 @@ off in Settings > General. Shift counts with a letter: Shift+X is not X.
 | I | Show or hide details |
 | Delete, Backspace | Move to the trash |
 | ⇧⌘C / ⇧⌘V | Copy edits / paste edits |
+| ⇧⌘X | Save XMP sidecars (grid, Single) |
 | Escape | Go back |
 | ? | Show the shortcuts |
 

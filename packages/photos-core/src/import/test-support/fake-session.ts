@@ -13,6 +13,7 @@ import type {
   AlbumId,
   Asset,
   AssetId,
+  ExportPresetId,
   LibraryLayout,
   LibrarySession,
   LibraryView,
@@ -21,11 +22,14 @@ import type {
   SyncStatus,
   LibraryHistory,
   Preset,
+  PresetId,
   Version,
   VersionId,
 } from '../../library/types';
+import { newId } from '../../library/ids';
 import type { FileId, StorageAdapter } from '../../storage/types';
-import { notifyAll } from '../../listeners';
+import { notifyAll } from '../../core/listeners';
+import { readId } from '../../core/id';
 
 function unused(name: string): never {
   throw new Error(`FakeLibrarySession.${name} is not implemented`);
@@ -64,13 +68,13 @@ export class FakeLibrarySession implements LibrarySession {
       libraryId: this.libraryId,
       rootId: folders.rootId,
       originalsId: folders.originalsId,
-      documentsId: 'unused-documents',
-      exportsId: folders.exportsId ?? 'unused-exports',
-      dataId: folders.dataId ?? 'unused-data',
-      journalId: 'unused-journal',
-      snapshotsId: 'unused-snapshots',
+      documentsId: readId('unused-documents'),
+      exportsId: folders.exportsId ?? readId('unused-exports'),
+      dataId: folders.dataId ?? readId('unused-data'),
+      journalId: readId('unused-journal'),
+      snapshotsId: readId('unused-snapshots'),
       previewsId: folders.previewsId,
-      devicesId: 'unused-devices',
+      devicesId: readId('unused-devices'),
     };
   }
 
@@ -90,8 +94,8 @@ export class FakeLibrarySession implements LibrarySession {
   }
 
   addAsset(asset: NewAsset): { assetId: AssetId; versionId: VersionId } {
-    const assetId = asset.id ?? crypto.randomUUID();
-    const versionId = `v${this.nextVersion++}`;
+    const assetId = asset.id ?? newId<AssetId>();
+    const versionId = readId<VersionId>(`v${this.nextVersion++}`);
     const { marks, keywords, recipe, id: _id, ...facts } = asset;
     const full: Asset = {
       ...facts,
@@ -233,7 +237,7 @@ export class FakeLibrarySession implements LibrarySession {
   applyRecipeValues(): void {
     unused('applyRecipeValues');
   }
-  savePreset(): string {
+  savePreset(): PresetId {
     return unused('savePreset');
   }
   renamePreset(): void {
@@ -242,7 +246,7 @@ export class FakeLibrarySession implements LibrarySession {
   deletePreset(): void {
     unused('deletePreset');
   }
-  saveExportPreset(): string {
+  saveExportPreset(): ExportPresetId {
     return unused('saveExportPreset');
   }
   renameExportPreset(): void {

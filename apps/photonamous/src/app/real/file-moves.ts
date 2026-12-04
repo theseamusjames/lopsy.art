@@ -15,7 +15,7 @@
  */
 
 import type { AssetId, OriginalStatus } from '@lopsy/photos-core/library/types';
-import { isStorageError } from '@lopsy/photos-core/storage/errors';
+import { isStorageError } from '@lopsy/photos-core/core/errors';
 import type { FileId, StorageAdapter } from '@lopsy/photos-core/storage/types';
 
 export type MoveDirection = 'trash' | 'untrash';

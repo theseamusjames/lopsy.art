@@ -22,7 +22,12 @@ import type { CameraProfileRef } from '@lopsy/photos-core/library/camera-profile
 import type { ExportPreview, ExportPreviewOptions } from '../engine/export-renderer';
 import type { ZipTarget } from './save-file';
 import type { FileError } from '@lopsy/tracking/file-error';
-import type { ExportFormat as CoreExportFormat, ExportSettings } from '@lopsy/photos-core/export/types';
+import type { ExportFormat as CoreExportFormat, ExportSettings } from '@lopsy/photos-core/export/settings';
+import type { SidecarDownload } from './sidecar-download';
+import type { SidecarExportOptions } from '@lopsy/photos-core/xmp/export';
+
+/** What a sidecar download takes besides the photos: their Kelvin scales (library/kelvin-scales.ts) and a signal. */
+export type SidecarOptions = Pick<SidecarExportOptions, 'kelvinScaleFor' | 'signal'>;
 
 /** Where a library can live, as offered on the start screen. */
 export type StorageChoice = 'google-drive' | 'browser' | 'local-folder';
@@ -60,6 +65,8 @@ export interface Library {
   readonly exports: {
     start(request: ExportRequest): ExportJob;
     preview(versionId: VersionId, settings: ExportSettings, maxLongEdge: number, signal: AbortSignal, options?: ExportPreviewOptions): Promise<ExportPreview>;
+    /** Saves the photos' XMP sidecars as downloads (app/sidecar-download.ts). */
+    sidecars(assetIds: readonly AssetId[], options?: SidecarOptions): Promise<SidecarDownload>;
   };
   readonly previews: {
     read(ref: PreviewRef): Promise<Blob>;
@@ -122,6 +129,7 @@ export function libraryOf(backend: PhotosBackend, session: LibrarySession): Libr
     exports: {
       start: (request) => backend.exportVersions(session, request),
       preview: (versionId, settings, maxLongEdge, signal, options) => backend.renderExportPreview(session, versionId, settings, maxLongEdge, signal, options),
+      sidecars: (assetIds, options) => backend.exportSidecars(session, assetIds, options),
     },
     previews: {
       read: (ref) => backend.readPreview(session, ref),
@@ -438,6 +446,8 @@ export interface PhotosBackend {
 
   /** Renders and writes the versions. */
   exportVersions(session: LibrarySession, request: ExportRequest): ExportJob;
+  /** Hands the photos' XMP sidecars to the browser's downloads (app/sidecar-download.ts `downloadSidecars`). */
+  exportSidecars(session: LibrarySession, assetIds: readonly AssetId[], options?: SidecarOptions): Promise<SidecarDownload>;
   /**
    * What an export of `versionId` with `settings` would look like, for the
    * Export dialog: the photo in its frame, drawn by the engine as the

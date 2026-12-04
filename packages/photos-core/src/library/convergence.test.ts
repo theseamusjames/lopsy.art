@@ -5,11 +5,12 @@ import { canonicalView } from './test-support/canonical';
 import { pickOne, seededRandom } from './test-support/random';
 import { TestAdapter } from './test-support/test-adapter';
 import type { LibrarySession, NewAsset, Rating } from './types';
+import { readId } from '../core/id';
 
 function photo(n: number): NewAsset {
   return {
     kind: 'original',
-    fileId: `file-${n}`,
+    fileId: readId(`file-${n}`),
     sha256: `sha-${n}`,
     fileName: `IMG_${n}.JPG`,
     byteSize: 1000,

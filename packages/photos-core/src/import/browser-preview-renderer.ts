@@ -20,7 +20,7 @@ import { readHeif } from './heif';
 import { readJxl } from './jxl';
 import type { ContainerInfo } from './containers';
 import { readExifAt, swapsAxes } from './exif';
-import { normalizeOrientation } from './orientation';
+import { normalizeOrientation } from '../library/orientation';
 import type { PreviewRenderer } from './types';
 
 /** Enough for the APP segments before a JPEG's SOF, a PNG/WebP header, or a HEIF's meta box. */

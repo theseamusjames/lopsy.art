@@ -32,10 +32,11 @@
  * `signInState` and `subscribeSignIn` tell the UI whether it needs one.
  */
 
-import { StorageError } from '../storage/errors';
-import { abortedError } from '../storage/signals';
-import { loadScript, readGlobal } from './load-script';
+import { StorageError } from '../core/errors';
+import { abortedError } from '../core/signals';
+import { loadScript, readGlobal } from '../core/load-script';
 import type { SignInGate, SignInState, TokenSource } from './types';
+import { notifyAll } from '../core/listeners';
 
 export const GIS_SCRIPT_URL = 'https://accounts.google.com/gsi/client';
 export const DRIVE_FILE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
@@ -327,13 +328,7 @@ export class GoogleTokenSource implements TokenSource, SignInGate {
   private setState(next: SignInState): void {
     if (next === this.state) return;
     this.state = next;
-    for (const listener of [...this.stateListeners]) {
-      try {
-        listener();
-      } catch (error) {
-        console.error('A listener of the sign-in state threw; carrying on:', error);
-      }
-    }
+    notifyAll(this.stateListeners, 'the sign-in state');
   }
 
   /** Revokes the token and forgets it. */
@@ -429,13 +424,7 @@ export class GoogleTokenSource implements TokenSource, SignInGate {
     this.gestureNotBefore = 0;
     this.taken++;
     this.setState('ok');
-    for (const listener of [...this.listeners]) {
-      try {
-        listener();
-      } catch (error) {
-        console.error('A listener of the Google token threw; carrying on:', error);
-      }
-    }
+    notifyAll(this.listeners, 'the Google token');
     return grant.value;
   }
 

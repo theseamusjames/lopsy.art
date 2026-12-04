@@ -5,10 +5,10 @@
  * failure: an import must not record it as a file's error, nor a sync as
  * its status.
  */
-export function notifyAll(listeners: Iterable<() => void>, what: string): void {
+export function notifyAll<A extends unknown[]>(listeners: Iterable<(...args: A) => void>, what: string, ...args: A): void {
   for (const listener of [...listeners]) {
     try {
-      listener();
+      listener(...args);
     } catch (error) {
       console.error(`A listener of ${what} threw; carrying on:`, error);
     }

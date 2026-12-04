@@ -4,7 +4,8 @@
  * and the download itself is cancelled once every caller has aborted.
  */
 
-import { abortedError } from '../storage/signals';
+import { abortedError } from '../core/signals';
+import { notifyAll } from '../core/listeners';
 
 export type ReadProgress = (receivedBytes: number, totalBytes: number | null) => void;
 
@@ -44,7 +45,7 @@ export class SharedDownloads {
         promise: Promise.resolve().then(() =>
           download(controller.signal, (received, total) => {
             created.last = [received, total];
-            for (const listener of listeners) listener(received, total);
+            notifyAll(listeners, 'a shared download', received, total);
           }),
         ),
       };

@@ -11,11 +11,12 @@ import { DEFAULT_RECIPE, PIPELINE_VERSION, recipeHash } from '../library/recipe'
 import type { Recipe } from '../library/recipe';
 import { ROLES, storageTags } from '../library/layout';
 import type { AlbumId, AssetId, ImageFormat, LibrarySession, LibraryView, NewAsset, VersionId } from '../library/types';
-import { problem } from '../problem';
-import { isStorageError } from '../storage/errors';
+import { problem } from '../core/problem';
+import { isStorageError } from '../core/errors';
 import type { FileId, StoredFile } from '../storage/types';
 import { isSidecarName, matchSidecars } from '../xmp/sidecars';
-import { sha256Hex, sha256OfBlob } from './hash';
+import { sha256Hex } from '../storage/content-hash';
+import { sha256OfBlob } from './hash';
 import { inspectImage } from './inspect';
 import { isRawJpegPair, PAIRED_PICTURE_FORMATS, type PairableFile } from './pairs';
 import type { RenderedPreview } from './render-previews';

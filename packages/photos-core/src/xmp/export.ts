@@ -10,15 +10,15 @@
  */
 
 import { listCameraProfiles } from '../library/camera-profiles';
-import { TakenNames } from '../import/folders';
+import { TakenNames } from '../storage/folders';
 import type { Asset, AssetId, LibrarySession } from '../library/types';
 import type { FileId } from '../storage/types';
-import { problem, type Problem } from '../problem';
+import { problem, type Problem } from '../core/problem';
 import { blobPartsSink, createZipWriter, type ZipSink } from '../export/zip';
 import type { KelvinScale } from './crs-mapping';
 import { writeXmp } from './write';
 import { ROLES, storageTags } from '../library/layout';
-import { messageOf } from '../message-of';
+import { messageOf } from '../core/message-of';
 
 export type SidecarDestination =
   | { readonly kind: 'folder'; readonly folderId: FileId }

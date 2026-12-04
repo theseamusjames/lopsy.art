@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { itemMessage } from './item';
 import { DEFAULT_RECIPE, recipeHash, recipeWithChanges } from '../library/recipe';
-import { DRIVE_FULL_MESSAGE, StorageError } from '../storage/errors';
-import { sha256Hex } from './hash';
+import { DRIVE_FULL_MESSAGE, StorageError } from '../core/errors';
+import { sha256Hex } from '../storage/content-hash';
 import { MAX_STAGED_AHEAD, startImport } from './importer';
 import type { ImportContext } from './importer';
 import { MemoryImportQueueStore } from './queue-store';
@@ -11,6 +11,9 @@ import { buildHeif, buildJpeg, buildTiff, heifExifItem, heifProperty } from './t
 import { FakeLibrarySession } from './test-support/fake-session';
 import { TestMemoryAdapter } from './test-support/memory-adapter';
 import type { PreviewRenderer } from './types';
+import { readId } from '../core/id';
+import type { AlbumId, PresetId } from '../library/types';
+import type { FileId } from '../storage/types';
 
 const IMPORT_DAY = new Date(2026, 10, 18, 12);
 
@@ -95,7 +98,7 @@ async function setup() {
 
 async function pathOf(adapter: TestMemoryAdapter, fileId: string): Promise<string> {
   const parts: string[] = [];
-  for (let f = await adapter.getFile(fileId); f && f.parentId !== null; f = await adapter.getFile(f.parentId)) parts.unshift(f.name);
+  for (let f = await adapter.getFile(readId(fileId)); f && f.parentId !== null; f = await adapter.getFile(f.parentId)) parts.unshift(f.name);
   return parts.join('/');
 }
 
@@ -115,7 +118,7 @@ describe('startImport', () => {
 
     const view = session.getView();
     expect(view.assets.size).toBe(2);
-    const first = view.assets.get(result.items[0]?.assetId ?? '');
+    const first = view.assets.get(result.items[0]?.assetId ?? readId(''));
     if (!first) throw new Error('asset missing');
     expect(first).toMatchObject({
       kind: 'original',
@@ -137,14 +140,14 @@ describe('startImport', () => {
     const original = await adapter.getFile(first.fileId);
     expect(await pathOf(adapter, first.fileId)).toBe('Photonamous/Originals/2026/2026-11-14/DSCF0001.JPG');
     expect(original?.properties).toEqual({ 'lp.lib': 'lib-test', 'lp.role': 'original', 'lp.asset': first.id, 'lp.sha': first.sha256 });
-    expect(await pathOf(adapter, view.assets.get(result.items[1]?.assetId ?? '')?.fileId ?? '')).toBe(
+    expect(await pathOf(adapter, view.assets.get(result.items[1]?.assetId ?? readId(''))?.fileId ?? readId(''))).toBe(
       'Photonamous/Originals/2026/2026-11-15/DSCF0002.JPG',
     );
 
     const version = view.versions.get(first.primaryVersionId);
     expect(version?.thumb).toMatchObject({ recipeHash: recipeHash(DEFAULT_RECIPE), width: 512 });
     expect(version?.screen).toMatchObject({ width: 2048 });
-    const thumbFile = await adapter.getFile(version?.thumb?.fileId ?? '');
+    const thumbFile = await adapter.getFile(version?.thumb?.fileId ?? readId(''));
     expect(thumbFile).toMatchObject({
       parentId: previewsId,
       name: `${first.id}.${first.primaryVersionId}.512.jpg`,
@@ -159,7 +162,7 @@ describe('startImport', () => {
     const deletedOne = jpegFile('B.JPG', undefined, 2);
     const base = {
       kind: 'original' as const,
-      fileId: 'x',
+      fileId: readId<FileId>('x'),
       fileName: 'old.jpg',
       byteSize: 1,
       format: 'jpeg' as const,
@@ -384,28 +387,28 @@ describe('startImport', () => {
   it('applies the import extras: recipe, keywords and album', async () => {
     const { session, ctx } = await setup();
     const recipe = recipeWithChanges(DEFAULT_RECIPE, { 'tone.exposure': 1 });
-    const result = await startImport([jpegFile('K.JPG')], ctx({ recipe, keywords: ['trip'], albumId: 'album-1' })).finished;
-    const asset = session.getView().assets.get(result.items[0]?.assetId ?? '');
+    const result = await startImport([jpegFile('K.JPG')], ctx({ recipe, keywords: ['trip'], albumId: readId<AlbumId>('album-1') })).finished;
+    const asset = session.getView().assets.get(result.items[0]?.assetId ?? readId(''));
     expect(asset?.keywords).toEqual(['trip']);
-    expect(session.getView().versions.get(asset?.primaryVersionId ?? '')?.recipe.tone.exposure).toBe(1);
+    expect(session.getView().versions.get(asset?.primaryVersionId ?? readId(''))?.recipe.tone.exposure).toBe(1);
     expect(session.albumMembers).toEqual([{ albumId: 'album-1', assetId: asset?.id }]);
   });
 
   it('starts new versions from a preset chosen by ID', async () => {
     const { session, ctx } = await setup();
     session.addPresetForTest({
-      id: 'p-1',
+      id: readId('p-1'),
       name: 'Bright',
       groups: ['tone'],
       values: { 'tone.exposure': 0.5 },
       createdAt: '',
       deleted: false,
     });
-    const saved = await startImport([jpegFile('P.JPG')], ctx({ options: { presetId: 'p-1' } })).finished;
-    const builtIn = await startImport([jpegFile('M.JPG', '2026:01:02 03:04:05')], ctx({ options: { presetId: 'builtin:monochrome' } })).finished;
+    const saved = await startImport([jpegFile('P.JPG')], ctx({ options: { presetId: readId<PresetId>('p-1') } })).finished;
+    const builtIn = await startImport([jpegFile('M.JPG', '2026:01:02 03:04:05')], ctx({ options: { presetId: readId<PresetId>('builtin:monochrome') } })).finished;
     const recipeOf = (r: typeof saved) => {
-      const asset = session.getView().assets.get(r.items[0]?.assetId ?? '');
-      return session.getView().versions.get(asset?.primaryVersionId ?? '')?.recipe;
+      const asset = session.getView().assets.get(r.items[0]?.assetId ?? readId(''));
+      return session.getView().versions.get(asset?.primaryVersionId ?? readId(''))?.recipe;
     };
     expect(recipeOf(saved)?.tone.exposure).toBe(0.5);
     expect(recipeOf(builtIn)?.profile.id).toBe('monochrome');
@@ -419,8 +422,8 @@ describe('startImport', () => {
       const result = await startImport(files, ctx({ options: { concurrency: 2 } })).finished;
       expect(result.items.map((i) => i.state)).toEqual(['done', 'done']);
       const view = session.getView();
-      const jpeg = view.assets.get(result.items[0]?.assetId ?? '');
-      const raw = view.assets.get(result.items[1]?.assetId ?? '');
+      const jpeg = view.assets.get(result.items[0]?.assetId ?? readId(''));
+      const raw = view.assets.get(result.items[1]?.assetId ?? readId(''));
       expect(raw?.format).toBe('dng');
       expect(raw?.pairedWith).toBeNull();
       expect(jpeg?.pairedWith).toBe(raw?.id);
@@ -439,7 +442,7 @@ describe('startImport', () => {
       const files = [heifFile('DSCF9.HIF', '2026:11:14 16:02:11'), dngFile('DSCF9.DNG', '2026:11:14 16:02:11')];
       const result = await startImport(files, both.ctx({ options: { concurrency: 2 } })).finished;
       expect(result.items.map((i) => i.state)).toEqual(['done', 'done']);
-      const heif = both.session.getView().assets.get(result.items[0]?.assetId ?? '');
+      const heif = both.session.getView().assets.get(result.items[0]?.assetId ?? readId(''));
       expect(heif?.format).toBe('heic');
       expect(heif?.pairedWith).toBe(result.items[1]?.assetId);
 

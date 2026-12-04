@@ -11,8 +11,10 @@
  */
 
 import { recipeFromPaths, recipeToPaths, type Recipe } from '../library/recipe';
-import type { AlbumId, AssetId } from '../library/types';
+import type { AlbumId, AssetId, PresetId } from '../library/types';
 import type { ImportItemState, ImportOptions } from './types';
+import { isRecord } from '../core/json';
+import { readId } from '../core/id';
 
 /** The stored rows' shape. A row of another schema is not read (there are no users to keep older rows for). */
 export const QUEUE_SCHEMA = 3;
@@ -131,10 +133,6 @@ export function itemRows(job: ImportJobRecord): ItemRow[] {
   return job.items.map((item) => ({ ...item, schema: QUEUE_SCHEMA, jobId: job.id }));
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
 const isString = (v: unknown): v is string => typeof v === 'string';
 const isStringOrNull = (v: unknown): v is string | null => v === null || typeof v === 'string';
 const isCount = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v >= 0;
@@ -162,7 +160,7 @@ function parseOptions(value: unknown): ImportOptions | null {
     rawPlusJpeg,
     concurrency,
     ...(typeof applySidecars === 'boolean' ? { applySidecars } : {}),
-    ...(isString(presetId) ? { presetId } : {}),
+    ...(isString(presetId) ? { presetId: readId<PresetId>(presetId) } : {}),
   };
 }
 
@@ -175,7 +173,7 @@ export function parseJobRow(value: unknown): JobRow | null {
   if (recipePaths !== null && !isRecord(recipePaths)) return null;
   if (keywords !== null && !isStrings(keywords)) return null;
   if (!isStringOrNull(albumId) || !isStringOrNull(owner) || !isStringOrNull(heartbeatAt)) return null;
-  return { schema: QUEUE_SCHEMA, id, kind: kind as ImportJobKind, libraryId, createdAt, options, recipePaths, keywords, albumId, owner, heartbeatAt };
+  return { schema: QUEUE_SCHEMA, id, kind: kind as ImportJobKind, libraryId, createdAt, options, recipePaths, keywords, albumId: albumId === null ? null : readId<AlbumId>(albumId), owner, heartbeatAt };
 }
 
 /** A stored item row, or null when it is not one this build wrote. */
@@ -194,12 +192,12 @@ export function parseItemRow(value: unknown): ItemRow | null {
     fileName: v.fileName,
     byteSize: v.byteSize,
     lastModified: v.lastModified,
-    plannedAssetId: v.plannedAssetId,
+    plannedAssetId: readId<AssetId>(v.plannedAssetId),
     sha256: v.sha256,
     state: v.state as ImportItemState,
-    assetId: v.assetId,
+    assetId: v.assetId === null ? null : readId<AssetId>(v.assetId),
     stagingKey: v.stagingKey,
-    pairedWith: v.pairedWith,
+    pairedWith: v.pairedWith === null ? null : readId<AssetId>(v.pairedWith),
     folderSegments: v.folderSegments,
     destinationName: v.destinationName,
     ...(v.sidecarStaged === true ? { sidecarStaged: true } : {}),

@@ -5,8 +5,8 @@
  * library, the export renderer and the toasts.
  */
 
-import type { Asset, AssetId, LibrarySession } from '@lopsy/photos-core/library/types';
-import { DEFAULT_EXPORT_SETTINGS } from '@lopsy/photos-core/export/types';
+import type { Asset, AssetId, LibrarySession, VersionId } from '@lopsy/photos-core/library/types';
+import { DEFAULT_EXPORT_SETTINGS } from '@lopsy/photos-core/export/settings';
 import { createBrowserPreviewRenderer } from '@lopsy/photos-core/import/browser-preview-renderer';
 import { HandoffError } from '@lopsy/handoff/channel';
 import { editInLopsy, lopsyUrl } from '../handoff/send-to-lopsy';
@@ -15,7 +15,7 @@ import { confirmAddToLibrary } from '../handoff/confirm-add';
 import type { StoredLopsySave } from '../handoff/store-lopsy-save';
 import { getExportRenderer } from './export-renderer-registry';
 import type { Library } from './backend';
-import { messageOf } from '@lopsy/photos-core/message-of';
+import { messageOf } from '@lopsy/photos-core/core/message-of';
 import { unguarded } from './guard-session';
 import { dismissToast, showErrorToast, showToast } from './toasts';
 import { editableLimit } from '../engine/full-size';
@@ -114,7 +114,7 @@ export function reportLopsyRefusal(asset: Asset): void {
 }
 
 /** The full-size 16-bit PNG of a version, through the export renderer (the engine). */
-async function renderPng16(session: LibrarySession, assetId: AssetId, versionId: string): Promise<ArrayBuffer> {
+async function renderPng16(session: LibrarySession, assetId: AssetId, versionId: VersionId): Promise<ArrayBuffer> {
   const view = session.getView();
   const asset = view.assets.get(assetId);
   const version = view.versions.get(versionId);
@@ -135,7 +135,7 @@ async function renderPng16(session: LibrarySession, assetId: AssetId, versionId:
  * before this returns. A photo Lopsy cannot open on this device
  * (`lopsyRefusal`) is not handed over; the reason is shown instead.
  */
-export function openInLopsy(library: Library, assetId: AssetId, chosenVersion: string | null = null): void {
+export function openInLopsy(library: Library, assetId: AssetId, chosenVersion: VersionId | null = null): void {
   const { session } = library;
   const asset = session.getView().assets.get(assetId);
   if (!asset) return;

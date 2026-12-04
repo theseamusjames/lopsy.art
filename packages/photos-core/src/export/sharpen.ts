@@ -12,6 +12,8 @@
  * more than glossy, so it takes the larger radius and more of it.
  */
 
+import { isRecord } from '../core/json';
+
 export type SharpenFor = 'screen' | 'matte' | 'glossy';
 export type SharpenAmount = 'low' | 'standard' | 'high';
 
@@ -37,10 +39,6 @@ const TABLE: Readonly<Record<SharpenFor, { readonly sigma: number; readonly amou
 export function sharpenValues(s: ExportSharpen): { readonly amount: number; readonly sigma: number; readonly limit: number } {
   const row = TABLE[s.for];
   return { amount: row.amounts[s.amount], sigma: row.sigma, limit: LIMIT };
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 /** Sharpening read back from storage: undefined (off) unless both choices are ones there are. */

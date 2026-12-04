@@ -7,6 +7,7 @@
 import { isHlc, parseHlc } from './hlc';
 import { isDeviceId } from './ids';
 import type { EntityKind, Json, Op, OpEnvelope, OpStep } from './types';
+import { isRecord } from '../core/json';
 
 /** The op schema this app writes and reads. */
 export const OP_SCHEMA_VERSION = 1;
@@ -37,10 +38,6 @@ export function isSafePath(path: string): boolean {
 }
 
 const safePaths = new Set<string>();
-
-export function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
 
 function isBoundedString(value: unknown, max: number): value is string {
   return typeof value === 'string' && value.length > 0 && value.length <= max;

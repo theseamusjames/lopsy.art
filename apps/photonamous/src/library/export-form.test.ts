@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_EXPORT_SETTINGS } from '@lopsy/photos-core/export/types';
+import { DEFAULT_EXPORT_SETTINGS } from '@lopsy/photos-core/export/settings';
 import { DEFAULT_WATERMARK, WATERMARK_PLACES } from '@lopsy/photos-core/export/watermark';
 import {
   COLOR_SPACE_WORDS,
@@ -37,9 +37,11 @@ import {
   drawsInPreview,
   exportPreviewKey,
 } from './export-form';
-import type { ExportSettings } from '@lopsy/photos-core/export/types';
+import type { ExportSettings } from '@lopsy/photos-core/export/settings';
 import { DEFAULT_SHARPEN } from '@lopsy/photos-core/export/sharpen';
 import { DEFAULT_FRAME } from '@lopsy/photos-core/export/frame';
+import { readId } from '@lopsy/photos-core/core/id';
+import type { VersionId } from '@lopsy/photos-core/library/types';
 
 describe('exportPreviewKey', () => {
   /** A changed value for every setting: the type lists every field, so a new one must be added here. */
@@ -373,18 +375,18 @@ describe('the sizes the exports will be', () => {
 
 describe('what failed in an export', () => {
   const names: Record<string, string> = { v1: 'a.jpg', v2: 'b.jpg', v3: 'c.jpg', v4: 'd.jpg', v5: 'e.jpg' };
-  const nameOf = (id: string) => names[id] ?? null;
+  const nameOf = (id: VersionId) => names[id] ?? null;
 
   it('names the photos each reason stopped, and counts past three', () => {
-    const failures = ['v1', 'v2', 'v3', 'v4', 'v5'].map((versionId) => ({ versionId, error: 'No room left in Google Drive' }));
-    expect(failureLines([...failures, { versionId: 'gone', error: 'Photo not in the library' }], nameOf)).toEqual([
+    const failures = ['v1', 'v2', 'v3', 'v4', 'v5'].map((versionId) => ({ versionId: readId<VersionId>(versionId), error: 'No room left in Google Drive' }));
+    expect(failureLines([...failures, { versionId: readId('gone'), error: 'Photo not in the library' }], nameOf)).toEqual([
       'a.jpg, b.jpg, c.jpg and 2 more: No room left in Google Drive',
       'A photo no longer in the library: Photo not in the library',
     ]);
   });
 
   it('lists three reasons at most', () => {
-    const failures = ['v1', 'v2', 'v3', 'v4'].map((versionId, i) => ({ versionId, error: `reason ${i}` }));
+    const failures = ['v1', 'v2', 'v3', 'v4'].map((versionId, i) => ({ versionId: readId<VersionId>(versionId), error: `reason ${i}` }));
     expect(failureLines(failures, nameOf)).toEqual(['a.jpg: reason 0', 'b.jpg: reason 1', 'c.jpg: reason 2']);
   });
 });

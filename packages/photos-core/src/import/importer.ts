@@ -17,14 +17,15 @@
 import { findPreset } from '../library/presets';
 import { DEFAULT_RECIPE, recipeFromPaths, recipeToPaths } from '../library/recipe';
 import type { Recipe } from '../library/recipe';
-import type { AlbumId, AssetId, ImageFormat, LibrarySession, VersionId } from '../library/types';
-import { DRIVE_FULL_MESSAGE, isStorageError } from '../storage/errors';
-import { shownMessage } from '../shown-message';
+import type { AlbumId, AssetId, ImageFormat, LibrarySession, PresetId, VersionId } from '../library/types';
+import { DRIVE_FULL_MESSAGE, isStorageError } from '../core/errors';
+import { shownMessage } from '../core/shown-message';
 import type { FileId, StoredFile } from '../storage/types';
 import { defaultImportLocks, importLockName } from './claim-locks';
 import type { ImportLocks } from './claim-locks';
-import { ensureFolderPath, originalsFolderSegments, TakenNames } from './folders';
-import type { FolderCache } from './folders';
+import { ensureFolderPath, TakenNames } from '../storage/folders';
+import { originalsFolderSegments } from './originals-folders';
+import type { FolderCache } from '../storage/folders';
 import { renderImportPreviews } from './render-previews';
 import { pairCandidatesByName } from './pairs';
 import type { PairableFile } from './pairs';
@@ -55,11 +56,13 @@ import type { ImportItemRecord, ImportJobRecord, ImportQueueStore } from './queu
 import { InterruptedIndex, type InterruptedMatch } from './interrupted';
 import type { StagingStore } from './staging';
 import type { OriginalsCache } from '../cache/originals-cache';
-import { applySidecarFile, applySidecarToExisting, sidecarCameraProfiles } from '../xmp/sidecars';
+import { applySidecarFile, sidecarCameraProfiles } from '../xmp/sidecars';
+import { applySidecarToExisting } from './duplicate-sidecar';
 import { ROLES, storageTags } from '../library/layout';
 import { ItemBoard, queuedItem, TERMINAL_STATES, type ImportItemEvent } from './item';
-import { problem } from '../problem';
+import { problem } from '../core/problem';
 import type { EmbeddedPreview, ImageMetadata, ImportJob, ImportNote, ImportOptions, ImportProgress, ImportSkip, PreviewRenderer } from './types';
+import { newId } from '../library/ids';
 
 export const DEFAULT_IMPORT_OPTIONS: ImportOptions = { skipDuplicates: true, rawPlusJpeg: 'both', concurrency: 3 };
 
@@ -244,7 +247,7 @@ interface JobSetup {
 }
 
 /** The recipe a preset gives a new version, or null when there is no such preset. */
-function presetRecipe(session: LibrarySession, presetId: string | undefined): Recipe | null {
+function presetRecipe(session: LibrarySession, presetId: PresetId | undefined): Recipe | null {
   if (presetId === undefined) return null;
   const preset = findPreset(session.getView().presets, presetId);
   return preset ? recipeFromPaths({ ...recipeToPaths(DEFAULT_RECIPE), ...preset.values }) : null;
@@ -304,7 +307,7 @@ export function startImport(files: readonly File[], ctx: ImportContext): ImportJ
       fileName: file.name,
       byteSize: file.size,
       lastModified: file.lastModified,
-      assetId: crypto.randomUUID(),
+      assetId: newId<AssetId>(),
       settled: null,
       sidecar: sidecarIndex !== undefined ? (files[sidecarIndex] ?? null) : null,
       skipReason,

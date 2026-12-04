@@ -3,10 +3,13 @@ import type { Json } from '../library/types';
 import { compileSearch, filterAssets, parseSavedSearches, parseSearchRule, readSavedSearches, writeSavedSearches } from './rules';
 import type { SavedSearch, SearchRule } from './rules';
 import { asset, view } from './test-support/fixtures';
+import { readId } from '../core/id';
+import type { AssetId } from '../library/types';
+import type { AlbumId } from '../library/types';
 
-const a1 = asset({ id: 'r1', rating: 5, label: 'red', keywords: ['Trip'], gps: { lat: 1, lon: 2, alt: null }, edited: true });
+const a1 = asset({ id: readId<AssetId>('r1'), rating: 5, label: 'red', keywords: ['Trip'], gps: { lat: 1, lon: 2, alt: null }, edited: true });
 const a2 = asset({
-  id: 'r2',
+  id: readId<AssetId>('r2'),
   rating: 3,
   setAside: true,
   format: 'jpeg',
@@ -15,9 +18,9 @@ const a2 = asset({
   exposure: { iso: 3200, shutter: '1/60', aperture: 2, focalLength: 35 },
   capturedAt: '2025-06-01T10:00:00',
 });
-const a3 = asset({ id: 'r3', rating: 0, capturedAt: null, importedAt: '2026-01-02T00:00:00.000Z', exposure: null, camera: null });
+const a3 = asset({ id: readId<AssetId>('r3'), rating: 0, capturedAt: null, importedAt: '2026-01-02T00:00:00.000Z', exposure: null, camera: null });
 const lib = view([a1, a2, a3], {
-  albums: [{ id: 'al', name: 'Best', assetIds: ['r2', 'r3'], members: [{ assetId: 'r2', versionId: null }, { assetId: 'r3', versionId: null }], deleted: false }],
+  albums: [{ id: readId('al'), name: 'Best', assetIds: [readId('r2'), readId('r3')], members: [{ assetId: readId('r2'), versionId: null }, { assetId: readId('r3'), versionId: null }], deleted: false }],
 });
 
 const ids = (rule: SearchRule) => filterAssets(lib, rule, true).map((a) => a.id);
@@ -40,8 +43,8 @@ describe('search rules', () => {
     expect(ids({ kind: 'edited', value: true })).toEqual(['r1']);
     expect(ids({ kind: 'edited', value: false })).toEqual(['r2', 'r3']);
     expect(ids({ kind: 'hasLocation', value: true })).toEqual(['r1']);
-    expect(ids({ kind: 'inAlbum', albumId: 'al' })).toEqual(['r2', 'r3']);
-    expect(ids({ kind: 'inAlbum', albumId: 'missing' })).toEqual([]);
+    expect(ids({ kind: 'inAlbum', albumId: readId('al') })).toEqual(['r2', 'r3']);
+    expect(ids({ kind: 'inAlbum', albumId: readId('missing') })).toEqual([]);
   });
 
   it('combines rules with AND/OR groups', () => {
@@ -50,7 +53,7 @@ describe('search rules', () => {
       match: 'any',
       rules: [
         { kind: 'group', match: 'all', rules: [{ kind: 'rating', op: 'gte', value: 1 }, { kind: 'setAside', value: false }] },
-        { kind: 'inAlbum', albumId: 'al' },
+        { kind: 'inAlbum', albumId: readId('al') },
       ],
     };
     expect(ids(rule)).toEqual(['r1', 'r2', 'r3']);
@@ -59,15 +62,15 @@ describe('search rules', () => {
   });
 
   it('leaves deleted assets out unless asked', () => {
-    const v = view([asset({ id: 'd', deleted: true })]);
+    const v = view([asset({ id: readId<AssetId>('d'), deleted: true })]);
     expect(filterAssets(v, { kind: 'group', match: 'all', rules: [] })).toEqual([]);
     expect(filterAssets(v, { kind: 'group', match: 'all', rules: [] }, true)).toHaveLength(1);
   });
 
   it('sees album changes in a new view with the same compiled rule', () => {
-    const predicate = compileSearch({ kind: 'inAlbum', albumId: 'al' });
+    const predicate = compileSearch({ kind: 'inAlbum', albumId: readId('al') });
     expect(predicate(a1, lib)).toBe(false);
-    const changed = { ...lib, albums: new Map([['al', { id: 'al', name: 'Best', assetIds: ['r1'], members: [{ assetId: 'r1', versionId: null }], deleted: false }]]) };
+    const changed = { ...lib, albums: new Map([[readId<AlbumId>('al'), { id: readId<AlbumId>('al'), name: 'Best', assetIds: [readId<AssetId>('r1')], members: [{ assetId: readId<AssetId>('r1'), versionId: null }], deleted: false }]]) };
     expect(predicate(a1, changed)).toBe(true);
   });
 });

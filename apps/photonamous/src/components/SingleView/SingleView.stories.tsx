@@ -2,6 +2,7 @@ import type { Meta, StoryObj } from '@storybook/react-vite';
 import { fakeAssetIds, withFakeLibrary } from '../../stories/fake-library';
 import { useUi } from '../../app/store';
 import { SingleView } from './SingleView';
+import { assetItemId } from '../../library/items';
 
 const meta: Meta<typeof SingleView> = {
   component: SingleView,
@@ -11,7 +12,7 @@ const meta: Meta<typeof SingleView> = {
 export default meta;
 type Story = StoryObj<typeof SingleView>;
 
-const ids = fakeAssetIds(24);
+const ids = fakeAssetIds(24).map(assetItemId);
 
 export const Default: Story = {
   render: () => {

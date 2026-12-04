@@ -6,7 +6,8 @@
 import type { Asset, AssetId, LibrarySession, PreviewRef, VersionId } from '@lopsy/photos-core/library/types';
 import type { ImportJob, ImportOptions } from '@lopsy/photos-core/import/types';
 import type { FileId, StorageAdapter, StorageQuota } from '@lopsy/photos-core/storage/types';
-import { isHdrFormat, type ExportProgress as CoreProgress, type ExportResult, type ExportSettings } from '@lopsy/photos-core/export/types';
+import { isHdrFormat, type ExportSettings } from '@lopsy/photos-core/export/settings';
+import { type ExportProgress as CoreProgress, type ExportResult } from '@lopsy/photos-core/export/types';
 import { openLibrary } from '@lopsy/photos-core/library/session';
 import { IndexedDbLocalStore } from '@lopsy/photos-core/library/local-store';
 import { openBrowserStorage, openPickedFolder } from '@lopsy/photos-core/storage/local-folder-adapter';
@@ -14,7 +15,7 @@ import { GoogleDriveAdapter } from '@lopsy/photos-core/storage/google-drive/driv
 import { IndexedDbUploadSessionStore } from '@lopsy/photos-core/storage/google-drive/upload-sessions';
 import { AccountMismatchError, fetchDriveAccountId, GoogleTokenSource } from '@lopsy/photos-core/auth/google-token-source';
 import { renewOnClicks } from './gesture-refresh';
-import { isStorageError } from '@lopsy/photos-core/storage/errors';
+import { isStorageError } from '@lopsy/photos-core/core/errors';
 import { withSignIn } from '@lopsy/photos-core/auth/sign-in-wait';
 import type { SignInState } from '@lopsy/photos-core/auth/types';
 import { resumeImports, startImport } from '@lopsy/photos-core/import/importer';
@@ -57,6 +58,7 @@ import {
   type BackendHost,
   type PhotosBackend,
   type ReconnectOffer,
+  type SidecarOptions,
   type StorageChoice,
   libraryOf,
 } from '../backend';
@@ -87,6 +89,7 @@ import { FileMoves, IndexedDbFileMoveStore, MemoryFileMoveStore, type FileMoveSt
 import { loadKeepOriginals, saveKeepOriginals } from '../device-settings';
 import { developSource } from '../../library/develop-source';
 import { reducedExportFileError } from '../file-error-events';
+import { downloadSidecars, type SidecarDownload } from '../sidecar-download';
 
 /** What a session needs beyond the LibrarySession itself. */
 interface SessionExtras {
@@ -609,7 +612,7 @@ export class RealBackend implements PhotosBackend {
     const developerKey = import.meta.env.VITE_GOOGLE_API_KEY;
     const appId = import.meta.env.VITE_GOOGLE_APP_ID;
     if (!tokenSource || !clientId) throw new Error('Adding from Google Drive is not available here.');
-    let picking: Promise<string[]>;
+    let picking: Promise<FileId[]>;
     if (options.picker === 'window' || !developerKey || !appId) {
       // Before anything is awaited: Google's window is a pop-up, which a browser allows only straight from the click.
       picking = pickDriveFilesInWindow({ clientId, redirectUri: drivePickRedirectUri(), mimeTypes: IMPORTABLE_MIME_TYPES });
@@ -827,6 +830,10 @@ export class RealBackend implements PhotosBackend {
     const asset = version ? view.assets.get(version.assetId) : undefined;
     if (!version || !asset) throw new Error('Photo not in the library');
     return this.rendererOf(session).renderExportPreview(asset, version, settings, maxLongEdge, signal, options);
+  }
+
+  exportSidecars(session: LibrarySession, assetIds: readonly AssetId[], options?: SidecarOptions): Promise<SidecarDownload> {
+    return downloadSidecars(session, assetIds, this.host.download, options);
   }
 
   exportVersions(session: LibrarySession, request: ExportRequest): ExportJob {

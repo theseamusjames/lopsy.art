@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { loadDriveAddMode, loadDrivePicker, saveDrivePicker } from '../../app/device-settings';
 import { showErrorToast } from '../../app/toasts';
 import { startImportJob } from '../../app/import-job';
-import { messageOf } from '@lopsy/photos-core/message-of';
+import { messageOf } from '@lopsy/photos-core/core/message-of';
 import { useUi } from '../../app/store';
 import { canPickFolder } from '../../import/collect-files';
 import { blocksCrossSiteCookies, chooseDrivePicker, type DrivePicker } from '../../import/drive-picker';

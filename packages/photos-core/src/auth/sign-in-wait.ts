@@ -7,7 +7,7 @@
  * signal ends the wait ('aborted'). Any other error is the work's own.
  */
 
-import { isStorageError } from '../storage/errors';
+import { isStorageError } from '../core/errors';
 import { AccountMismatchError } from './google-token-source';
 import type { SignInGate } from './types';
 

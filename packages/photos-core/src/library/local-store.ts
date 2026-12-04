@@ -13,8 +13,9 @@ import { isDeviceId } from './ids';
 import type { StateRow } from './merge-store';
 import { isVersionVector, type VersionVector } from './snapshot';
 import type { LibraryLayout, OpEnvelope } from './types';
-import { isRecord, validateEnvelope } from './validate';
-import { LibraryError } from './errors';
+import { validateEnvelope } from './validate';
+import { isRecord } from '../core/json';
+import { LibraryError } from '../core/errors';
 
 export interface SyncBookkeeping {
   /** Per device, the last seq applied with no gaps before it. */

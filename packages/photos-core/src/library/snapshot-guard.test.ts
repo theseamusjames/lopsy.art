@@ -4,6 +4,7 @@ import { MemoryLocalStore } from './local-store';
 import { openLibrary } from './session';
 import { listSnapshots } from './snapshot';
 import { TestAdapter } from './test-support/test-adapter';
+import { readId } from '../core/id';
 
 describe('decompression caps', () => {
   it('stops a gzip bomb at the cap without inflating it all', async () => {
@@ -39,8 +40,8 @@ describe('snapshot crash marker', () => {
     const reads: string[] = [];
     const original = adapter.readContent.bind(adapter);
     adapter.readContent = async (id: string) => {
-      reads.push((await adapter.getFile(id))?.name ?? id);
-      return original(id);
+      reads.push((await adapter.getFile(readId(id)))?.name ?? id);
+      return original(readId(id));
     };
     const c = await openLibrary({ adapter, store, autoSync: false });
     expect(reads).not.toContain(newest);

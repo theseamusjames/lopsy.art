@@ -9,7 +9,7 @@
 
 import { PIPELINE_VERSION, recipeHash, type Recipe } from './recipe';
 import type { PreviewRef, Version } from './types';
-import { LibraryError } from './errors';
+import { LibraryError } from '../core/errors';
 
 /**
  * Whether the recipe was edited with a pipeline newer than this build's

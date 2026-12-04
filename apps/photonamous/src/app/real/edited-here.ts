@@ -11,6 +11,7 @@
 
 import type { LibrarySession, VersionId } from '@lopsy/photos-core/library/types';
 import { CLAIM_MS } from '../preview-refresh';
+import { readId } from '@lopsy/photos-core/core/id';
 
 export class EditedHere {
   private readonly at = new Map<VersionId, number>();
@@ -52,14 +53,14 @@ function touched(method: string, args: readonly unknown[], result: unknown): Ver
     case 'setRecipe':
     case 'undo':
     case 'redo':
-      return typeof args[0] === 'string' ? [args[0]] : [];
+      return typeof args[0] === 'string' ? [readId<VersionId>(args[0])] : [];
     case 'applyRecipeValues':
-      return Array.isArray(args[0]) ? args[0].filter((id): id is VersionId => typeof id === 'string') : [];
+      return Array.isArray(args[0]) ? args[0].filter((id): id is string => typeof id === 'string').map((id) => readId<VersionId>(id)) : [];
     case 'createVersion':
-      return typeof result === 'string' ? [result] : [];
+      return typeof result === 'string' ? [readId<VersionId>(result)] : [];
     case 'addAsset': {
       const versionId: unknown = typeof result === 'object' && result !== null ? Reflect.get(result, 'versionId') : undefined;
-      return typeof versionId === 'string' ? [versionId] : [];
+      return typeof versionId === 'string' ? [readId<VersionId>(versionId)] : [];
     }
     default:
       return [];

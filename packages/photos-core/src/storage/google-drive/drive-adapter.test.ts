@@ -6,6 +6,7 @@ import type { NewFile, StorageAdapter } from '../types';
 import { DRIVE_FULL_MESSAGE, escapeQueryString, GoogleDriveAdapter, MY_DRIVE, type GoogleDriveAdapterOptions } from './drive-adapter';
 import { createFakeDrive, type FakeDrive, type FakeDriveOptions } from '../../../test-support/fake-drive';
 import { MemoryUploadSessionStore } from './upload-sessions';
+import { readId } from '../../core/id';
 
 const KIB = 1024;
 
@@ -272,10 +273,10 @@ describe('GoogleDriveAdapter', () => {
     const root = await adapter.getRoot();
     const library = await adapter.createFolder(root.id, 'Photonamous');
     const picked = drive.seedFile({ name: 'IMG_1.JPG', mimeType: 'image/jpeg', content: new Uint8Array([1, 2, 3]) });
-    const moved = await adapter.move(picked, library.id);
+    const moved = await adapter.move(readId(picked), library.id);
     expect(moved.parentId).toBe(library.id);
     expect(drive.requests[drive.requests.length - 1]?.url.searchParams.get('removeParents')).toBe(drive.rootId);
-    expect(new Uint8Array(await (await adapter.readContent(picked)).arrayBuffer())).toEqual(new Uint8Array([1, 2, 3]));
+    expect(new Uint8Array(await (await adapter.readContent(readId(picked))).arrayBuffer())).toEqual(new Uint8Array([1, 2, 3]));
   });
 
   it('serves CORS headers when asked, for page.route', async () => {

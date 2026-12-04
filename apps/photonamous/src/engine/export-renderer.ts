@@ -5,7 +5,8 @@
  * a row is decoded once) and released after a short idle.
  */
 
-import { colorSpaceProblem, colorSpacesFor, exportSettingsProblem, isAlwaysFullSize, isHdrFormat, type ExportRenderer, type ExportSettings } from '@lopsy/photos-core/export/types';
+import { colorSpaceProblem, colorSpacesFor, exportSettingsProblem, isAlwaysFullSize, isHdrFormat, type ExportSettings } from '@lopsy/photos-core/export/settings';
+import { type ExportRenderer } from '@lopsy/photos-core/export/types';
 import type { Asset, ImageFormat, Version } from '@lopsy/photos-core/library/types';
 import { photoFacts } from '@lopsy/photos-core/library/detail-defaults';
 import type { DevelopEngine, PreviewSource } from './develop-engine';

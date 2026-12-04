@@ -11,6 +11,7 @@
  */
 
 import type { PixelSize } from './size';
+import { isRecord } from '../core/json';
 
 export type WatermarkFont = 'inter' | 'mono';
 export type WatermarkColor = 'white' | 'black';
@@ -84,10 +85,6 @@ export const DEFAULT_WATERMARK: ExportWatermark = {
 /** Whether the settings put a mark on the photo: on, with some text. */
 export function hasWatermark(w: ExportWatermark | undefined): w is ExportWatermark {
   return w !== undefined && w.enabled && w.text.trim().length > 0;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 function numberIn(value: unknown, min: number, max: number): number | null {

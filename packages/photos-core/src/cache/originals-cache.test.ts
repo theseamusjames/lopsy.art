@@ -5,12 +5,13 @@ import { createFakeDrive } from '../../test-support/fake-drive';
 import { GoogleDriveAdapter } from '../storage/google-drive/drive-adapter';
 import { MemoryAdapter } from '../storage/memory-adapter';
 import { failNextWrites, FakeDirectoryHandle, listPaths } from '../../test-support/fake-fs-handle';
-import { StorageError } from '../storage/errors';
+import { StorageError } from '../core/errors';
 import { openAccountCaches } from './account-caches';
 import { MemoryBlobCache } from './blob-cache';
 import { OpfsBlobCache } from './opfs-blob-cache';
 import { defaultOriginalsBudget, ORIGINALS_MAX_BUDGET, OriginalsCache, type OriginalRef } from './originals-cache';
 import { PreviewCache } from './preview-cache';
+import { readId } from '../core/id';
 
 async function storeOriginal(adapter: MemoryAdapter, content: Blob): Promise<OriginalRef> {
   const root = await adapter.getRoot();
@@ -166,8 +167,8 @@ describe('PreviewCache', () => {
     await Promise.all([previews.readPreview(adapter, file.id), previews.readPreview(adapter, file.id)]);
     expect(await (await previews.readPreview(adapter, file.id)).text()).toBe('jpeg');
     expect(adapter.callCount('readContent')).toBe(1);
-    await previews.put('rendered-id', new Blob(['local']));
-    expect(await (await previews.get('rendered-id'))?.text()).toBe('local');
+    await previews.put(readId('rendered-id'), new Blob(['local']));
+    expect(await (await previews.get(readId('rendered-id')))?.text()).toBe('local');
   });
 });
 

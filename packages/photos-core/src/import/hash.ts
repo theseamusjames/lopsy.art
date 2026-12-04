@@ -1,26 +1,14 @@
 /**
- * Content hashes. `sha256Hex` hashes what is already in memory, by
- * WebCrypto. `sha256OfBlob` hashes a file too large to hold whole: it is
- * read a chunk at a time into an incremental SHA-256 (sha256.ts) in a
- * module worker (hash-worker.ts), so a gigabyte neither sits in memory nor
- * stalls the page; where no worker can be made (Node, a worker that
+ * Hashing a file too large to hold whole, at import. `sha256OfBlob` reads
+ * it a chunk at a time into an incremental SHA-256 (storage/sha256.ts) in
+ * a module worker (hash-worker.ts), so a gigabyte neither sits in memory
+ * nor stalls the page; where no worker can be made (Node, a worker that
  * fails) on the calling thread. The worker ends after 10 s with nothing
- * to do. The two give the same digest.
+ * to do. What is already in memory is hashed by `sha256Hex`
+ * (storage/content-hash.ts); the two give the same digest.
  */
 
-import { Sha256 } from './sha256';
-
-/** Lower-case hex SHA-256 of the data, by WebCrypto. */
-export async function sha256Hex(data: Blob | ArrayBuffer | Uint8Array): Promise<string> {
-  let buffer: ArrayBuffer | Uint8Array<ArrayBuffer>;
-  if (data instanceof Blob) buffer = await data.arrayBuffer();
-  else if (data instanceof Uint8Array) buffer = data.buffer instanceof ArrayBuffer ? (data as Uint8Array<ArrayBuffer>) : data.slice();
-  else buffer = data;
-  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', buffer));
-  let hex = '';
-  for (const byte of digest) hex += byte.toString(16).padStart(2, '0');
-  return hex;
-}
+import { Sha256 } from '../storage/sha256';
 
 /** The worker and the page read a Blob this much at a time. */
 export const HASH_CHUNK = 8 * 1024 * 1024;

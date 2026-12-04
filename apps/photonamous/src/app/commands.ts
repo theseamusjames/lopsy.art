@@ -3,13 +3,13 @@
  * the same functions, so a key and a click always behave alike.
  */
 
-import type { AlbumId, AlbumMember, AssetId, ColorLabel, Json, LibraryHistory, LibrarySession, Rating, VersionId } from '@lopsy/photos-core/library/types';
+import type { AlbumId, AlbumMember, AssetId, ColorLabel, Json, LibraryHistory, LibrarySession, PresetId, Rating, VersionId } from '@lopsy/photos-core/library/types';
 import { OPS_PER_WRITE, recipeFields } from '@lopsy/photos-core/library/session';
 import type { Library } from './backend';
-import { messageOf } from '@lopsy/photos-core/message-of';
+import { messageOf } from '@lopsy/photos-core/core/message-of';
 import { openInLopsy, reportLopsyRefusal } from './lopsy-handoff';
 import { isDevelopable } from '../library/develop-source';
-import { itemAssets, itemForVersion, itemVersionId, nextVersionName, parseItem, versionsByAsset, type ItemId } from '../library/items';
+import { assetItemId, itemAssets, itemForVersion, itemVersionId, nextVersionName, parseItem, versionsByAsset, type ItemId } from '../library/items';
 import type { LibraryCommandId } from '../shortcuts/registry';
 import { gridColumnsOf, useUi, type ViewMode } from './store';
 import { comparePhotos, type CompareSize } from '../library/compare';
@@ -21,6 +21,9 @@ import { DEFAULT_RECIPE, isDefaultRecipe } from '@lopsy/photos-core/library/reci
 import { isNewerPipeline } from '@lopsy/photos-core/library/pipeline';
 import { asGroupIds, pasteRecipeValues, pickRecipeValues } from '../library/recipe-copy';
 import { isMobileNow } from './mobile';
+import { SIDECAR_LEAVES_OUT } from '@lopsy/photos-core/xmp/write';
+import { SIDECAR_ZIP_ABOVE } from '@lopsy/photos-core/xmp/export';
+import { kelvinScaleFor } from '../library/kelvin-scales';
 import { EMPTY_SELECTION, moveFocus, nextAfterRemoval, orderedSelection, selectAll, selectOne, targetIds, type Selection } from '../library/selection';
 
 function session(): LibrarySession {
@@ -191,7 +194,7 @@ export async function undoDelete(assetIds: readonly AssetId[]): Promise<void> {
   try {
     await files.untrash(assetIds);
     const first = assetIds[0];
-    if (first !== undefined) useUi.getState().setSelection(selectOne(first));
+    if (first !== undefined) useUi.getState().setSelection(selectOne(assetItemId(first)));
     showToast(`Brought back ${assetIds.length === 1 ? 'the photo' : plural(assetIds.length, 'photo')} from the trash.`, 3000);
   } catch (e) {
     showErrorToast(messageOf(e));
@@ -243,7 +246,7 @@ export function copyEdits(chosen: readonly string[]): void {
 }
 
 /** Applies an edit preset to every selected tile's version, one history step each. */
-export function applyPreset(presetId: string): void {
+export function applyPreset(presetId: PresetId): void {
   const s = session();
   const preset = findPreset(s.getView().presets, presetId);
   const versionIds = currentVersions().map((v) => v.versionId);
@@ -331,7 +334,7 @@ export function reportFocusedLopsyRefusal(): void {
 export function selectVersion(assetId: AssetId, versionId: VersionId): void {
   const s = session();
   if (s.getView().assets.get(assetId)?.primaryVersionId !== versionId && !attempt(() => s.setPrimaryVersion(assetId, versionId))) return;
-  useUi.getState().setSelection(selectOne(assetId));
+  useUi.getState().setSelection(selectOne(assetItemId(assetId)));
 }
 
 /**
@@ -360,7 +363,7 @@ export function deleteVersionOf(assetId: AssetId, versionId: VersionId): void {
   const focus = ui.selection.focus;
   if (focus !== null && parseItem(focus).assetId === assetId) {
     const shown = itemVersionId(focus, view);
-    const keep = shown !== null && shown !== versionId ? itemForVersion(s.getView(), assetId, shown) : assetId;
+    const keep = shown !== null && shown !== versionId ? itemForVersion(s.getView(), assetId, shown) : assetItemId(assetId);
     ui.setSelection(selectOne(keep));
   }
 }
@@ -403,23 +406,23 @@ export function createNamedVersion(name: string): void {
   });
   if (!made || versionId === null) return;
   if (!ui.expandedBursts.has(assetId)) ui.toggleBurst(assetId);
-  ui.setSelection(selectOne(assetId));
+  ui.setSelection(selectOne(assetItemId(assetId)));
 }
 
 /** The next photo after `id` in display order, or the previous one at the end. */
-function neighbour(orderedIds: readonly AssetId[], id: AssetId): AssetId | null {
+function neighbour(orderedIds: readonly ItemId[], id: ItemId): ItemId | null {
   const i = orderedIds.indexOf(id);
   if (i < 0) return null;
   return orderedIds[i + 1] ?? orderedIds[i - 1] ?? null;
 }
 
 /** After marking in Single/Cull view: move on, so the next photo is up. */
-function advance(orderedIds: readonly AssetId[], from: AssetId): void {
+function advance(orderedIds: readonly ItemId[], from: ItemId): void {
   const next = neighbour(orderedIds, from);
   if (next !== null && orderedIds.indexOf(next) > orderedIds.indexOf(from)) useUi.getState().setSelection(selectOne(next));
 }
 
-export function setRating(rating: Rating, orderedIds: readonly AssetId[], ids = currentTargets()): void {
+export function setRating(rating: Rating, orderedIds: readonly ItemId[], ids = currentTargets()): void {
   if (ids.length === 0) return;
   const { mode, selection } = useUi.getState();
   void runMarks('Rating', 'Rating', ids, (s, part) => s.setMarks(part, { rating })).then((ok) => {
@@ -449,12 +452,12 @@ function leavesCollection(setAside: boolean): boolean {
 }
 
 /** After photos leave the grid, the next one is selected (or nothing, when none is left). */
-export function selectAfterRemoval(orderedIds: readonly string[], removed: readonly AssetId[]): void {
+export function selectAfterRemoval(orderedIds: readonly ItemId[], removed: readonly AssetId[]): void {
   const next = nextAfterRemoval(orderedIds, new Set(removed), (id) => parseItem(id).assetId);
   useUi.getState().setSelection(next === null ? EMPTY_SELECTION : selectOne(next));
 }
 
-export function toggleSetAside(orderedIds: readonly AssetId[], ids = currentTargets()): void {
+export function toggleSetAside(orderedIds: readonly ItemId[], ids = currentTargets()): void {
   if (ids.length === 0) return;
   const s = session();
   const view = s.getView();
@@ -483,10 +486,10 @@ function restoreSetAside(s: LibrarySession, before: ReadonlyMap<AssetId, boolean
   });
   if (!restored) return;
   const first = before.keys().next().value;
-  if (first !== undefined) useUi.getState().setSelection(selectOne(first));
+  if (first !== undefined) useUi.getState().setSelection(selectOne(assetItemId(first)));
 }
 
-export function setLabel(label: ColorLabel | null, orderedIds: readonly AssetId[], ids = currentTargets()): void {
+export function setLabel(label: ColorLabel | null, orderedIds: readonly ItemId[], ids = currentTargets()): void {
   if (ids.length === 0) return;
   const { mode, selection } = useUi.getState();
   void runMarks('Labelling', 'Label', ids, (s, part) => s.setMarks(part, { label })).then((ok) => {
@@ -495,7 +498,7 @@ export function setLabel(label: ColorLabel | null, orderedIds: readonly AssetId[
 }
 
 /** Sets the label, or removes it when every target already has it. */
-export function toggleLabel(label: ColorLabel, orderedIds: readonly AssetId[], ids = currentTargets()): void {
+export function toggleLabel(label: ColorLabel, orderedIds: readonly ItemId[], ids = currentTargets()): void {
   if (ids.length === 0) return;
   const view = session().getView();
   const all = ids.every((id) => view.assets.get(id)?.label === label);
@@ -528,7 +531,7 @@ export function editItem(id: ItemId): void {
   openEdit();
 }
 
-function enterMode(mode: ViewMode, orderedIds: readonly AssetId[]): void {
+function enterMode(mode: ViewMode, orderedIds: readonly ItemId[]): void {
   const ui = useUi.getState();
   if (ui.selection.focus === null) {
     const first = orderedSelection(ui.selection, orderedIds)[0] ?? orderedIds[0];
@@ -538,7 +541,7 @@ function enterMode(mode: ViewMode, orderedIds: readonly AssetId[]): void {
   ui.setMode(mode);
 }
 
-export function openCull(orderedIds: readonly AssetId[]): void {
+export function openCull(orderedIds: readonly ItemId[]): void {
   enterMode('cull', orderedIds);
   if (useUi.getState().mode === 'cull' && document.fullscreenElement === null) {
     document.documentElement.requestFullscreen?.().catch(() => {
@@ -547,7 +550,7 @@ export function openCull(orderedIds: readonly AssetId[]): void {
   }
 }
 
-export function openSingle(orderedIds: readonly AssetId[]): void {
+export function openSingle(orderedIds: readonly ItemId[]): void {
   enterMode('single', orderedIds);
 }
 
@@ -558,7 +561,7 @@ export function openSingle(orderedIds: readonly AssetId[]): void {
  * that follow them in the grid (`comparePhotos`); those join the
  * selection, so what is on show is what is selected.
  */
-export function openCompare(orderedIds: readonly AssetId[], size?: CompareSize): void {
+export function openCompare(orderedIds: readonly ItemId[], size?: CompareSize): void {
   const ui = useUi.getState();
   const selected = orderedSelection(ui.selection, orderedIds);
   const wanted = size ?? (selected.length > 2 ? 4 : 2);
@@ -573,7 +576,7 @@ export function openCompare(orderedIds: readonly AssetId[], size?: CompareSize):
 }
 
 /** From four up to two: the two photos picked there become the ones selected and shown. */
-export function compareTwo(picked: readonly string[]): void {
+export function compareTwo(picked: readonly ItemId[]): void {
   const [first, second] = picked;
   if (first === undefined || second === undefined) return;
   const ui = useUi.getState();
@@ -597,6 +600,30 @@ export function askDeleteTargets(): void {
   useUi.getState().askDelete(currentTargets());
 }
 
+/** What a sidecar download says when it is done: how many, and what other editors do not get. */
+export function sidecarsMessage(saved: number, failed: number): string {
+  const what = saved === 1 ? 'Saved the XMP sidecar' : `Saved ${count(saved)} XMP sidecars${saved > SIDECAR_ZIP_ABOVE ? ' in one zip' : ''}`;
+  const missed = failed > 0 ? ` ${plural(failed, 'photo')} could not be written.` : '';
+  return `${what}.${missed} ${SIDECAR_LEAVES_OUT}`;
+}
+
+/**
+ * Saves the photos' XMP sidecars as downloads, for other software (each
+ * photo's shown version, its marks and keywords), then says what other
+ * editors leave out. A RAW photo opened on this page writes its white
+ * balance in Kelvin (library/kelvin-scales.ts); another, As Shot.
+ */
+export async function saveSidecars(ids: readonly AssetId[] = currentTargets()): Promise<void> {
+  if (ids.length === 0) return;
+  try {
+    const { saved, failed } = await library().exports.sidecars(ids, { kelvinScaleFor });
+    if (saved === 0) showErrorToast(`The XMP sidecars could not be written. ${failed > 0 ? `${plural(failed, 'photo')} failed.` : ''}`.trim());
+    else showToast(sidecarsMessage(saved, failed), 12_000);
+  } catch (e) {
+    showErrorToast(`The XMP sidecars could not be written: ${messageOf(e)}`);
+  }
+}
+
 const RATINGS: Readonly<Record<Extract<LibraryCommandId, `rate-${string}`>, Rating>> = { 'rate-0': 0, 'rate-1': 1, 'rate-2': 2, 'rate-3': 3, 'rate-4': 4, 'rate-5': 5 };
 const LABELS: Readonly<Record<Extract<LibraryCommandId, `label-${string}`>, ColorLabel>> = {
   'label-red': 'red',
@@ -606,7 +633,7 @@ const LABELS: Readonly<Record<Extract<LibraryCommandId, `label-${string}`>, Colo
   'label-purple': 'purple',
 };
 
-export function runCommand(id: LibraryCommandId, orderedIds: readonly AssetId[]): void {
+export function runCommand(id: LibraryCommandId, orderedIds: readonly ItemId[]): void {
   const ui = useUi.getState();
   switch (id) {
     case 'rate-0':
@@ -662,6 +689,8 @@ export function runCommand(id: LibraryCommandId, orderedIds: readonly AssetId[])
       return askCopyEdits();
     case 'paste-edits':
       return pasteEdits();
+    case 'save-sidecars':
+      return void saveSidecars();
     case 'help':
       // A phone has no shortcut list (its header has no button for one).
       if (isMobileNow()) return;

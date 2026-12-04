@@ -20,7 +20,7 @@ import type { DevelopEngine } from '../engine/develop-engine';
 import type { PrintIntent } from '../engine/print-intent';
 import { useLibrary, useLibraryView } from '../app/hooks';
 import { showErrorToast } from '../app/toasts';
-import { messageOf } from '@lopsy/photos-core/message-of';
+import { messageOf } from '@lopsy/photos-core/core/message-of';
 
 /** Where the Edit view's printer profiles are kept. */
 export interface PrintProfileShelf {

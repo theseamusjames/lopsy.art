@@ -6,6 +6,7 @@
 import { useMemo, useState } from 'react';
 import type { PrintProfile } from '@lopsy/photos-core/library/print-profiles';
 import type { PrintProfileShelf } from '../print-preview';
+import { readId } from '@lopsy/photos-core/core/id';
 
 export function useHarnessPrintShelf(): PrintProfileShelf {
   const [kept, setKept] = useState<readonly { readonly profile: PrintProfile; readonly content: Blob }[]>([]);
@@ -14,7 +15,7 @@ export function useHarnessPrintShelf(): PrintProfileShelf {
       profiles: kept.map((k) => k.profile).sort((a, b) => a.name.localeCompare(b.name)),
       add: async (profile) => {
         const id = `harness-${Date.now().toString(36)}-${kept.length}`;
-        const added: PrintProfile = { id, name: profile.name, fileId: `harness-file:${id}`, device: profile.device, bytes: profile.content.size, addedAt: new Date().toISOString() };
+        const added: PrintProfile = { id, name: profile.name, fileId: readId(`harness-file:${id}`), device: profile.device, bytes: profile.content.size, addedAt: new Date().toISOString() };
         setKept((list) => [...list, { profile: added, content: profile.content }]);
         return added;
       },

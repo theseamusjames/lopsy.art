@@ -1,8 +1,10 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { withFakeLibrary } from '../../stories/fake-library';
 import { ViewBar } from './ViewBar';
+import { readId } from '@lopsy/photos-core/core/id';
+import type { ItemId } from '../../library/items';
 
-const IDS = ['a', 'b', 'c', 'd', 'e'];
+const IDS = ['a', 'b', 'c', 'd', 'e'].map((id) => readId<ItemId>(id));
 
 const meta: Meta<typeof ViewBar> = {
   component: ViewBar,
@@ -17,4 +19,4 @@ type Story = StoryObj<typeof ViewBar>;
 export const UnderTheGallery: Story = {};
 
 /** A gallery of one photo has nothing to put side by side. */
-export const OnePhoto: Story = { args: { orderedIds: ['a'] } };
+export const OnePhoto: Story = { args: { orderedIds: [readId('a')] } };

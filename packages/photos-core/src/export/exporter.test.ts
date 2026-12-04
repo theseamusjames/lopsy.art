@@ -4,16 +4,20 @@ import { buildPng } from '../import/test-support/builders';
 import { FakeLibrarySession } from '../import/test-support/fake-session';
 import { TestMemoryAdapter } from '../import/test-support/memory-adapter';
 import type { NewAsset } from '../library/types';
-import { StorageError } from '../storage/errors';
+import { StorageError } from '../core/errors';
 import { downloadLimitMessage, PHONE_DOWNLOAD_LIMIT, startExport } from './exporter';
 import type { ExportContext, ExportSelection } from './exporter';
 import { browserJpeg } from './test-support/fixtures';
-import { DEFAULT_EXPORT_SETTINGS, type ExportRenderer, type ExportSettings } from './types';
+import { DEFAULT_EXPORT_SETTINGS, type ExportSettings } from './settings';
+import { type ExportRenderer } from './types';
 import { blobPartsSink } from './zip';
+import { readId } from '../core/id';
+import type { AssetId } from '../library/types';
+import type { VersionId } from '../library/types';
 
 const facts = (name: string, sha: string): NewAsset => ({
   kind: 'original',
-  fileId: `orig-${name}`,
+  fileId: readId(`orig-${name}`),
   sha256: sha,
   fileName: name,
   byteSize: 100,
@@ -109,10 +113,10 @@ describe('startExport', () => {
     expect(result.folderId).toBe(existing.id);
     expect(result.files).toEqual([]);
     expect(listener).toHaveBeenCalled();
-    const file = await adapter.getFile(result.items[0]?.fileId ?? '');
+    const file = await adapter.getFile(result.items[0]?.fileId ?? readId(''));
     expect(file).toMatchObject({ parentId: existing.id, mimeType: 'image/jpeg' });
     expect(file?.properties).toEqual({ 'lp.lib': 'lib-test', 'lp.role': 'export', 'lp.asset': selection[0]?.assetId });
-    const written = new Uint8Array(await (await adapter.readContent(file?.id ?? '')).arrayBuffer());
+    const written = new Uint8Array(await (await adapter.readContent(file?.id ?? readId(''))).arrayBuffer());
     const m = readMetadata(written);
     expect(m).toMatchObject({ camera: { model: 'X-E5' }, exposure: { shutter: '1/100' }, gps: null });
   });
@@ -128,7 +132,7 @@ describe('startExport', () => {
         selection,
         ctx({ settings: { format }, destination: { kind: 'library', folderName: format } }),
       ).finished;
-      const file = await adapter.getFile(result.items[0]?.fileId ?? '');
+      const file = await adapter.getFile(result.items[0]?.fileId ?? readId(''));
       expect(file, format).toMatchObject({ mimeType });
       expect(file?.name.endsWith(ext)).toBe(true);
     }
@@ -137,7 +141,7 @@ describe('startExport', () => {
   it('creates the export folder when missing', async () => {
     const { adapter, selection, exportsId, ctx } = await setup(['A.RAF']);
     const result = await startExport(selection, ctx({ destination: { kind: 'library', folderName: 'My/Export' } })).finished;
-    const folder = await adapter.getFile(result.folderId ?? '');
+    const folder = await adapter.getFile(result.folderId ?? readId(''));
     expect(folder).toMatchObject({ parentId: exportsId, name: 'My_Export', isFolder: true });
   });
 
@@ -169,7 +173,7 @@ describe('startExport', () => {
       ['done', 'A.jpg'],
       ['done', 'B.jpg'],
     ]);
-    const stored = await adapter.listChildren(result.folderId ?? '');
+    const stored = await adapter.listChildren(result.folderId ?? readId(''));
     expect(stored.map((f) => f.name).sort()).toEqual(['A.jpg', 'B.jpg']);
     expect(result.items.every((i) => i.fileId !== null)).toBe(true);
     expect(result.files.map((f) => f.name)).toEqual(['A.jpg', 'B.jpg']);
@@ -252,7 +256,7 @@ describe('startExport', () => {
 
   it('fails single items (render failure, missing version, storage error) and goes on', async () => {
     const { adapter, selection, ctx } = await setup();
-    const bad = [...selection, { assetId: selection[0]?.assetId ?? '', versionId: 'nope' }];
+    const bad = [...selection, { assetId: selection[0]?.assetId ?? readId<AssetId>(''), versionId: readId<VersionId>('nope') }];
     adapter.hooks.failCreate = (file) => (file.name === 'DSCF0003.jpg' ? new StorageError('quota-exceeded', 'The storage is full') : null);
     const result = await startExport(
       bad,
@@ -389,7 +393,7 @@ describe('startExport', () => {
       ['cancelled', null],
       ['cancelled', null],
     ]);
-    const saved = await adapter.listChildren(result.folderId ?? '');
+    const saved = await adapter.listChildren(result.folderId ?? readId(''));
     expect(saved.map((f) => f.name)).toEqual([result.items[0]?.fileName]);
   });
 
@@ -416,7 +420,7 @@ describe('startExport', () => {
       ['cancelled', null],
       ['cancelled', null],
     ]);
-    const saved = await adapter.listChildren(result.folderId ?? '');
+    const saved = await adapter.listChildren(result.folderId ?? readId(''));
     expect(saved.map((f) => [f.name, f.size])).toEqual([[result.items[0]?.fileName, result.items[0]?.byteSize]]);
   });
 

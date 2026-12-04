@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { ensureLibrary, parseManifest, README_TEXT } from './layout';
 import { TestAdapter } from './test-support/test-adapter';
+import { readId } from '../core/id';
 
 async function childrenByName(adapter: TestAdapter, parentId: string) {
-  return Object.fromEntries((await adapter.listChildren(parentId)).map((f) => [f.name, f]));
+  return Object.fromEntries((await adapter.listChildren(readId(parentId))).map((f) => [f.name, f]));
 }
 
 describe('ensureLibrary', () => {

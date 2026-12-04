@@ -12,12 +12,13 @@
  * presets.
  */
 
-import { DEFAULT_EXPORT_SETTINGS, type ExportSettings } from '../export/types';
+import { DEFAULT_EXPORT_SETTINGS, type ExportSettings } from '../export/settings';
 import { OP_SIZE_BUDGET } from './journal';
 import { groupOfPath, sanitizeRecipeValues, type RecipeGroupId, type RecipePath } from './recipe';
-import type { ExportPreset, Json, Preset } from './types';
+import type { ExportPreset, ExportPresetId, Json, Preset, PresetId } from './types';
 import { isBoundedJson } from './validate';
-import { LibraryError } from './errors';
+import { LibraryError } from '../core/errors';
+import { readId } from '../core/id';
 
 export const BUILT_IN_PREFIX = 'builtin:';
 
@@ -43,7 +44,7 @@ export class PresetTooLargeError extends LibraryError {
 function preset(id: string, name: string, values: { readonly [P in RecipePath]?: Json }): Preset {
   const clean = sanitizeRecipeValues(values);
   const groups = [...new Set(Object.keys(clean).map(groupOfPath))].filter((g): g is RecipeGroupId => g !== null);
-  return { id: `${BUILT_IN_PREFIX}${id}`, name, groups, values: clean, createdAt: '', deleted: false, builtIn: true };
+  return { id: readId<PresetId>(`${BUILT_IN_PREFIX}${id}`), name, groups, values: clean, createdAt: '', deleted: false, builtIn: true };
 }
 
 /**
@@ -106,7 +107,7 @@ export const BUILT_IN_PRESETS: readonly Preset[] = [
 ];
 
 function exportPreset(id: string, name: string, settings: ExportSettings): ExportPreset {
-  return { id: `${BUILT_IN_PREFIX}${id}`, name, settings, createdAt: '', deleted: false, builtIn: true };
+  return { id: readId<ExportPresetId>(`${BUILT_IN_PREFIX}${id}`), name, settings, createdAt: '', deleted: false, builtIn: true };
 }
 
 export const BUILT_IN_EXPORT_PRESETS: readonly ExportPreset[] = [
@@ -149,7 +150,7 @@ function listed<T extends { readonly id: string; readonly name: string; readonly
 }
 
 /** A starter or saved preset by ID, as the library has it; null when there is none or it was deleted. */
-export function findPreset(presets: ReadonlyMap<string, Preset>, id: string): Preset | null {
+export function findPreset(presets: ReadonlyMap<PresetId, Preset>, id: PresetId): Preset | null {
   const found = starterOr(BUILT_IN_PRESETS, presets, id);
   return found && !found.deleted ? found : null;
 }

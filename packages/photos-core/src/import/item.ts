@@ -9,7 +9,7 @@
  */
 
 import type { AssetId } from '../library/types';
-import { notifyAll } from '../listeners';
+import { notifyAll } from '../core/listeners';
 import type { ImportFailure, ImportItem, ImportItemInFlight, ImportItemState, ImportNote, ImportProgress, ImportRefusal, ImportSkip } from './types';
 
 /** Every change an item goes through. */

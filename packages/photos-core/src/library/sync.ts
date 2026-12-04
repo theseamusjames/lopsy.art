@@ -6,8 +6,8 @@
  * it has been created in storage.
  */
 
-import { isStorageError } from '../storage/errors';
-import { notifyAll } from '../listeners';
+import { isStorageError } from '../core/errors';
+import { notifyAll } from '../core/listeners';
 import type { FileId, StorageAdapter, StoredFile } from '../storage/types';
 import { withSignal } from '../storage/with-signal';
 import { DecodeError } from './gzip';
@@ -17,13 +17,13 @@ import { decodeSegment, encodeSegmentLines, nextSegmentLines, parseSegmentName, 
 import { ROLES } from './layout';
 import { LibraryTakenOverError, type LocalStore, type LocalStorePatch, type StateMark, type SyncBookkeeping } from './local-store';
 import { LibraryLockLostError, LOCK_LOST_MESSAGE } from './lock';
-import { isLibraryError, LibraryError } from './errors';
+import { isLibraryError, LibraryError } from '../core/errors';
 import type { ChangedEntity, MergeStore, StateRow } from './merge-store';
 import { rollUpSegments } from './rollup';
 import { snapshotName, SnapshotTooLargeError, writeSnapshot } from './snapshot';
 import type { Json, LibraryLayout, OpEnvelope, SyncError, SyncProblem, SyncProblemCode, SyncStatus } from './types';
-import { problem, sameProblem } from '../problem';
-import { messageOf } from '../message-of';
+import { problem, sameProblem } from '../core/problem';
+import { messageOf } from '../core/message-of';
 
 export interface SyncTimers {
   setTimeout(callback: () => void, ms: number): unknown;

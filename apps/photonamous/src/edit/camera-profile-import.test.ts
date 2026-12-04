@@ -2,6 +2,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { CameraProfileRef } from '@lopsy/photos-core/library/camera-profiles';
 import { cameraProfileById, forgetCameraProfiles, loadLibraryCameraProfiles, loadedCameraProfiles, parseCameraProfileDescription } from '../engine/camera-profiles';
 import { importCameraProfile, removeCameraProfile, type CameraProfileStore } from './camera-profile-import';
+import { readId } from '@lopsy/photos-core/core/id';
+import type { FileId } from '@lopsy/photos-core/storage/types';
 
 /** What the engine's `cameraProfileDescribe` answers (the parts the app reads). */
 const DESCRIPTION = JSON.stringify({
@@ -27,7 +29,7 @@ function memoryStore(): CameraProfileStore & { readonly added: CameraProfileRef[
       added.splice(added.findIndex((r) => r.id === ref.id), 1);
     },
     add: async (b, info) => {
-      const ref = { id: 'dcp:0123456789abcdef', name: info.name, cameraModel: info.cameraModel, fileId: 'f1', size: b.length };
+      const ref = { id: 'dcp:0123456789abcdef', name: info.name, cameraModel: info.cameraModel, fileId: readId<FileId>('f1'), size: b.length };
       added.push(ref);
       bytes.set(ref.id, b);
       return ref;
@@ -94,8 +96,8 @@ describe('adding a camera profile', () => {
 
   it('loads the library’s profiles once each, leaving out one the engine refuses', async () => {
     const refs: CameraProfileRef[] = [
-      { id: 'dcp:aaaaaaaaaaaaaaaa', name: 'Good', cameraModel: 'X', fileId: 'a', size: 1 },
-      { id: 'dcp:bbbbbbbbbbbbbbbb', name: 'Bad', cameraModel: 'X', fileId: 'b', size: 1 },
+      { id: 'dcp:aaaaaaaaaaaaaaaa', name: 'Good', cameraModel: 'X', fileId: readId('a'), size: 1 },
+      { id: 'dcp:bbbbbbbbbbbbbbbb', name: 'Bad', cameraModel: 'X', fileId: readId('b'), size: 1 },
     ];
     let reads = 0;
     const source = {

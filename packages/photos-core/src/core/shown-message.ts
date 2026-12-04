@@ -9,8 +9,8 @@
  * logged in full for the console and shown as a plain sentence.
  */
 
-import { LibraryError } from './library/errors';
-import { StorageError } from './storage/errors';
+import { LibraryError } from './errors';
+import { StorageError } from './errors';
 
 export const UNEXPECTED_ERROR_TEXT = 'Something unexpected went wrong in the app';
 

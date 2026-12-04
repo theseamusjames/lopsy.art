@@ -6,7 +6,7 @@ import type { DeviceInfo } from '../../app/backend';
 import { useLibrary } from '../../app/hooks';
 import { useUi } from '../../app/store';
 import { startImportJob } from '../../app/import-job';
-import { messageOf } from '@lopsy/photos-core/message-of';
+import { messageOf } from '@lopsy/photos-core/core/message-of';
 import { clearPreviewCache } from '../../app/preview-cache';
 import { describeHealth } from '../../app/device-settings';
 import { formatBytes, plural } from '../../import/import-summary';

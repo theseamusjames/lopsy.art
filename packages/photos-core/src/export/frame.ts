@@ -13,6 +13,7 @@
  */
 
 import { MAX_EXPORT_PIXELS, MAX_EXPORT_SIDE, outputSize, type ExportSize, type PixelSize } from './size';
+import { isRecord } from '../core/json';
 
 /** The file's fixed size, in pixels. */
 export interface ExportCanvas {
@@ -81,10 +82,6 @@ export function hexToRgb(color: string): readonly [number, number, number] {
   if (!HEX.test(color)) return [1, 1, 1];
   const n = Number.parseInt(color.slice(1), 16);
   return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 function colorOr(value: unknown, fallback: string): string {

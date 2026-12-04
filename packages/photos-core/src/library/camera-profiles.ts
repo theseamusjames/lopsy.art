@@ -24,7 +24,7 @@
 import type { FileId, StorageAdapter, StoredFile } from '../storage/types';
 import type { LibraryLayout } from './types';
 import { ROLES } from './layout';
-import { LibraryError } from './errors';
+import { LibraryError } from '../core/errors';
 
 export const CAMERA_PROFILE_ROLE = ROLES.cameraProfile;
 export const CAMERA_PROFILES_FOLDER_ROLE = ROLES.cameraProfiles;

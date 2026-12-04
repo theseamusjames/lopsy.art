@@ -9,7 +9,7 @@ import type { Album, Asset, AssetId, ImageFormat, LibraryView } from '@lopsy/pho
 import { compileSearch, type LabelChoice, type SavedSearch, type SearchRule } from '@lopsy/photos-core/search/rules';
 import { computeFacets, type Facets } from '@lopsy/photos-core/search/facets';
 import { groupBursts } from '@lopsy/photos-core/search/bursts';
-import { versionItemId, versionsByAsset, type ItemId } from './items';
+import { assetItemId, parseItem, versionItemId, versionsByAsset, type ItemId } from './items';
 import { baseAssets, compareAssets, isHiddenPairHalf, lastEditedIn, type AssetQuery, type Collection } from './asset-query';
 
 export interface FacetFilter {
@@ -98,8 +98,8 @@ export interface FindQuery extends AssetQuery {
 }
 
 export interface FindResult {
-  /** What the grid shows, in order. */
-  readonly ids: readonly AssetId[];
+  /** What the grid shows, in order: a tile for each photo, and one for each version an open stack shows. */
+  readonly ids: readonly ItemId[];
   /** What the collection and text leave, before the facets narrow it: what the facets count (`facetCounts`). */
   readonly base: readonly Asset[];
   /** Burst covers to the size of their burst (bursts of two or more). */
@@ -269,12 +269,12 @@ export function importLabels(batches: readonly ImportBatch[], now: Date = new Da
 }
 
 /** After each open photo, its other versions as their own tiles (`assetId#versionId`). */
-export function openVersions(ids: readonly ItemId[], view: LibraryView, expanded: ReadonlySet<AssetId>): ItemId[] {
-  if (expanded.size === 0) return [...ids];
+export function openVersions(ids: readonly AssetId[], view: LibraryView, expanded: ReadonlySet<AssetId>): ItemId[] {
+  if (expanded.size === 0) return ids.map(assetItemId);
   const byAsset = versionsByAsset(view);
   const out: ItemId[] = [];
   for (const id of ids) {
-    out.push(id);
+    out.push(assetItemId(id));
     if (!expanded.has(id)) continue;
     const asset = view.assets.get(id);
     for (const v of byAsset.get(id) ?? []) {
@@ -299,7 +299,7 @@ export function albumItems(ids: readonly ItemId[], album: Album, view: LibraryVi
     }
     const asset = view.assets.get(m.assetId);
     if (!asset || view.versions.get(m.versionId)?.deleted !== false) continue;
-    const item = m.versionId === asset.primaryVersionId ? asset.id : versionItemId(asset.id, m.versionId);
+    const item = m.versionId === asset.primaryVersionId ? assetItemId(asset.id) : versionItemId(asset.id, m.versionId);
     const list = versions.get(m.assetId) ?? [];
     list.push(item);
     versions.set(m.assetId, list);
@@ -312,10 +312,11 @@ export function albumItems(ids: readonly ItemId[], album: Album, view: LibraryVi
     out.push(id);
   };
   for (const id of ids) {
+    const { assetId, versionId } = parseItem(id);
     // Versions an open stack adds are not members; the album shows only what it holds.
-    if (id.includes('#')) continue;
-    if (whole.has(id)) push(id);
-    for (const item of versions.get(id) ?? []) push(item);
+    if (versionId !== null) continue;
+    if (whole.has(assetId)) push(id);
+    for (const item of versions.get(assetId) ?? []) push(item);
   }
   return out;
 }

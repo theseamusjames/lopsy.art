@@ -29,6 +29,7 @@ import {
   type ExportRequest,
   type PhotosBackend,
   type ReconnectOffer,
+  type SidecarOptions,
   type StorageChoice,
   libraryOf,
 } from '../backend';
@@ -37,6 +38,9 @@ import { MIME_TYPES, formatFromExtension } from '@lopsy/photos-core/library/form
 import { FakeSession, fakeId } from './fake-session';
 import { importedFileOf, readFakePreview, rememberImportedFile, rememberPreview } from './fake-previews';
 import { seedLibrary } from './fake-seed';
+import { readId } from '@lopsy/photos-core/core/id';
+import { downloadSidecars, type SidecarDownload } from '../sidecar-download';
+import { downloadBlob } from '../download';
 
 const LABELS: Record<StorageChoice, string> = {
   'google-drive': 'Google Drive',
@@ -258,7 +262,7 @@ export class FakeBackend implements PhotosBackend {
 
   readPreview(session: LibrarySession, ref: PreviewRef): Promise<Blob> {
     const assetId = ref.fileId.split(':')[1] ?? '';
-    const name = session.getView().assets.get(assetId)?.fileName ?? '';
+    const name = session.getView().assets.get(readId(assetId))?.fileName ?? '';
     return readFakePreview(ref, name);
   }
 
@@ -341,7 +345,7 @@ export class FakeBackend implements PhotosBackend {
     if (file) return file;
     const screen = session.getView().versions.get(asset.primaryVersionId)?.screen;
     if (!screen) throw new Error('This photo has no picture in the development backend.');
-    return readFakePreview({ ...screen, fileId: `fake-preview:${asset.id}:screen` }, asset.fileName);
+    return readFakePreview({ ...screen, fileId: readId(`fake-preview:${asset.id}:screen`) }, asset.fileName);
   }
 
   pinOriginal(): () => void {
@@ -355,7 +359,7 @@ export class FakeBackend implements PhotosBackend {
       rememberPreview(fileId, previews[size]);
       const old = session.getView().versions.get(versionId)?.[size];
       refs[size] = {
-        fileId,
+        fileId: readId(fileId),
         recipeHash: previews.recipeHash,
         pipeline: PIPELINE_VERSION,
         width: old?.width ?? (size === 'thumb' ? 512 : 2048),
@@ -412,6 +416,11 @@ export class FakeBackend implements PhotosBackend {
       const asset = view.assets.get(id);
       if (asset) await session.adapter.untrash(asset.fileId).catch(() => undefined);
     }
+  }
+
+  exportSidecars(session: LibrarySession, assetIds: readonly AssetId[], options?: SidecarOptions): Promise<SidecarDownload> {
+    // No host here: the browser's download, as the page's host does it.
+    return downloadSidecars(session, assetIds, downloadBlob, options);
   }
 
   exportVersions(_session: LibrarySession, request: ExportRequest): ExportJob {

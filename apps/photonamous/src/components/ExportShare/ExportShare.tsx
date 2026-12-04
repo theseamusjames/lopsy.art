@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { LibrarySession } from '@lopsy/photos-core/library/types';
-import { messageOf } from '@lopsy/photos-core/message-of';
+import { messageOf } from '@lopsy/photos-core/core/message-of';
 import type { ExportFolder } from '../../app/backend';
 import { copyWhenReady } from '../../app/copy-when-ready';
 import { Button } from '@lopsy/ui/Button';

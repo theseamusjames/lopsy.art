@@ -9,7 +9,7 @@ import { itemMessage } from './item';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { addCameraProfile } from '../library/camera-profiles';
 import type { Recipe } from '../library/recipe';
-import { sha256Hex } from './hash';
+import { sha256Hex } from '../storage/content-hash';
 import { startImport } from './importer';
 import type { ImportContext } from './importer';
 import { MemoryImportQueueStore } from './queue-store';
@@ -17,6 +17,7 @@ import { MemoryStagingStore } from './staging';
 import { buildJpeg, buildTiff } from './test-support/builders';
 import { driveImportHarness, removeGis, type DriveImportHarness } from './test-support/drive-import';
 import type { ImportJob, PreviewRenderer } from './types';
+import { readId } from '../core/id';
 
 const MINUTE = 60_000;
 
@@ -221,7 +222,7 @@ describe('a sidecar that names a camera profile, on Drive', () => {
       ['done', null],
       ['skipped', null],
     ]);
-    const asset = h.session.getView().assets.get(result.items[0]?.assetId ?? '');
+    const asset = h.session.getView().assets.get(result.items[0]?.assetId ?? readId(''));
     expect(recipes.get(asset?.primaryVersionId ?? '')?.profile.id).toBe(studio.id);
   });
 });

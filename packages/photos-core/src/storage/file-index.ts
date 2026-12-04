@@ -10,8 +10,10 @@
  * A page lists everything changed after the cursor, oldest first.
  */
 
-import { StorageError } from './errors';
+import { StorageError } from '../core/errors';
 import type { ChangePage, FileId, StoredFile } from './types';
+import { isRecord } from '../core/json';
+import { readId } from '../core/id';
 
 export const FOLDER_MIME_TYPE = 'application/vnd.google-apps.folder';
 
@@ -80,7 +82,7 @@ export class FileIndex {
   }
 
   static create(rootName: string, now: () => Date = () => new Date()): FileIndex {
-    const rootId = crypto.randomUUID();
+    const rootId = readId<FileId>(crypto.randomUUID());
     const root: IndexEntry = {
       id: rootId,
       name: rootName,
@@ -278,7 +280,7 @@ export class FileIndex {
   add(input: NewIndexEntry): IndexEntry {
     this.requireFolder(input.parentId);
     const entry: IndexEntry = {
-      id: crypto.randomUUID(),
+      id: readId<FileId>(crypto.randomUUID()),
       name: input.name,
       parentId: input.parentId,
       isFolder: input.isFolder,
@@ -355,10 +357,6 @@ function parseCursor(cursor: string): number {
     throw new StorageError('invalid', `Not a change cursor: ${cursor}`);
   }
   return value;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 function isStringRecord(value: unknown): value is Record<string, string> {

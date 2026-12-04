@@ -9,7 +9,7 @@ import type { FileId, StorageAdapter, StoredFile } from '../storage/types';
 import { DecodeError } from './gzip';
 import { newId } from './ids';
 import type { LibraryLayout } from './types';
-import { isRecord } from './validate';
+import { isRecord } from '../core/json';
 
 export const LIBRARY_SCHEMA_VERSION = 1;
 
@@ -109,7 +109,7 @@ export interface EnsureLibraryOptions {
    * search misses it (Drive's search index can lag), so a device does not
    * switch roots and strand what it has not uploaded yet.
    */
-  readonly preferRootId?: string;
+  readonly preferRootId?: FileId;
 }
 
 export interface EnsuredLibrary {

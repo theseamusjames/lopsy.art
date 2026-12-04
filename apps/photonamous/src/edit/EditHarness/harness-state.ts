@@ -7,6 +7,7 @@
 import type { Recipe } from '@lopsy/photos-core/library/recipe';
 import type { Asset, PreviewRef, VersionId } from '@lopsy/photos-core/library/types';
 import { pushStep, redoStep, startHistory, undoStep, type RecipeHistory } from '../recipe-history';
+import { readId } from '@lopsy/photos-core/core/id';
 
 export interface HarnessVersion {
   readonly id: VersionId;
@@ -94,7 +95,7 @@ export function harnessReducer(state: HarnessState, action: HarnessAction): Harn
       return updatePhoto(state, (p) => {
         let n = p.versions.length + 1;
         while (p.versions.some((v) => v.id === `${p.asset.id}-v${n}`)) n++;
-        const id = `${p.asset.id}-v${n}`;
+        const id = readId<VersionId>(`${p.asset.id}-v${n}`);
         return { ...p, versions: [...p.versions, newVersion(id, action.name, action.recipe)], currentVersionId: id };
       });
     case 'renameVersion':

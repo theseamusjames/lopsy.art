@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import type { ExportRequest } from '../backend';
-import { DEFAULT_EXPORT_SETTINGS } from '@lopsy/photos-core/export/types';
+import { DEFAULT_EXPORT_SETTINGS } from '@lopsy/photos-core/export/settings';
 import { makeAsset, makeView } from '../../library/test-fixtures';
 import { exportFolderName, fromCoreProgress, toExportDestination, toExportSelection } from './export-mapping';
+import { readId } from '@lopsy/photos-core/core/id';
+import type { AssetId } from '@lopsy/photos-core/library/types';
 
 const request: ExportRequest = {
-  versionIds: ['v-a', 'v-b', 'v-gone'],
+  versionIds: [readId('v-a'), readId('v-b'), readId('v-gone')],
   settings: DEFAULT_EXPORT_SETTINGS,
   destination: 'library',
   name: 'Trip: day 1 ',
@@ -27,27 +29,27 @@ describe('export mapping', () => {
   });
 
   it('counts finished and failed items', () => {
-    const base = { assetId: 'a', fileName: null, byteSize: null, fileId: null, error: null };
+    const base = { assetId: readId<AssetId>('a'), fileName: null, byteSize: null, fileId: null, error: null };
     const p = fromCoreProgress({
       finished: false,
       items: [
-        { ...base, id: '1', versionId: 'v1', state: 'done' },
-        { ...base, id: '2', versionId: 'v2', state: 'failed', error: { code: 'error', message: 'No engine' } },
-        { ...base, id: '3', versionId: 'v3', state: 'rendering' },
+        { ...base, id: '1', versionId: readId('v1'), state: 'done' },
+        { ...base, id: '2', versionId: readId('v2'), state: 'failed', error: { code: 'error', message: 'No engine' } },
+        { ...base, id: '3', versionId: readId('v3'), state: 'rendering' },
       ],
     });
     expect(p).toEqual({ total: 3, done: 2, failures: [{ versionId: 'v2', error: 'No engine' }], stopped: 0, finished: false });
   });
 
   it('counts the photos a stopped export did not make apart from failures', () => {
-    const base = { assetId: 'a', fileName: null, byteSize: null, fileId: null, error: null };
+    const base = { assetId: readId<AssetId>('a'), fileName: null, byteSize: null, fileId: null, error: null };
     const p = fromCoreProgress({
       finished: true,
       items: [
-        { ...base, id: '1', versionId: 'v1', state: 'done' },
-        { ...base, id: '2', versionId: 'v2', state: 'failed', error: { code: 'error', message: 'No engine' } },
-        { ...base, id: '3', versionId: 'v3', state: 'cancelled' },
-        { ...base, id: '4', versionId: 'v4', state: 'cancelled' },
+        { ...base, id: '1', versionId: readId('v1'), state: 'done' },
+        { ...base, id: '2', versionId: readId('v2'), state: 'failed', error: { code: 'error', message: 'No engine' } },
+        { ...base, id: '3', versionId: readId('v3'), state: 'cancelled' },
+        { ...base, id: '4', versionId: readId('v4'), state: 'cancelled' },
       ],
     });
     expect(p).toEqual({ total: 4, done: 2, failures: [{ versionId: 'v2', error: 'No engine' }], stopped: 2, finished: true });

@@ -10,6 +10,9 @@ import { NESTED_DESCRIPTION_XMP, OTHER_EDITOR_XMP, REJECTED_CROPPED_XMP } from '
 import { escapeXml, writeXmp } from './write';
 import { parseXml } from './xml';
 import { MemoryAdapter } from '../storage/memory-adapter';
+import { readId } from '../core/id';
+import type { AssetId } from '../library/types';
+import type { VersionId } from '../library/types';
 
 describe('XML subset parser', () => {
   it('resolves namespaces by URI and decodes entities', () => {
@@ -169,8 +172,8 @@ describe('writeXmp', () => {
     'noise.luminance': 20,
   });
   const version: Version = {
-    id: 'v1',
-    assetId: 'w1',
+    id: readId('v1'),
+    assetId: readId('w1'),
     name: 'Original',
     recipe,
     createdAt: '',
@@ -179,13 +182,13 @@ describe('writeXmp', () => {
     deleted: false,
   };
   const a = asset({
-    id: 'w1',
+    id: readId<AssetId>('w1'),
     rating: 3,
     label: 'purple',
     keywords: ['été', 'a & b', '<tag>'],
     title: 'Title "q"',
     caption: 'line one\nline two',
-    primaryVersionId: 'v1',
+    primaryVersionId: readId<VersionId>('v1'),
   });
 
   it('round-trips marks and the exact recipe', () => {
@@ -266,9 +269,9 @@ describe('exportSidecars', () => {
     const root = await adapter.getRoot();
     const folder = await adapter.createFolder(root.id, 'Sidecars');
     await adapter.createFile({ parentId: folder.id, name: 'DSCF7.xmp', mimeType: 'text/plain' }, new Blob(['old']));
-    const raw = asset({ id: 'x1', fileName: 'DSCF7.RAF', rating: 2 });
-    const jpg = asset({ id: 'x2', fileName: 'DSCF7.JPG' });
-    const solo = asset({ id: 'x3', fileName: 'DSCF8.RAF', label: 'blue' });
+    const raw = asset({ id: readId<AssetId>('x1'), fileName: 'DSCF7.RAF', rating: 2 });
+    const jpg = asset({ id: readId<AssetId>('x2'), fileName: 'DSCF7.JPG' });
+    const solo = asset({ id: readId<AssetId>('x3'), fileName: 'DSCF8.RAF', label: 'blue' });
     const view = {
       assets: new Map([raw, jpg, solo].map((a) => [a.id, a])),
       versions: new Map(),
@@ -278,21 +281,21 @@ describe('exportSidecars', () => {
       exportPresets: new Map(),
     };
     const session = { getView: () => view, adapter, libraryId: 'lib' };
-    const toFolder = await exportSidecars(session, ['x1', 'x2', 'x3', 'missing'], { kind: 'folder', folderId: folder.id });
+    const toFolder = await exportSidecars(session, [readId('x1'), readId('x2'), readId('x3'), readId('missing')], { kind: 'folder', folderId: folder.id });
     expect(toFolder.files.map((f) => f.name)).toEqual(['DSCF7.RAF.xmp', 'DSCF7.JPG.xmp', 'DSCF8.xmp']);
     expect(toFolder.errors).toEqual([{ assetId: 'missing', error: { code: 'not-found', message: 'Photo not in the library' } }]);
-    const stored = await adapter.getFile(toFolder.files[2]?.fileId ?? '');
+    const stored = await adapter.getFile(toFolder.files[2]?.fileId ?? readId(''));
     expect(stored?.properties).toEqual({ 'lp.lib': 'lib', 'lp.role': 'sidecar', 'lp.asset': 'x3' });
-    expect(readXmp(await (await adapter.readContent(stored?.id ?? '')).text())?.label).toBe('blue');
+    expect(readXmp(await (await adapter.readContent(stored?.id ?? readId(''))).text())?.label).toBe('blue');
 
-    const download = await exportSidecars(session, ['x3'], { kind: 'download' });
+    const download = await exportSidecars(session, [readId('x3')], { kind: 'download' });
     expect(download.files.map((f) => [f.name, f.fileId])).toEqual([['DSCF8.xmp', null]]);
     expect(download.zip).toBeNull();
   });
 
   it('zips a download of more than 20, naming duplicates against one set for the job', async () => {
     const adapter = new MemoryAdapter();
-    const many = Array.from({ length: 450 }, (_, i) => asset({ id: `p${i}`, fileName: `IMG_${i % 300}.JPG` }));
+    const many = Array.from({ length: 450 }, (_, i) => asset({ id: readId<AssetId>(`p${i}`), fileName: `IMG_${i % 300}.JPG` }));
     const view = {
       assets: new Map(many.map((a) => [a.id, a])),
       versions: new Map(),

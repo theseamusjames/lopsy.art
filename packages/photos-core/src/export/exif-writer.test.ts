@@ -7,8 +7,8 @@ import { crc32 } from './crc32';
 import { applyExportMetadata, buildExportExif, insertJpegExif, insertPngExif, insertWebpExif, metadataWrittenByRenderer, shutterToRational } from './exif-writer';
 import { readWebp } from './webp';
 import { browserJpeg, testAsset } from './test-support/fixtures';
-import { DEFAULT_EXPORT_SETTINGS } from './types';
-import type { ExportSettings } from './types';
+import { DEFAULT_EXPORT_SETTINGS } from './settings';
+import type { ExportSettings } from './settings';
 
 const settings = (s: Partial<ExportSettings> = {}): ExportSettings => ({
   ...DEFAULT_EXPORT_SETTINGS,

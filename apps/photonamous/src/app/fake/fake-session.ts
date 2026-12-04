@@ -44,15 +44,16 @@ import {
   type RecipeGroupId,
   type RecipeValues,
 } from '@lopsy/photos-core/library/recipe';
-import { exportSettingsFromJson, exportSettingsProblem, type ExportSettings } from '@lopsy/photos-core/export/types';
+import { exportSettingsFromJson, exportSettingsProblem, type ExportSettings } from '@lopsy/photos-core/export/settings';
 import { BUILT_IN_EXPORT_PRESETS, BUILT_IN_PRESETS, PresetTooLargeError, presetFits } from '@lopsy/photos-core/library/presets';
 import type { StorageAdapter, StorageKind } from '@lopsy/photos-core/storage/types';
 import { cameraProfileId, type CameraProfileRef } from '@lopsy/photos-core/library/camera-profiles';
+import { readId, type Id } from '@lopsy/photos-core/core/id';
 
 let counter = 0;
-export function fakeId(prefix: string): string {
+export function fakeId<I extends Id<string>>(prefix: string): I {
   counter++;
-  return `${prefix}-${Date.now().toString(36)}-${counter.toString(36)}`;
+  return readId<I>(`${prefix}-${Date.now().toString(36)}-${counter.toString(36)}`);
 }
 
 function unsupported(): Promise<never> {
@@ -97,7 +98,7 @@ export function fakePreviewRef(assetId: AssetId, size: 'thumb' | 'screen', recip
   const edge = size === 'thumb' ? 512 : 2048;
   const width = aspect >= 1 ? edge : Math.round(edge * aspect);
   const height = aspect >= 1 ? Math.round(edge / aspect) : edge;
-  return { fileId: `fake-preview:${assetId}:${size}`, recipeHash: recipeHash(recipe), pipeline: PIPELINE_VERSION, width, height };
+  return { fileId: readId(`fake-preview:${assetId}:${size}`), recipeHash: recipeHash(recipe), pipeline: PIPELINE_VERSION, width, height };
 }
 
 interface FakeLibState {
@@ -142,7 +143,7 @@ export class FakeSession implements LibrarySession {
     const ids = ['root', 'originals', 'documents', 'exports', 'data', 'journal', 'snapshots', 'previews', 'devices'];
     const [rootId = '', originalsId = '', documentsId = '', exportsId = '', dataId = '', journalId = '', snapshotsId = '', previewsId = '', devicesId = ''] =
       ids.map((n) => `fake-folder:${n}`);
-    this.layout = { libraryId: this.libraryId, rootId, originalsId, documentsId, exportsId, dataId, journalId, snapshotsId, previewsId, devicesId };
+    this.layout = { libraryId: this.libraryId, rootId: readId(rootId), originalsId: readId(originalsId), documentsId: readId(documentsId), exportsId: readId(exportsId), dataId: readId(dataId), journalId: readId(journalId), snapshotsId: readId(snapshotsId), previewsId: readId(previewsId), devicesId: readId(devicesId) };
     this.timer = setInterval(() => this.tickSync(), 2500);
   }
 
@@ -272,8 +273,8 @@ export class FakeSession implements LibrarySession {
   }
 
   addAsset(asset: NewAsset): { assetId: AssetId; versionId: VersionId } {
-    const assetId = asset.id ?? fakeId('asset');
-    const versionId = fakeId('version');
+    const assetId = asset.id ?? fakeId<AssetId>('asset');
+    const versionId = fakeId<VersionId>('version');
     const aspect = asset.width && asset.height ? asset.width / asset.height : 1.5;
     const recipe = asset.recipe ?? DEFAULT_RECIPE;
     const { marks, keywords, recipe: _recipe, id: _id, ...facts } = asset;
@@ -300,7 +301,7 @@ export class FakeSession implements LibrarySession {
       deleted: false,
     });
     this.changed();
-    return { assetId, versionId };
+    return { assetId: assetId, versionId: versionId };
   }
 
   /** Fake-only: links the halves of a RAW+JPEG pair (the real import sets this at addAsset). */
@@ -352,7 +353,7 @@ export class FakeSession implements LibrarySession {
   createVersion(assetId: AssetId, name: string, recipe: Recipe = DEFAULT_RECIPE): VersionId {
     return this.track('New version', () => {
       const asset = this.assets.get(assetId);
-      const id = fakeId('version');
+      const id = fakeId<VersionId>('version');
       const aspect = asset?.width && asset.height ? asset.width / asset.height : 1.5;
       this.versions.set(id, {
         id,
@@ -457,7 +458,7 @@ export class FakeSession implements LibrarySession {
   }
 
   createAlbum(name: string): AlbumId {
-    const id = fakeId('album');
+    const id = fakeId<AlbumId>('album');
     this.albums.set(id, { id, name, assetIds: [], members: [], deleted: false });
     this.changed();
     return id;
@@ -515,7 +516,7 @@ export class FakeSession implements LibrarySession {
   }
 
   savePreset(name: string, recipe: Recipe, groups: readonly RecipeGroupId[]): PresetId {
-    const id = fakeId('preset');
+    const id = fakeId<PresetId>('preset');
     const kept = [...new Set(groups)].filter(isRecipeGroupId);
     const values = pickGroups(recipe, kept);
     // As the real session: a preset that would not fit in one op is refused.
@@ -549,7 +550,7 @@ export class FakeSession implements LibrarySession {
   saveExportPreset(name: string, settings: ExportSettings): ExportPresetId {
     const problem = exportSettingsProblem(settings);
     if (problem !== null) throw new Error(problem);
-    const id = fakeId('export-preset');
+    const id = fakeId<ExportPresetId>('export-preset');
     this.exportPresets.set(id, {
       id,
       name,

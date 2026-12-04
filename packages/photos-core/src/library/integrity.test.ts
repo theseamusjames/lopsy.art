@@ -10,11 +10,12 @@ import { openLibrary } from './session';
 import { LibraryLockLostError } from './lock';
 import { TestAdapter } from './test-support/test-adapter';
 import type { LibraryLayout, NewAsset } from './types';
+import { readId } from '../core/id';
 
 function photo(n: number): NewAsset {
   return {
     kind: 'original',
-    fileId: `file-${n}`,
+    fileId: readId(`file-${n}`),
     sha256: `sha-${n}`,
     fileName: `F${n}.JPG`,
     byteSize: 1,

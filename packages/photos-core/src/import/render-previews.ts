@@ -7,8 +7,8 @@
 import type { ImageFormat } from '../library/types';
 import { BrowserCannotDecodeError, isBrowserDecoded, noPreviewNote } from './browser-decode';
 import type { EmbeddedPreview, ImportNote, PreviewRenderer } from './types';
-import { problem } from '../problem';
-import { messageOf as errorMessage } from '../message-of';
+import { problem } from '../core/problem';
+import { messageOf as errorMessage } from '../core/message-of';
 
 export interface RenderedPreview {
   readonly blob: Blob;

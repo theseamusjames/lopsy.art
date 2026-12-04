@@ -11,7 +11,8 @@
 import { isHlc } from './hlc';
 import { DEFAULT_RECIPE, recipeToPaths } from './recipe';
 import type { EntityKind, Json, OpEnvelope, OpStep } from './types';
-import { isBoundedJson, isEntityKind, isRecord, isSafePath, LIMITS } from './validate';
+import { isBoundedJson, isEntityKind, isSafePath, LIMITS } from './validate';
+import { isRecord } from '../core/json';
 
 /**
  * The write that set a value, as `<hlc> <opId>`: one string per op, shared

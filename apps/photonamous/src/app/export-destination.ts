@@ -5,7 +5,7 @@
  * the library.
  */
 
-import { exportSettingsFromJson, type ExportSettings } from '@lopsy/photos-core/export/types';
+import { exportSettingsFromJson, type ExportSettings } from '@lopsy/photos-core/export/settings';
 import type { ExportDestinationChoice } from './backend';
 import { storedJson, storedValue } from './stored-value';
 

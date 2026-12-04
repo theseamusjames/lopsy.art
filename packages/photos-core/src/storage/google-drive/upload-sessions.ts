@@ -49,7 +49,7 @@ export class MemoryUploadSessionStore implements UploadSessionStore {
   }
 }
 
-function isRecord(value: unknown): value is UploadSessionRecord {
+function isUploadSessionRecord(value: unknown): value is UploadSessionRecord {
   if (typeof value !== 'object' || value === null) return false;
   return (
     typeof Reflect.get(value, 'sessionUri') === 'string' &&
@@ -69,7 +69,7 @@ export class IndexedDbUploadSessionStore implements UploadSessionStore {
 
   async get(key: string): Promise<UploadSessionRecord | null> {
     const value = await this.run('readonly', (store) => store.get(key));
-    return isRecord(value) ? value : null;
+    return isUploadSessionRecord(value) ? value : null;
   }
 
   async set(key: string, record: UploadSessionRecord): Promise<void> {
@@ -90,7 +90,7 @@ export class IndexedDbUploadSessionStore implements UploadSessionStore {
         if (!cursor) return;
         // A record that is not one (anything on this origin can write here) goes too.
         const value: unknown = cursor.value;
-        if (!isRecord(value) || value.updatedAt < updatedBefore) cursor.delete();
+        if (!isUploadSessionRecord(value) || value.updatedAt < updatedBefore) cursor.delete();
         cursor.continue();
       };
       transaction.oncomplete = () => resolve();

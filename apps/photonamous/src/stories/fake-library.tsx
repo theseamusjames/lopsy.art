@@ -10,6 +10,7 @@ import { FakeBackend } from '../app/fake/fake-backend';
 import { seedLibrary } from '../app/fake/fake-seed';
 import { FakeSession } from '../app/fake/fake-session';
 import { useUi } from '../app/store';
+import type { AssetId } from '@lopsy/photos-core/library/types';
 
 let library: FakeSession | null = null;
 let driveLibrary: FakeSession | null = null;
@@ -25,7 +26,7 @@ export function fakeLibrary(): FakeSession {
 }
 
 /** The first `n` photos of the story library, by id. */
-export function fakeAssetIds(n: number): string[] {
+export function fakeAssetIds(n: number): AssetId[] {
   return [...fakeLibrary().getView().assets.keys()].slice(0, n);
 }
 

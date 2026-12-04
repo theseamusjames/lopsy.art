@@ -6,11 +6,12 @@ import { DEFAULT_RECIPE, pickGroups, recipeFromPaths } from './recipe';
 import { openLibrary } from './session';
 import { TestAdapter } from './test-support/test-adapter';
 import type { Json, LibrarySession, NewAsset, OpEnvelope } from './types';
+import { readId } from '../core/id';
 
 function raw(n: number, iso: number): NewAsset {
   return {
     kind: 'original',
-    fileId: `file-${n}`,
+    fileId: readId(`file-${n}`),
     sha256: `sha-${n}`,
     fileName: `DSCF${1000 + n}.RAF`,
     byteSize: 30_000_000,

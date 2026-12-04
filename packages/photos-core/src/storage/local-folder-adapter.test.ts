@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { runAdapterContract } from '../../test-support/adapter-contract';
 import { INDEX_FILE_NAME, LocalFolderAdapter, TRASH_FOLDER_NAME } from './local-folder-adapter';
 import { FakeDirectoryHandle, failNextWrites, listPaths, readPath } from '../../test-support/fake-fs-handle';
+import { readId } from '../core/id';
+import type { FileId } from './types';
 
 function open(handle: FakeDirectoryHandle, changePageSize?: number): Promise<LocalFolderAdapter> {
   return LocalFolderAdapter.open(handle, {
@@ -257,7 +259,7 @@ describe('LocalFolderAdapter when the index cannot be saved', () => {
     };
   }
 
-  async function setup(): Promise<{ disk: FakeDirectoryHandle; adapter: LocalFolderAdapter; rootId: string; fileId: string; folderId: string; fail: { arm(): void } }> {
+  async function setup(): Promise<{ disk: FakeDirectoryHandle; adapter: LocalFolderAdapter; rootId: FileId; fileId: FileId; folderId: FileId; fail: { arm(): void } }> {
     const disk = new FakeDirectoryHandle('Pictures');
     const adapter = await open(disk);
     const root = await adapter.getRoot();
@@ -269,12 +271,12 @@ describe('LocalFolderAdapter when the index cannot be saved', () => {
   it('a trash keeps the original where the saved index says', async () => {
     const { disk, adapter, fileId, fail } = await setup();
     fail.arm();
-    await expect(adapter.trash(fileId)).rejects.toMatchObject({ code: 'quota-exceeded' });
+    await expect(adapter.trash(readId(fileId))).rejects.toMatchObject({ code: 'quota-exceeded' });
     expect((await adapter.getFile(fileId))?.trashed).toBe(false);
-    expect(await (await adapter.readContent(fileId)).text()).toBe('raw');
+    expect(await (await adapter.readContent(readId(fileId))).text()).toBe('raw');
     const reopened = await open(disk);
-    expect((await reopened.getFile(fileId))?.trashed).toBe(false);
-    expect(await (await reopened.readContent(fileId)).text()).toBe('raw');
+    expect((await reopened.getFile(readId(fileId)))?.trashed).toBe(false);
+    expect(await (await reopened.readContent(readId(fileId))).text()).toBe('raw');
     expect(await listPaths(disk)).not.toContain(`${TRASH_FOLDER_NAME}/${fileId}`);
   });
 
@@ -284,39 +286,39 @@ describe('LocalFolderAdapter when the index cannot be saved', () => {
     await expect(adapter.move(fileId, folderId)).rejects.toMatchObject({ code: 'quota-exceeded' });
     expect((await adapter.getFile(fileId))?.parentId).toBe(rootId);
     const reopened = await open(disk);
-    expect((await reopened.getFile(fileId))?.parentId).toBe(rootId);
-    expect(await (await reopened.readContent(fileId)).text()).toBe('raw');
+    expect((await reopened.getFile(readId(fileId)))?.parentId).toBe(rootId);
+    expect(await (await reopened.readContent(readId(fileId))).text()).toBe('raw');
     expect(await readPath(disk, 'Elsewhere/keep.raf')).toBeNull();
   });
 
   it('an untrash keeps the original where the saved index says', async () => {
     const { disk, adapter, fileId, fail } = await setup();
-    await adapter.trash(fileId);
+    await adapter.trash(readId(fileId));
     fail.arm();
-    await expect(adapter.untrash(fileId)).rejects.toMatchObject({ code: 'quota-exceeded' });
+    await expect(adapter.untrash(readId(fileId))).rejects.toMatchObject({ code: 'quota-exceeded' });
     const reopened = await open(disk);
-    expect((await reopened.getFile(fileId))?.trashed).toBe(true);
-    expect(await (await reopened.readContent(fileId)).text()).toBe('raw');
+    expect((await reopened.getFile(readId(fileId)))?.trashed).toBe(true);
+    expect(await (await reopened.readContent(readId(fileId))).text()).toBe('raw');
   });
 
   it('a create leaves no entry and no stray file', async () => {
     const { disk, adapter, rootId, fail } = await setup();
     fail.arm();
     await expect(
-      adapter.createFile({ parentId: rootId, name: 'new.jpg', mimeType: 'image/jpeg' }, new Blob(['new'])),
+      adapter.createFile({ parentId: readId(rootId), name: 'new.jpg', mimeType: 'image/jpeg' }, new Blob(['new'])),
     ).rejects.toMatchObject({ code: 'quota-exceeded' });
-    expect((await adapter.listChildren(rootId)).map((child) => child.name).sort()).toEqual(['Elsewhere', 'keep.raf']);
+    expect((await adapter.listChildren(readId(rootId))).map((child) => child.name).sort()).toEqual(['Elsewhere', 'keep.raf']);
     expect(await readPath(disk, 'new.jpg')).toBeNull();
   });
 
   it('a permanent delete that cannot be saved keeps the file', async () => {
     const { disk, adapter, fileId, fail } = await setup();
     fail.arm();
-    await expect(adapter.deletePermanently(fileId)).rejects.toMatchObject({ code: 'quota-exceeded' });
+    await expect(adapter.deletePermanently(readId(fileId))).rejects.toMatchObject({ code: 'quota-exceeded' });
     const reopened = await open(disk);
-    expect(await (await reopened.readContent(fileId)).text()).toBe('raw');
-    await reopened.deletePermanently(fileId);
-    expect(await reopened.getFile(fileId)).toBeNull();
+    expect(await (await reopened.readContent(readId(fileId))).text()).toBe('raw');
+    await reopened.deletePermanently(readId(fileId));
+    expect(await reopened.getFile(readId(fileId))).toBeNull();
     expect(await readPath(disk, 'keep.raf')).toBeNull();
   });
 });
@@ -354,12 +356,12 @@ describe('LocalFolderAdapter with a hand-edited index', () => {
   it('drops a parent cycle instead of hanging', async () => {
     const disk = await diskWithIndex([root, entry('a', 'b'), entry('b', 'a'), entry('ok', 'root')]);
     const adapter = await open(disk);
-    expect(await adapter.getFile('a')).toBeNull();
-    expect(await adapter.getFile('b')).toBeNull();
-    expect((await adapter.listChildren('root')).map((child) => child.id)).toEqual(['ok']);
+    expect(await adapter.getFile(readId('a'))).toBeNull();
+    expect(await adapter.getFile(readId('b'))).toBeNull();
+    expect((await adapter.listChildren(readId('root'))).map((child) => child.id)).toEqual(['ok']);
     expect(await adapter.findByProperty('x', 'y')).toEqual([]);
     const reopened = await open(disk);
-    expect(await reopened.getFile('a')).toBeNull();
+    expect(await reopened.getFile(readId('a'))).toBeNull();
   });
 
   it('drops entries whose names on disk are unsafe or reserved', async () => {
@@ -376,10 +378,10 @@ describe('LocalFolderAdapter with a hand-edited index', () => {
     ]);
     const adapter = await open(disk);
     for (const id of ['up', 'index', 'trash', 'implicit', 'evil/id', 'second', 'nested']) {
-      expect(await adapter.getFile(id), id).toBeNull();
+      expect(await adapter.getFile(readId(id)), id).toBeNull();
     }
-    expect(await adapter.getFile('first')).not.toBeNull();
-    await expect(adapter.updateContent('index', new Blob(['{}']))).rejects.toMatchObject({ code: 'not-found' });
+    expect(await adapter.getFile(readId('first'))).not.toBeNull();
+    await expect(adapter.updateContent(readId('index'), new Blob(['{}']))).rejects.toMatchObject({ code: 'not-found' });
     const reopened = await open(disk);
     expect((await reopened.getRoot()).id).toBe('root');
   });

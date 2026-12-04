@@ -26,7 +26,9 @@
  * that asked knows its answer by the `state` it sent.
  */
 
-import { StorageError } from '../errors';
+import { StorageError } from '../../core/errors';
+import { readId } from '../../core/id';
+import type { FileId } from '../types';
 
 export const DRIVE_PICK_CHANNEL = 'photonamous-drive-pick';
 const AUTH_URL = 'https://accounts.google.com/o/oauth2/v2/auth';
@@ -147,10 +149,10 @@ let waiting: { end(): void } | null = null;
  * answer simply waits, harmlessly, until the next one starts and ends it
  * (as cancelled).
  */
-export function pickDriveFilesInWindow(options: PickInWindowOptions): Promise<string[]> {
+export function pickDriveFilesInWindow(options: PickInWindowOptions): Promise<FileId[]> {
   const state = (options.newState ?? randomState)();
   waiting?.end();
-  return new Promise<string[]>((resolve, reject) => {
+  return new Promise<FileId[]>((resolve, reject) => {
     if (!(options.open ?? openPopup)(drivePickUrl(options, state))) {
       reject(new StorageError('invalid', 'Your browser blocked the Google window. Allow pop-ups for this site, then try again.'));
       return;
@@ -167,7 +169,7 @@ export function pickDriveFilesInWindow(options: PickInWindowOptions): Promise<st
       const answer = event.data;
       // Any page of this origin can post here: only the answer to this pick counts.
       if (!isAnswer(answer) || answer.state !== state) return;
-      if (answer.error === null) finish(() => resolve([...answer.fileIds]));
+      if (answer.error === null) finish(() => resolve(answer.fileIds.map((id) => readId<FileId>(id))));
       else if (answer.error === REFUSED) finish(() => resolve([]));
       else finish(() => reject(new StorageError('auth', `Google did not open the Picker (${answer.error})`)));
     });

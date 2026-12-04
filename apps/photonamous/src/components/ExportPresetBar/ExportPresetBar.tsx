@@ -5,6 +5,7 @@ import { Button } from '@lopsy/ui/Button';
 import { IconButton } from '@lopsy/ui/IconButton';
 import { focusedElement } from '@lopsy/ui/a11y/focus-trap';
 import styles from './ExportPresetBar.module.css';
+import type { ExportPresetId } from '@lopsy/photos-core/library/types';
 
 interface ExportPresetBarProps {
   presets: readonly ExportPreset[];
@@ -13,8 +14,8 @@ interface ExportPresetBarProps {
   disabled: boolean;
   onPick: (preset: ExportPreset) => void;
   onSave: (name: string) => void;
-  onRename: (id: string, name: string) => void;
-  onDelete: (id: string) => void;
+  onRename: (id: ExportPresetId, name: string) => void;
+  onDelete: (id: ExportPresetId) => void;
   /** Given to the select, and to the name box while naming, so a <label htmlFor> beside the bar names either. */
   id?: string;
 }

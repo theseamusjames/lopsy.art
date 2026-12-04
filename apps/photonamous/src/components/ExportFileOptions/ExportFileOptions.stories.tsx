@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { DEFAULT_EXPORT_SETTINGS, type ExportColorSpace, type ExportFormat } from '@lopsy/photos-core/export/types';
+import { DEFAULT_EXPORT_SETTINGS, type ExportColorSpace, type ExportFormat } from '@lopsy/photos-core/export/settings';
 import { fitExportChoices } from '../../library/export-form';
 import { SettingsSection } from '../SettingsSection/SettingsSection';
 import { ExportFileOptions } from './ExportFileOptions';

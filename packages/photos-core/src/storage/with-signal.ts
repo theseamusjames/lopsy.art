@@ -5,7 +5,7 @@
  * its own signal ends when either fires.
  */
 
-import type { CallOptions, StorageAdapter } from './types';
+import type { CallOptions, FileId, StorageAdapter } from './types';
 
 export function withSignal(adapter: StorageAdapter, signal: AbortSignal): StorageAdapter {
   /** Runs `call` with a signal that fires when `signal` or the call's own does; the link lasts the call alone. */
@@ -46,8 +46,8 @@ export function withSignal(adapter: StorageAdapter, signal: AbortSignal): Storag
   const { webLink, shareLink, unshare } = adapter;
   return {
     ...wrapped,
-    ...(webLink ? { webLink: (id: string, options?: CallOptions) => run(options, (o) => webLink.call(adapter, id, o)) } : {}),
-    ...(shareLink ? { shareLink: (id: string, options?: CallOptions) => run(options, (o) => shareLink.call(adapter, id, o)) } : {}),
-    ...(unshare ? { unshare: (id: string, options?: CallOptions) => run(options, (o) => unshare.call(adapter, id, o)) } : {}),
+    ...(webLink ? { webLink: (id: FileId, options?: CallOptions) => run(options, (o) => webLink.call(adapter, id, o)) } : {}),
+    ...(shareLink ? { shareLink: (id: FileId, options?: CallOptions) => run(options, (o) => shareLink.call(adapter, id, o)) } : {}),
+    ...(unshare ? { unshare: (id: FileId, options?: CallOptions) => run(options, (o) => unshare.call(adapter, id, o)) } : {}),
   };
 }

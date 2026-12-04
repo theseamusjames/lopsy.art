@@ -4,12 +4,15 @@
  * one of these.
  */
 
+import type { AssetId } from '@lopsy/photos-core/library/types';
+import type { ItemId } from './items';
+
 export interface Selection {
-  readonly ids: ReadonlySet<string>;
+  readonly ids: ReadonlySet<ItemId>;
   /** Where a shift-click range starts. */
-  readonly anchor: string | null;
+  readonly anchor: ItemId | null;
   /** The photo the keyboard acts on and Single view shows. */
-  readonly focus: string | null;
+  readonly focus: ItemId | null;
 }
 
 export const EMPTY_SELECTION: Selection = { ids: new Set(), anchor: null, focus: null };
@@ -17,7 +20,7 @@ export const EMPTY_SELECTION: Selection = { ids: new Set(), anchor: null, focus:
 /** Below this many items a scan is as quick as a lookup and builds nothing. */
 const SCAN_LIMIT = 64;
 
-const positions = new WeakMap<readonly string[], ReadonlyMap<string, number>>();
+const positions = new WeakMap<readonly ItemId[], ReadonlyMap<ItemId, number>>();
 
 /**
  * The item's place in the list, or -1: by one id-to-index map per list,
@@ -25,7 +28,7 @@ const positions = new WeakMap<readonly string[], ReadonlyMap<string, number>>();
  * tens of thousands of ids on each move. The list must not be changed
  * after it is first asked (the grid's lists are new arrays per change).
  */
-export function positionOf(list: readonly string[], id: string): number {
+export function positionOf(list: readonly ItemId[], id: ItemId): number {
   if (list.length < SCAN_LIMIT) return list.indexOf(id);
   let index = positions.get(list);
   if (!index) {
@@ -36,12 +39,12 @@ export function positionOf(list: readonly string[], id: string): number {
 }
 
 /** A plain click: only this photo. */
-export function selectOne(id: string): Selection {
+export function selectOne(id: ItemId): Selection {
   return { ids: new Set([id]), anchor: id, focus: id };
 }
 
 /** Cmd/Ctrl-click: add or remove one photo. */
-export function toggleOne(selection: Selection, id: string): Selection {
+export function toggleOne(selection: Selection, id: ItemId): Selection {
   const ids = new Set(selection.ids);
   if (ids.has(id)) ids.delete(id);
   else ids.add(id);
@@ -51,8 +54,8 @@ export function toggleOne(selection: Selection, id: string): Selection {
 /** Shift-click: everything between the anchor and this photo, in display order. */
 export function selectRange(
   selection: Selection,
-  orderedIds: readonly string[],
-  id: string,
+  orderedIds: readonly ItemId[],
+  id: ItemId,
   additive = false,
 ): Selection {
   const anchor = selection.anchor ?? selection.focus;
@@ -62,7 +65,7 @@ export function selectRange(
   if (from < 0 || anchor === null) return selectOne(id);
   const lo = Math.min(from, to);
   const hi = Math.max(from, to);
-  const ids = additive ? new Set(selection.ids) : new Set<string>();
+  const ids = additive ? new Set(selection.ids) : new Set<ItemId>();
   for (let i = lo; i <= hi; i++) {
     const item = orderedIds[i];
     if (item !== undefined) ids.add(item);
@@ -70,7 +73,7 @@ export function selectRange(
   return { ids, anchor, focus: id };
 }
 
-export function selectAll(orderedIds: readonly string[], focus: string | null): Selection {
+export function selectAll(orderedIds: readonly ItemId[], focus: ItemId | null): Selection {
   const first = focus ?? orderedIds[0] ?? null;
   return { ids: new Set(orderedIds), anchor: first, focus: first };
 }
@@ -78,7 +81,7 @@ export function selectAll(orderedIds: readonly string[], focus: string | null): 
 /** Moves focus by `delta` positions and selects only the new photo; with `extend`, grows the range instead. */
 export function moveFocus(
   selection: Selection,
-  orderedIds: readonly string[],
+  orderedIds: readonly ItemId[],
   delta: number,
   extend = false,
 ): Selection {
@@ -99,7 +102,7 @@ export function moveFocus(
  */
 export function focusAt(
   selection: Selection,
-  orderedIds: readonly string[],
+  orderedIds: readonly ItemId[],
   index: number,
   how: 'select' | 'extend' | 'keep',
 ): Selection {
@@ -112,9 +115,9 @@ export function focusAt(
 }
 
 /** Drops ids that are no longer shown (after a filter change or a delete). */
-export function pruneSelection(selection: Selection, visible: ReadonlySet<string>): Selection {
+export function pruneSelection(selection: Selection, visible: ReadonlySet<ItemId>): Selection {
   let changed = false;
-  const ids = new Set<string>();
+  const ids = new Set<ItemId>();
   for (const id of selection.ids) {
     if (visible.has(id)) ids.add(id);
     else changed = true;
@@ -126,13 +129,13 @@ export function pruneSelection(selection: Selection, visible: ReadonlySet<string
 }
 
 /** Selected ids in display order. */
-export function orderedSelection(selection: Selection, orderedIds: readonly string[]): string[] {
+export function orderedSelection(selection: Selection, orderedIds: readonly ItemId[]): ItemId[] {
   if (selection.ids.size === 0) return [];
   return orderedIds.filter((id) => selection.ids.has(id));
 }
 
 /** What a command acts on: the selection, or the focused photo when nothing is selected. */
-export function targetIds(selection: Selection): string[] {
+export function targetIds(selection: Selection): ItemId[] {
   if (selection.ids.size > 0) return [...selection.ids];
   return selection.focus === null ? [] : [selection.focus];
 }
@@ -143,8 +146,8 @@ export function targetIds(selection: Selection): string[] {
  * last one before them that stays; null when nothing is left. So the
  * next photo is up.
  */
-export function nextAfterRemoval(orderedIds: readonly string[], leaving: ReadonlySet<string>, assetOf: (id: string) => string): string | null {
-  const gone = (id: string) => leaving.has(assetOf(id));
+export function nextAfterRemoval(orderedIds: readonly ItemId[], leaving: ReadonlySet<AssetId>, assetOf: (id: ItemId) => AssetId): ItemId | null {
+  const gone = (id: ItemId) => leaving.has(assetOf(id));
   let last = -1;
   let first = -1;
   orderedIds.forEach((id, i) => {

@@ -1,4 +1,4 @@
-import { abortedError } from './signals';
+import { abortedError } from '../core/signals';
 
 /** A wait for the lock that ran out of time (`MutexOptions.timeoutMs`). */
 export class MutexTimeoutError extends Error {

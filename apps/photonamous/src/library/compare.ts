@@ -12,7 +12,7 @@ export type CompareSize = 2 | 4;
  * the view always has something to show: selecting is a way to say which
  * photos, not a condition for opening it.
  */
-export function comparePhotos(selected: readonly string[], focus: string | null, ordered: readonly string[], size: CompareSize): string[] {
+export function comparePhotos<T extends string>(selected: readonly T[], focus: T | null, ordered: readonly T[], size: CompareSize): T[] {
   const place = new Map(ordered.map((id, index) => [id, index]));
   const shown = new Set(selected.filter((id) => place.has(id)).slice(0, size));
   if (shown.size === 0) {

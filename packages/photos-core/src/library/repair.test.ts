@@ -4,6 +4,7 @@ import { repairLibrary } from './repair';
 import { openLibrary } from './session';
 import { TestAdapter } from './test-support/test-adapter';
 import type { NewAsset } from './types';
+import { readId } from '../core/id';
 
 async function setup() {
   const adapter = new TestAdapter();
@@ -24,7 +25,7 @@ async function setup() {
   const add = (fileId: string, sha256: string): string => {
     const asset: NewAsset = {
       kind: 'original',
-      fileId,
+      fileId: readId(fileId),
       sha256,
       fileName: 'x.jpg',
       byteSize: 7,
@@ -65,7 +66,7 @@ describe('repairLibrary', () => {
       altered: add(altered.file.id, altered.sha),
       deleted: add(deletedAsset.file.id, deletedAsset.sha),
     };
-    session.deleteAssets([ids.deleted]);
+    session.deleteAssets([readId(ids.deleted)]);
     await adapter.trash(deletedAsset.file.id);
     await adapter.deletePermanently(gone.file.id);
     await adapter.trash(binned.file.id);
@@ -83,10 +84,10 @@ describe('repairLibrary', () => {
     expect(report.changed).toEqual([ids.altered]);
     expect(report.assetsChecked).toBe(4);
     const view = session.getView();
-    expect(view.assets.get(ids.good)?.originalStatus).toBe('ok');
-    expect(view.assets.get(ids.gone)?.originalStatus).toBe('missing');
-    expect(view.assets.get(ids.binned)?.originalStatus).toBe('trashed');
-    expect(view.assets.get(ids.altered)?.originalStatus).toBe('changed');
+    expect(view.assets.get(readId(ids.good))?.originalStatus).toBe('ok');
+    expect(view.assets.get(readId(ids.gone))?.originalStatus).toBe('missing');
+    expect(view.assets.get(readId(ids.binned))?.originalStatus).toBe('trashed');
+    expect(view.assets.get(readId(ids.altered))?.originalStatus).toBe('changed');
 
     // A second run with nothing new writes nothing.
     const pending = session.getSyncStatus().pendingOps;
@@ -96,7 +97,7 @@ describe('repairLibrary', () => {
     await adapter.untrash(binned.file.id);
     const again = await repairLibrary(session);
     expect(again.restored).toEqual([ids.binned]);
-    expect(session.getView().assets.get(ids.binned)?.originalStatus).toBe('ok');
+    expect(session.getView().assets.get(readId(ids.binned))?.originalStatus).toBe('ok');
   });
 
   it('syncs the marks to other devices', async () => {
@@ -108,6 +109,6 @@ describe('repairLibrary', () => {
     await session.syncNow();
     const other = await openLibrary({ adapter, store: new MemoryLocalStore(), autoSync: false });
     await other.syncNow();
-    expect(other.getView().assets.get(id)?.originalStatus).toBe('missing');
+    expect(other.getView().assets.get(readId(id))?.originalStatus).toBe('missing');
   });
 });

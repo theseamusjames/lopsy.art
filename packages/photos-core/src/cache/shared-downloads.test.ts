@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { abortedError } from '../storage/signals';
+import { abortedError } from '../core/signals';
 import { SharedDownloads } from './shared-downloads';
 
 /** A download that ends with 'aborted' only when its signal fires, else when `finish` is called. */

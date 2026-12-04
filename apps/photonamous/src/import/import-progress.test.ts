@@ -4,6 +4,8 @@ import { testItem } from './test-items';
 import { noPreviewNote } from '@lopsy/photos-core/import/browser-decode';
 import { makeAsset, makeView } from '../library/test-fixtures';
 import { cleanEndToast, endedCleanly, estimateLeft, importedPairHalves, importHeadline, importStats, unshownWords } from './import-progress';
+import { readId } from '@lopsy/photos-core/core/id';
+import type { AssetId } from '@lopsy/photos-core/library/types';
 
 function item(state: ImportItem['state'], byteSize: number, sentBytes = 0): ImportItem {
   return testItem(state, { id: `${state}-${byteSize}`, fileName: 'x.jpg', byteSize, sentBytes });
@@ -97,7 +99,7 @@ describe('photos imported without a preview', () => {
 
 describe('a finished import', () => {
   const raw = makeAsset('raw', { format: 'raf', fileName: 'a.raf' });
-  const jpeg = makeAsset('jpeg', { pairedWith: 'raw' });
+  const jpeg = makeAsset('jpeg', { pairedWith: readId<AssetId>('raw') });
   const assets = makeView([raw, jpeg]).assets;
   const doneAs = (assetId: string): ImportItem => testItem('done', { byteSize: 100, sentBytes: 100, id: assetId, assetId });
 

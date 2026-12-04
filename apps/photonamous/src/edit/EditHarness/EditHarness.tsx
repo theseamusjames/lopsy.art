@@ -4,7 +4,7 @@ import type { CameraProfileStore } from '../camera-profile-import';
 import { cameraProfileId, type CameraProfileRef } from '@lopsy/photos-core/library/camera-profiles';
 import type { Recipe } from '@lopsy/photos-core/library/recipe';
 import type { Asset, Preset, PreviewRef, Version } from '@lopsy/photos-core/library/types';
-import { DEFAULT_EXPORT_SETTINGS, type ExportSettings } from '@lopsy/photos-core/export/types';
+import { DEFAULT_EXPORT_SETTINGS, type ExportSettings } from '@lopsy/photos-core/export/settings';
 import { createEngineExportRenderer, type EngineRenderer, type ExportPreview, type ExportPreviewOptions } from '../../engine/export-renderer';
 import { drawWatermark, type PlacedWatermark } from '../../engine/watermark-canvas';
 import type { ExportWatermark } from '@lopsy/photos-core/export/watermark';
@@ -19,6 +19,7 @@ import { EMPTY_HARNESS, currentPhoto, currentVersion, harnessReducer } from './h
 import { photoAccept } from '@lopsy/photos-core/library/formats';
 import styles from './EditHarness.module.css';
 import { useHarnessPrintShelf } from './harness-print-profiles';
+import { readId } from '@lopsy/photos-core/core/id';
 
 const PHOTO_ACCEPT = photoAccept();
 
@@ -66,7 +67,7 @@ declare global {
 }
 
 function previewRef(hash: string, blob: Blob): PreviewRef {
-  return { fileId: `preview-${hash}-${blob.size}`, recipeHash: hash, pipeline: PIPELINE_VERSION, width: 0, height: 0 };
+  return { fileId: readId(`preview-${hash}-${blob.size}`), recipeHash: hash, pipeline: PIPELINE_VERSION, width: 0, height: 0 };
 }
 
 const OPENABLE = /\.(raf|dng|arw|cr2|nef|jpe?g|png|webp|avif|heic|heif|hif|jxl)$/i;
@@ -98,7 +99,7 @@ export function EditHarness() {
       read: async (ref) => files.get(ref.id)?.bytes ?? new Uint8Array(),
       add: async (bytes, info) => {
         const id = await cameraProfileId(bytes);
-        const ref: CameraProfileRef = files.get(id)?.ref ?? { id, name: info.name, cameraModel: info.cameraModel, fileId: `harness-${id}`, size: bytes.length };
+        const ref: CameraProfileRef = files.get(id)?.ref ?? { id, name: info.name, cameraModel: info.cameraModel, fileId: readId(`harness-${id}`), size: bytes.length };
         files.set(id, { ref, bytes });
         return ref;
       },
@@ -187,7 +188,7 @@ export function EditHarness() {
       const format = formatOf(file.name, file.type);
       if (!format || format === 'lopsy') continue;
       counter.current += 1;
-      const asset = harnessAsset(`harness-${counter.current}`, file.name, file.size, format, file.type, HARNESS_ISO);
+      const asset = harnessAsset(readId(`harness-${counter.current}`), file.name, file.size, format, file.type, HARNESS_ISO);
       assets.push(asset);
       byId.set(asset.id, file);
       if (format === 'jpeg' || format === 'png' || format === 'webp' || format === 'avif') thumbs.set(asset.id, URL.createObjectURL(file));
@@ -338,7 +339,7 @@ export function EditHarness() {
           onSavePreset={(name, recipe, groups) => {
             counter.current += 1;
             const preset: Preset = {
-              id: `harness-preset-${counter.current}`,
+              id: readId(`harness-preset-${counter.current}`),
               name,
               groups: [...groups],
               values: pickGroups(recipe, groups),

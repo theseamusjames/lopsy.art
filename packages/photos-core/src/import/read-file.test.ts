@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { sha256Hex, sha256OfBlob, sha256OfBlobHere } from './hash';
+import { sha256Hex } from '../storage/content-hash';
+import { sha256OfBlob, sha256OfBlobHere } from './hash';
 import { ByteBudget, readFile } from './pipeline';
-import { Sha256 } from './sha256';
+import { Sha256 } from '../storage/sha256';
 import { buildJpeg, buildTiff } from './test-support/builders';
 
 function noise(length: number, seed = 7): Uint8Array<ArrayBuffer> {

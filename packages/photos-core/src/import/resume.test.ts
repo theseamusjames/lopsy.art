@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { itemMessage } from './item';
-import { StorageError } from '../storage/errors';
-import { sha256Hex } from './hash';
+import { StorageError } from '../core/errors';
+import { sha256Hex } from '../storage/content-hash';
 import { InProcessImportLocks } from './claim-locks';
 import { DEFAULT_LEASE_MS, resumeImports, startImport, uploadResumeKey } from './importer';
 import type { ImportContext } from './importer';
@@ -11,6 +11,8 @@ import { buildJpeg, buildTiff } from './test-support/builders';
 import { FakeLibrarySession } from './test-support/fake-session';
 import { TestMemoryAdapter } from './test-support/memory-adapter';
 import type { ImportJob, PreviewRenderer } from './types';
+import { readId } from '../core/id';
+import type { FileId } from '../storage/types';
 
 const DAY = new Date(2026, 10, 18, 12);
 
@@ -116,7 +118,7 @@ describe('resumable imports', () => {
     adapter.hooks = {};
     const content = await staging.get(reached.stagingKey ?? '');
     if (!content) throw new Error('not staged');
-    const folderId = originalsOf()[0]?.parentId ?? '';
+    const folderId = originalsOf()[0]?.parentId ?? readId<FileId>('');
     await adapter.createFile(
       {
         parentId: folderId,
@@ -163,7 +165,7 @@ describe('resumable imports', () => {
     // Only the copy still waiting to upload stays staged, and its job stays queued.
     expect(await staging.list()).toHaveLength(1);
     expect(queueStore.jobs.size).toBe(1);
-    expect(adapter.resumeKeys).toContain(uploadResumeKey(session.libraryId, result.items[1]?.assetId ?? ''));
+    expect(adapter.resumeKeys).toContain(uploadResumeKey(session.libraryId, result.items[1]?.assetId ?? readId('')));
   });
 
   it('runs unstaged, with a note, when staging has no room', async () => {
