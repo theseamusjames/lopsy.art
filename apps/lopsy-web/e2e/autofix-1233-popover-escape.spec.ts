@@ -76,7 +76,7 @@ test.describe('#1233 Escape closes options-bar colour popovers', () => {
     if (await addFill.isVisible()) {
       await addFill.click();
     } else {
-      await options.locator('[aria-label^="Color: rgb("]').first().click();
+      await options.locator('[aria-label^="Fill color: rgb("]').click();
     }
     const hex = page.locator('[aria-label="Hex color"]');
     await expect(hex).toBeVisible();

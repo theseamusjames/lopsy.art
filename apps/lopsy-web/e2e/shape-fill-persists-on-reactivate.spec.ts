@@ -163,14 +163,14 @@ test.describe('Shape tool fill color persists on re-activation (#424)', () => {
 
     // The options-bar Fill swatch must visually still show crimson, not
     // gold. The ColorSwatch button has an aria-label like
-    // "Color: rgb(r, g, b)" — read that directly.
+    // "Fill color: rgb(r, g, b)" — read that directly.
     const swatchLabel = await page.evaluate(() => {
       const fillLabel = Array.from(document.querySelectorAll('span'))
         .find((el) => el.textContent === 'Fill');
       if (!fillLabel) return null;
       const group = fillLabel.nextElementSibling as HTMLElement | null;
       if (!group) return null;
-      const swatch = group.querySelector('button[aria-label^="Color:"]');
+      const swatch = group.querySelector('button[aria-label^="Fill color:"]');
       if (!swatch) return null;
       return swatch.getAttribute('aria-label');
     });
