@@ -252,8 +252,15 @@ export class PreviewRefresher {
   private readonly signInWait = new Map<VersionId, string>();
   /** Versions whose new previews wait to be stored (`isWaiting`), as of the last scan. */
   private readonly uploadWait = new Set<VersionId>();
-  /** The version the next pump would render (none while paused): its tile says it is updating, as the one rendering's does. */
-  private upNext: VersionId | null = null;
+  /**
+   * The versions next in line (none while paused), whose tiles say they
+   * are updating as the one rendering's does: while one renders, the one
+   * after it; between renders, the next two. So a tile's mark changes when
+   * a preview lands, never as a render starts: a change painted then waits
+   * on the GPU behind the render, and the page's next frame waits with it
+   * (a 40 to 80 ms frame each time).
+   */
+  private upNext: ReadonlySet<VersionId> = new Set();
   private unsubscribeSignIn: (() => void) | null = null;
   /** Versions a tile on screen shows, with how many tiles do. */
   private readonly wanted = new Map<VersionId, number>();
@@ -348,7 +355,7 @@ export class PreviewRefresher {
     if (this.retrying.has(versionId)) return 'retrying';
     if (this.signInWait.has(versionId)) return 'sign-in';
     if (this.uploadWait.has(versionId)) return 'upload';
-    if (this.upNext === versionId) return 'next';
+    if (this.upNext.has(versionId)) return 'next';
     return this.pending.has(versionId) ? 'queued' : null;
   }
 
@@ -369,16 +376,9 @@ export class PreviewRefresher {
    */
   want(versionId: VersionId): () => void {
     this.wanted.set(versionId, (this.wanted.get(versionId) ?? 0) + 1);
-    if (this.pending.has(versionId)) {
-      // It goes next unless a tile shown before it is waiting too. Only then are the tiles told: a tile that comes on
-      // screen while scrolling costs a map read, not a pass over the queue.
-      const ahead = this.upNext !== null && this.wanted.has(this.upNext) && this.pending.has(this.upNext);
-      if (!ahead && !this.options.isPaused()) {
-        this.upNext = versionId;
-        for (const listener of this.listeners) listener();
-      }
-      this.queuePump();
-    } else this.queueScan();
+    // Its tile says it is next once a preview lands (`update`), not now: nothing is painted for it while a render may run.
+    if (this.pending.has(versionId)) this.queuePump();
+    else this.queueScan();
     let released = false;
     return () => {
       if (released) return;
@@ -464,7 +464,7 @@ export class PreviewRefresher {
 
   private update(): void {
     const paused = this.options.isPaused();
-    this.upNext = paused || this.stopped ? null : (this.choose(this.now()).pick?.versionId ?? null);
+    this.upNext = paused || this.stopped ? new Set() : this.nextInLine();
     const next: PreviewRefreshProgress = {
       pending: this.pending.size + (this.current ? 1 : 0),
       paused,
@@ -478,6 +478,16 @@ export class PreviewRefresher {
     const same = (Object.keys(next) as (keyof PreviewRefreshProgress)[]).every((key) => was[key] === next[key]);
     if (!same) this.progress = next;
     for (const listener of this.listeners) listener();
+  }
+
+  /** The next in line: one while a render runs, two between renders (`upNext`). */
+  private nextInLine(): ReadonlySet<VersionId> {
+    const now = this.now();
+    const first = this.choose(now).pick?.versionId;
+    if (first === undefined) return new Set();
+    if (this.current) return new Set([first]);
+    const second = this.choose(now, first).pick?.versionId;
+    return new Set(second === undefined ? [first] : [first, second]);
   }
 
   /** Refills the budget for the time gone by. */
@@ -526,8 +536,9 @@ export class PreviewRefresher {
    * first nobody else holds, one edited here first; and, when another
    * device holds every one, when the soonest of those claims ends.
    */
-  private choose(now: number): { readonly pick: Pick | null; readonly claimEnds: number } {
+  private choose(now: number, after?: VersionId): { readonly pick: Pick | null; readonly claimEnds: number } {
     for (const versionId of this.wanted.keys()) {
+      if (versionId === after) continue;
       const hash = this.pending.get(versionId);
       if (hash !== undefined) return { pick: { versionId, hash, background: false }, claimEnds: Number.POSITIVE_INFINITY };
     }
@@ -537,6 +548,7 @@ export class PreviewRefresher {
     let here: Pick | null = null;
     let claimEnds = Number.POSITIVE_INFINITY;
     for (const [versionId, hash] of this.pending) {
+      if (versionId === after) continue;
       const version = view.versions.get(versionId);
       if (!version) continue;
       const claim = this.claimOf(version, now);

@@ -556,16 +556,31 @@ describe('what each version is doing, as its tile and the panel say it', () => {
     expect(h.refresher.stateOf(started[0] as VersionId)).toBe('rendering');
     expect(ids.filter((id) => h.refresher.stateOf(id) === 'next')).toHaveLength(1);
     expect(ids.filter((id) => h.refresher.stateOf(id) === 'queued')).toHaveLength(3);
-    // A tile that comes on screen goes next.
+    // A tile's mark changes only when a preview lands, never as a render starts (a change painted then waits on the
+    // GPU behind the render): every notice that turns a tile from out of date to updating also brings one up to date.
+    const seen: (typeof states)[] = [];
+    h.refresher.subscribe(() => seen.push(ids.map((id) => tileOf(h, session, id))));
+    // A tile that comes on screen goes next once the render under way is done, not before.
     const last = ids[4] as VersionId;
     h.refresher.want(last);
     await h.settle();
-    expect(h.refresher.stateOf(last)).toBe('next');
-    for (let i = 0; i < 5; i++) {
+    expect(h.refresher.stateOf(last)).toBe('queued');
+    release.shift()?.();
+    await h.settle();
+    expect(started[1]).toBe(last);
+    expect(h.refresher.stateOf(last)).toBe('rendering');
+    for (let i = 0; i < 4; i++) {
       release.shift()?.();
       await h.settle();
     }
     expect(ids.map((id) => tileOf(h, session, id))).toEqual(['current', 'current', 'current', 'current', 'current']);
+    let before = states;
+    for (const now of seen) {
+      const turned = now.some((s, i) => s === 'updating' && before[i] === 'out-of-date');
+      const landed = now.some((s, i) => s === 'current' && before[i] !== 'current');
+      if (turned) expect(landed, `${before.join()} → ${now.join()}`).toBe(true);
+      before = now;
+    }
   });
 
   it('a version retrying after a failure that passes shows as failed with why, and is counted', async () => {
