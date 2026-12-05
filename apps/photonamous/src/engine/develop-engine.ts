@@ -181,6 +181,7 @@ import { uploadPicture, uploadRect } from './raw/pixel-upload';
 import { rawLoadPath } from './raw/raw-format';
 import { subscribeCameraProfiles } from './camera-profiles';
 import { exportEncoder } from './encode/export-encoder';
+import { previewEncoder } from './encode/preview-encoder';
 import type { PictureAssembly } from './encode/encode-client';
 import { MONOCHROME_PROFILE_ID } from './profiles';
 
@@ -1971,8 +1972,12 @@ class PhotoEngine implements DevelopEngine {
         if (!image || this.isDisposed) throw new Error('No photo is loaded');
         const outs = maxSizes.map((max) => limitSize(image, max));
         const drawn = this.draws.drawAtSizes(outs);
+        // Encoded in a worker (preview-encoder.ts): on the page, the wait for the GPU and the encode cost a frame or more each.
         return Promise.all(
-          outs.map((out, i) => drawn[i]?.convertToBlob({ type: JPEG_MIME, quality }) ?? this.exports.encodeFromPng16(out, JPEG_MIME, quality)),
+          outs.map((out, i) => {
+            const canvas = drawn[i];
+            return canvas ? previewEncoder.encode(canvas, { type: JPEG_MIME, quality, colorSpace: 'srgb' }) : this.exports.encodeFromPng16(out, JPEG_MIME, quality);
+          }),
         );
       }, source === 'load'),
     ));

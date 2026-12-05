@@ -83,6 +83,22 @@ describe('signInAdapter', () => {
     await expect(reading).rejects.toMatchObject({ code: 'aborted' });
   });
 
+  it('without waiting for sign-in, throws a refusal at once and still asks for Reconnect', async () => {
+    const adapter = new MemoryAdapter();
+    const root = await adapter.getRoot();
+    const file = await adapter.createFile({ parentId: root.id, name: 'a', mimeType: 'text/plain' }, new Blob(['a']));
+    const gate = testGate();
+    const storage = signInAdapter(adapter, gate, () => null, { waitForSignIn: false });
+    adapter.failNext('readContent', new StorageError('auth', 'Token expired'));
+    await expect(storage.readContent(file.id)).rejects.toMatchObject({ code: 'auth' });
+    expect(gate.needed).toBe(1);
+    // Signed in again, the same call goes through; writes are still refused while the library may not change.
+    gate.give();
+    expect(await (await storage.readContent(file.id)).text()).toBe('a');
+    const refusing = signInAdapter(adapter, gate, () => 'Read only', { waitForSignIn: false });
+    await expect(refusing.createFolder(root.id, 'A')).rejects.toBeInstanceOf(WriteRefusedError);
+  });
+
   it('keeps optional methods optional', () => {
     const storage = signInAdapter(new MemoryAdapter(), null, () => null);
     // The UI offers sharing only where the storage has it (ExportShare).

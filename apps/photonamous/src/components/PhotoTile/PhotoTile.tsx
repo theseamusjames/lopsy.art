@@ -1,7 +1,8 @@
 import { memo, type MouseEvent } from 'react';
-import { Copy, Images, Layers, Paintbrush, SlidersHorizontal, TriangleAlert } from 'lucide-react';
+import { Copy, History, ImageOff, Images, Layers, Paintbrush, SlidersHorizontal, TriangleAlert } from 'lucide-react';
 import type { AssetId } from '@lopsy/photos-core/library/types';
-import { useAwaitsPreviews, useFindResult, useLibrarySelector, usePreviewUrl, usePairPartners } from '../../app/hooks';
+import { useFindResult, useLibrarySelector, usePreviewState, usePreviewUrl, usePairPartners } from '../../app/hooks';
+import { showErrorToast } from '../../app/toasts';
 import { useUi } from '../../app/store';
 import { editItem } from '../../app/commands';
 import { writeDraggedIds } from '../../app/drag';
@@ -45,6 +46,14 @@ function pictureShape(thumb: { width: number; height: number } | null, asset: { 
   return { ratio: `${width} / ${height}`, tall: height > width };
 }
 
+/** What a tile's preview mark is called, as its accessible name and the tile's own name say it. */
+const PREVIEW_WORDS = { updating: 'Updating', 'out-of-date': 'Preview out of date', failed: 'Preview not updated' } as const;
+
+/** The out-of-date mark's tooltip: why it waits, or that it waits its turn. */
+function outOfDateTitle(reason: string | null): string {
+  return `Out of date. ${reason ?? 'This picture waits its turn to be updated to show its edits.'}`;
+}
+
 function stars(n: number): string {
   return `${n} star${n === 1 ? '' : 's'}`;
 }
@@ -66,7 +75,7 @@ export const PhotoTile = memo(function PhotoTile({ itemId, column, index, loads,
   // The camera's own picture beside the RAW: a JPEG, or a HEIF (Fujifilm's and Sony's RAW+HEIF).
   const partnerIsHeif = useLibrarySelector((v) => (partnerId === undefined ? false : v.assets.get(partnerId)?.format === 'heic'));
   const url = usePreviewUrl(version?.thumb ?? null, 'thumb', { position: index, load: loads });
-  const updating = useAwaitsPreviews(version);
+  const preview = usePreviewState(version);
   if (!asset || !version) return null;
   const isVersionTile = ownVersionId !== null;
   // A photo tile shows the primary version, so for either tile this is whether the version shown has edits.
@@ -78,6 +87,8 @@ export const PhotoTile = memo(function PhotoTile({ itemId, column, index, loads,
   const labelWords = asset.label ? `${LABEL_NAMES[asset.label]} label` : null;
   const inner = tabbable ? 0 : -1;
   const shape = pictureShape(version.thumb, asset);
+  const previewWords = preview.state === 'current' ? null : PREVIEW_WORDS[preview.state];
+  const failedWhy = preview.reason ?? 'The photo could not be rendered.';
 
   // What a screen reader says when the tile gets focus. It reads the tile's visible text in the order it is drawn (the
   // picture's name, the label, the stars, then each badge as its button names it), so what is heard and what speech
@@ -92,7 +103,7 @@ export const PhotoTile = memo(function PhotoTile({ itemId, column, index, loads,
     paired ? `RAW+${pairedPicture}` : null,
     isVersionTile ? version.name : versions > 1 ? `${versions} versions` : null,
     edited ? 'Edited' : null,
-    updating ? 'Updating' : null,
+    previewWords,
     asset.setAside ? 'Dropped' : null,
   ]
     .filter((part): part is string => part !== null)
@@ -113,7 +124,8 @@ export const PhotoTile = memo(function PhotoTile({ itemId, column, index, loads,
       data-item-id={itemId}
       data-rating={asset.rating}
       data-edited={edited}
-      data-updating={updating}
+      data-updating={preview.state === 'updating'}
+      data-preview-state={preview.state}
       data-preview-hash={version?.thumb?.recipeHash ?? ''}
       title={isVersionTile ? `${asset.fileName} (${version.name})` : asset.fileName}
       draggable
@@ -133,7 +145,7 @@ export const PhotoTile = memo(function PhotoTile({ itemId, column, index, loads,
         ) : (
           <div className={styles.placeholder} data-tall={shape.tall} style={{ '--picture-shape': shape.ratio } as React.CSSProperties} />
         )}
-        {updating && (
+        {preview.state === 'updating' && (
           <span className={styles.updating} role="img" aria-label="Updating" title="Updating this picture to show its edits">
             <span className={styles.spinner} />
           </span>
@@ -218,6 +230,24 @@ export const PhotoTile = memo(function PhotoTile({ itemId, column, index, loads,
                 {versions}
               </button>
             )
+          )}
+          {preview.state === 'out-of-date' && (
+            <span className={`${styles.badge} ${styles.stale}`} role="img" aria-label={PREVIEW_WORDS['out-of-date']} title={outOfDateTitle(preview.reason)}>
+              <History size={11} />
+            </span>
+          )}
+          {preview.state === 'failed' && (
+            <button
+              type="button"
+              className={`${styles.badge} ${styles.failed}`}
+              tabIndex={inner}
+              aria-label={`${PREVIEW_WORDS.failed}: ${failedWhy}`}
+              title={`The preview could not be updated to show its edits. ${failedWhy}`}
+              {...press(() => showErrorToast(`${asset.fileName}: its preview could not be updated to show its edits. ${failedWhy}`))}
+            >
+              <ImageOff size={11} />
+              Not updated
+            </button>
           )}
           {edited && (
             <span className={`${styles.badge} ${styles.edited}`} role="img" aria-label="Edited" title="Edited">

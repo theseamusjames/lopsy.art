@@ -7,7 +7,7 @@ import { NoopLibraryLock } from '@lopsy/photos-core/library/lock';
 import { recipeHash, DEFAULT_RECIPE, PIPELINE_VERSION } from '@lopsy/photos-core/library/recipe';
 import { isPreviewCurrent } from '@lopsy/photos-core/library/pipeline';
 import { legacyRecipeHash } from '@lopsy/photos-core/library/legacy-preview-hash';
-import { PreviewRefresher, staleVersions, type PreviewRefresherOptions } from './preview-refresh';
+import { awaitsPreviews, PreviewRefresher, previewTileState, SIGN_IN_REASON, staleVersions, UPLOAD_REASON, type PreviewRefresherOptions } from './preview-refresh';
 import { FakeSession } from './fake/fake-session';
 import { StorageError } from '@lopsy/photos-core/core/errors';
 import { recipeOf } from '@lopsy/photos-core/test-support/recipe';
@@ -468,5 +468,181 @@ describe('background previews on demand (review 2.6)', () => {
     c.timers.shift()?.task();
     await h.settle();
     expect(h.renders).toHaveLength(2);
+  });
+});
+
+describe('what each version is doing, as its tile and the panel say it', () => {
+  /** A photo with `count` extra versions, each with its own edit. */
+  async function versions(count: number): Promise<{ session: LibrarySession; ids: VersionId[] }> {
+    const { session, assetId } = await library();
+    const ids: VersionId[] = [];
+    for (let i = 0; i < count; i++) ids.push(session.createVersion(readId(assetId), `V${i}`, recipeOf({ tone: { exposure: (i + 1) / 10 } })));
+    return { session, ids };
+  }
+
+  /** The storage's sign-in, in the test's hands. */
+  function signInWatch() {
+    const listeners = new Set<() => void>();
+    const watch = {
+      needed: false,
+      isNeeded: () => watch.needed,
+      subscribe(listener: () => void) {
+        listeners.add(listener);
+        return () => {
+          listeners.delete(listener);
+        };
+      },
+      signedIn() {
+        watch.needed = false;
+        for (const l of listeners) l();
+      },
+    };
+    return watch;
+  }
+
+  const tileOf = (h: Harness, session: LibrarySession, id: VersionId) => {
+    const version = session.getView().versions.get(id);
+    return previewTileState(version !== undefined && awaitsPreviews(session.getView(), version), h.refresher.stateOf(id));
+  };
+
+  it('a render refused for sign-in sets its version aside, the queue goes on, and it is tried again once signed in', async () => {
+    const { session, ids } = await versions(3);
+    const [refused, second, third] = ids as [VersionId, VersionId, VersionId];
+    const watch = signInWatch();
+    const rendered: VersionId[] = [];
+    watch.needed = true;
+    const h = harness(
+      session,
+      async (_asset, version) => {
+        if (version.id === refused && watch.needed) throw new StorageError('auth', 'Google Drive needs reconnecting');
+        rendered.push(version.id);
+        return { thumb: new Blob(['t']), screen: new Blob(['s']) };
+      },
+      // Sign-in refusals were transient before: they must not be retried on a timer now.
+      { signIn: watch, isTransient: (error) => error instanceof StorageError },
+    );
+    h.refresher.want(refused);
+    await h.settle();
+    // Not waited on, not failed, not on a timer: set aside, and the others were made meanwhile.
+    expect(rendered).toEqual([second, third]);
+    expect(h.refresher.stateOf(refused)).toBe('sign-in');
+    expect(h.refresher.reasonOf(refused)).toBe(SIGN_IN_REASON);
+    expect(h.refresher.getProgress()).toMatchObject({ pending: 0, failed: 0, retrying: 0, waitingSignIn: 1 });
+    expect(tileOf(h, session, refused)).toBe('out-of-date');
+    // Another library change does not try it again while sign-in is needed.
+    session.setMarks([session.getView().versions.get(refused)?.assetId ?? readId<AssetId>('')], { rating: 2 });
+    await h.settle();
+    expect(rendered).toEqual([second, third]);
+    watch.signedIn();
+    await h.settle();
+    expect(rendered).toEqual([second, third, refused]);
+    expect(h.refresher.getProgress()).toMatchObject({ pending: 0, waitingSignIn: 0 });
+    expect(tileOf(h, session, refused)).toBe('current');
+  });
+
+  it('only the version rendering and the one next in line say they are updating; the rest are out of date', async () => {
+    const { session, ids } = await versions(5);
+    const release: (() => void)[] = [];
+    const started: VersionId[] = [];
+    const h = harness(session, (_asset, version) => {
+      started.push(version.id);
+      return new Promise((resolve) => release.push(() => resolve({ thumb: new Blob(['t']), screen: new Blob(['s']) })));
+    });
+    await h.settle();
+    const states = ids.map((id) => tileOf(h, session, id));
+    expect(states.filter((s) => s === 'updating')).toHaveLength(2);
+    expect(states.filter((s) => s === 'out-of-date')).toHaveLength(3);
+    expect(started).toHaveLength(1);
+    expect(h.refresher.stateOf(started[0] as VersionId)).toBe('rendering');
+    expect(ids.filter((id) => h.refresher.stateOf(id) === 'next')).toHaveLength(1);
+    expect(ids.filter((id) => h.refresher.stateOf(id) === 'queued')).toHaveLength(3);
+    // A tile's mark changes only when a preview lands, never as a render starts (a change painted then waits on the
+    // GPU behind the render): every notice that turns a tile from out of date to updating also brings one up to date.
+    const seen: (typeof states)[] = [];
+    h.refresher.subscribe(() => seen.push(ids.map((id) => tileOf(h, session, id))));
+    // A tile that comes on screen goes next once the render under way is done, not before.
+    const last = ids[4] as VersionId;
+    h.refresher.want(last);
+    await h.settle();
+    expect(h.refresher.stateOf(last)).toBe('queued');
+    release.shift()?.();
+    await h.settle();
+    expect(started[1]).toBe(last);
+    expect(h.refresher.stateOf(last)).toBe('rendering');
+    for (let i = 0; i < 4; i++) {
+      release.shift()?.();
+      await h.settle();
+    }
+    expect(ids.map((id) => tileOf(h, session, id))).toEqual(['current', 'current', 'current', 'current', 'current']);
+    let before = states;
+    for (const now of seen) {
+      const turned = now.some((s, i) => s === 'updating' && before[i] === 'out-of-date');
+      const landed = now.some((s, i) => s === 'current' && before[i] !== 'current');
+      if (turned) expect(landed, `${before.join()} → ${now.join()}`).toBe(true);
+      before = now;
+    }
+  });
+
+  it('a version retrying after a failure that passes shows as failed with why, and is counted', async () => {
+    const { session, ids } = await versions(1);
+    const id = ids[0] as VersionId;
+    const h = harness(
+      session,
+      async () => {
+        throw new StorageError('network', 'Failed to fetch');
+      },
+      { isTransient: (error) => error instanceof StorageError && error.retryable, retryMs: [10, 120_000], setTimer: () => () => {} },
+    );
+    await h.settle();
+    expect(h.refresher.stateOf(id)).toBe('retrying');
+    expect(h.refresher.reasonOf(id)).toBe('Google Drive could not be reached. It is tried again in a moment.');
+    expect(h.refresher.getProgress()).toMatchObject({ pending: 0, retrying: 1, failed: 0 });
+    expect(tileOf(h, session, id)).toBe('failed');
+  });
+
+  it('a failed render says why; previews made and waiting to be stored are counted and out of date', async () => {
+    const { session, ids } = await versions(2);
+    const [broken, waiting] = ids as [VersionId, VersionId];
+    const h = harness(
+      session,
+      async (_asset, version) => {
+        if (version.id === broken) throw new Error('This RAW file uses a compression this app does not read');
+        return { thumb: new Blob(['t']), screen: new Blob(['s']) };
+      },
+      { isWaiting: (versionId) => versionId === waiting },
+    );
+    await h.settle();
+    expect(h.refresher.stateOf(broken)).toBe('failed');
+    expect(h.refresher.reasonOf(broken)).toBe('This RAW file uses a compression this app does not read.');
+    expect(tileOf(h, session, broken)).toBe('failed');
+    expect(h.refresher.stateOf(waiting)).toBe('upload');
+    expect(h.refresher.reasonOf(waiting)).toBe(UPLOAD_REASON);
+    expect(tileOf(h, session, waiting)).toBe('out-of-date');
+    expect(h.refresher.getProgress()).toMatchObject({ pending: 0, failed: 1, waitingUpload: 1 });
+  });
+
+  it('keeps one progress object while nothing in it changes', async () => {
+    const { session } = await versions(1);
+    const h = harness(session);
+    await h.settle();
+    const before = h.refresher.getProgress();
+    h.refresher.refresh();
+    await h.settle();
+    expect(h.refresher.getProgress()).toBe(before);
+  });
+});
+
+describe('previewTileState', () => {
+  it('is current unless the version awaits previews, and updating only while rendering or next', () => {
+    expect(previewTileState(false, null)).toBe('current');
+    expect(previewTileState(false, 'failed')).toBe('current');
+    expect(previewTileState(true, 'rendering')).toBe('updating');
+    expect(previewTileState(true, 'next')).toBe('updating');
+    expect(previewTileState(true, 'queued')).toBe('out-of-date');
+    expect(previewTileState(true, null)).toBe('out-of-date');
+    expect(previewTileState(true, 'sign-in')).toBe('out-of-date');
+    expect(previewTileState(true, 'upload')).toBe('out-of-date');
+    expect(previewTileState(true, 'retrying')).toBe('failed');
+    expect(previewTileState(true, 'failed')).toBe('failed');
   });
 });

@@ -25,11 +25,21 @@ describe('describeDownload', () => {
 });
 
 describe('describePreviewRefresh', () => {
+  const none = { pending: 0, paused: false, failed: 0, retrying: 0, waitingSignIn: 0, waitingUpload: 0 };
+
   it('says how many previews are being updated', () => {
-    expect(describePreviewRefresh({ pending: 0, paused: false, failed: 0 })).toBeNull();
-    expect(describePreviewRefresh({ pending: 3, paused: false, failed: 0 })).toBe('3 previews to update.');
-    expect(describePreviewRefresh({ pending: 1, paused: true, failed: 0 })).toBe('1 preview to update after editing.');
-    expect(describePreviewRefresh({ pending: 0, paused: false, failed: 2 })).toBe('2 could not be updated.');
+    expect(describePreviewRefresh(none)).toBeNull();
+    expect(describePreviewRefresh({ ...none, pending: 3 })).toBe('3 previews to update.');
+    expect(describePreviewRefresh({ ...none, pending: 1, paused: true })).toBe('1 preview to update after editing.');
+    expect(describePreviewRefresh({ ...none, failed: 2 })).toBe('2 could not be updated.');
+  });
+
+  it('counts the versions set aside, and says first and plainly when previews wait for sign-in', () => {
+    expect(describePreviewRefresh({ ...none, retrying: 2 })).toBe('2 to try again shortly.');
+    expect(describePreviewRefresh({ ...none, waitingUpload: 1 })).toBe('1 made and waiting to be stored.');
+    expect(describePreviewRefresh({ ...none, pending: 1200, waitingSignIn: 3, retrying: 1, waitingUpload: 4, failed: 1 })).toBe(
+      '3 previews waiting for Google Drive sign-in: use Reconnect Google Drive to carry on. 1,200 previews to update. 1 to try again shortly. 4 made and waiting to be stored. 1 could not be updated.',
+    );
   });
 });
 
@@ -69,8 +79,10 @@ describe('announcements', () => {
     expect(downloadAnnouncement({ ...base, state: 'running' })).toBe('Downloading originals…');
     expect(downloadAnnouncement({ ...base, done: 301, state: 'running' })).toBe('Downloading originals…');
     expect(downloadAnnouncement({ ...base, state: 'paused' })).toBe('Paused: 300 of 1,200 originals on this device');
-    expect(previewAnnouncement({ pending: 3, paused: false, failed: 0 })).toBe('Updating previews…');
-    expect(previewAnnouncement({ pending: 2, paused: false, failed: 0 })).toBe('Updating previews…');
-    expect(previewAnnouncement({ pending: 0, paused: false, failed: 2 })).toBe('2 could not be updated.');
+    const none = { pending: 0, paused: false, failed: 0, retrying: 0, waitingSignIn: 0, waitingUpload: 0 };
+    expect(previewAnnouncement({ ...none, pending: 3 })).toBe('Updating previews…');
+    expect(previewAnnouncement({ ...none, pending: 2 })).toBe('Updating previews…');
+    expect(previewAnnouncement({ ...none, failed: 2 })).toBe('2 could not be updated.');
+    expect(previewAnnouncement({ ...none, pending: 2, waitingSignIn: 1 })).toBe('Previews wait for Google Drive sign-in');
   });
 });

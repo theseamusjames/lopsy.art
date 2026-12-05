@@ -165,7 +165,7 @@ test.describe('Edit view on a Sony ARW', () => {
     await page.getByRole('button', { name: 'Presets', exact: true }).click();
     await page.getByRole('menu', { name: 'Presets' }).getByRole('menuitem', { name: 'Punchy' }).click();
     await expect(tile).not.toHaveAttribute('data-preview-hash', editedHash, { timeout: 120_000 });
-    await expect(tile.getByRole('img', { name: 'Updating' })).toHaveCount(0, { timeout: 60_000 });
+    await expect(tile).toHaveAttribute('data-preview-state', 'current', { timeout: 60_000 });
 
     // Export, original size, JPEG (the defaults): the size the library recorded.
     await page.getByRole('button', { name: /^Export 1/ }).click();

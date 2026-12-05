@@ -23,8 +23,18 @@
  * A render that failed for its recipe is not tried again until the recipe
  * changes, unless it failed for a reason that passes (`isTransient`: the
  * network, a busy storage): then it is tried again after a delay that
- * backs off. Previews rendered but waiting for storage (`isWaiting`, the
- * backend's upload queue) are not rendered again meanwhile.
+ * backs off. A render refused for sign-in (`signIn`: the backend reads
+ * for it without waiting for Reconnect) is set aside, the queue goes on
+ * with the versions that can be rendered (another version's files, an
+ * original on this device), and the set-aside ones are tried again once
+ * the person is signed in. Previews rendered but waiting for storage
+ * (`isWaiting`, the backend's upload queue) are not rendered again
+ * meanwhile.
+ *
+ * What is being done for each version is `stateOf` (and `reasonOf`),
+ * which the grid's tiles show: only the version rendering and the one
+ * next in line say they are updating; the rest of the queue is out of
+ * date.
  */
 
 import { isCameraProfileId } from '@lopsy/photos-core/library/camera-profiles';
@@ -32,6 +42,8 @@ import { cameraProfileById } from '../engine/camera-profiles';
 import { isDevelopable } from '../library/develop-source';
 import { isKnownUndecodable } from '../engine/browser-decode';
 import { isNewerPipeline, isPreviewCurrent } from '@lopsy/photos-core/library/pipeline';
+import { isSignInRefusal } from '@lopsy/photos-core/auth/sign-in-wait';
+import { isStorageError } from '@lopsy/photos-core/core/errors';
 import { recipeHash, type Recipe } from '@lopsy/photos-core/library/recipe';
 import type { Asset, LibraryView, PreviewRef, Version, VersionId } from '@lopsy/photos-core/library/types';
 import type { EditPreviews } from './backend';
@@ -113,7 +125,51 @@ export interface PreviewRefreshProgress {
   readonly paused: boolean;
   /** Versions whose render failed for their current recipe; tried again when it changes. */
   readonly failed: number;
+  /** Versions whose render failed for a reason that passes, waiting to be tried again. */
+  readonly retrying: number;
+  /** Versions set aside until the person signs in to the storage again. */
+  readonly waitingSignIn: number;
+  /** Versions whose new previews are made and wait on this device to be stored. */
+  readonly waitingUpload: number;
 }
+
+/**
+ * What the refresher is doing for one version whose previews are behind
+ * its recipe: rendering it, about to (next in line), waiting its turn
+ * (queued: in the background, or left to another device), set aside
+ * (retrying after a failure that passes, waiting for sign-in, made and
+ * waiting to be stored), or failed for this recipe.
+ */
+export type PreviewWork = 'rendering' | 'next' | 'queued' | 'retrying' | 'sign-in' | 'upload' | 'failed';
+
+/** Whether the storage's sign-in waits for the person (the backend's token source). */
+export interface SignInWatch {
+  isNeeded(): boolean;
+  subscribe(listener: () => void): () => void;
+}
+
+/** Why a render failed, as a sentence for the person on the photo's tile; never sent anywhere. */
+export function failureReason(error: unknown): string {
+  if (isSignInRefusal(error)) return SIGN_IN_REASON;
+  if (error instanceof TypeError || (isStorageError(error) && error.code === 'network')) return 'Google Drive could not be reached.';
+  if (isStorageError(error) && error.code === 'rate-limited') return 'Google Drive was busy.';
+  if (isStorageError(error) && error.code === 'not-found') return 'Its original could not be found in storage.';
+  const message = error instanceof Error ? error.message.trim() : '';
+  if (message === '') return 'The photo could not be rendered.';
+  return /[.!?]$/.test(message) ? message : `${message}.`;
+}
+
+/** When a version waiting `ms` after a failure that passes is tried again, as its tile says it. */
+function retryWords(ms: number): string {
+  if (ms < 60_000) return 'It is tried again in a moment.';
+  const minutes = Math.round(ms / 60_000);
+  return `It is tried again within ${minutes} minute${minutes === 1 ? '' : 's'}.`;
+}
+
+/** Why a version set aside for sign-in waits. */
+export const SIGN_IN_REASON = 'Waiting for you to sign in to Google Drive again.';
+/** Why a version whose previews are made waits. */
+export const UPLOAD_REASON = 'Its new preview is made and waits on this device to be stored.';
 
 /** Background renders: `burst` at once, then one every `everyMs`. */
 export interface RenderBudget {
@@ -142,6 +198,13 @@ export interface PreviewRefresherOptions {
   readonly isWaiting?: (versionId: VersionId, hash: string) => boolean;
   /** Whether a failed render may succeed later (the original could not be read for now); such a version is tried again. */
   readonly isTransient?: (error: unknown) => boolean;
+  /**
+   * The storage's sign-in. Given, a render refused for sign-in sets its
+   * version aside (not failed, not retried on a timer) and the queue goes
+   * on; the versions set aside are tried again once sign-in is no longer
+   * needed. Without it a sign-in refusal is like any other failure.
+   */
+  readonly signIn?: SignInWatch;
   /** Delays before trying a transient failure again; the last repeats. */
   readonly retryMs?: readonly number[];
   readonly setTimer?: (task: () => void, ms: number) => () => void;
@@ -181,14 +244,29 @@ type Outcome = 'rendered' | 'reused' | 'skipped';
 
 export class PreviewRefresher {
   private readonly pending = new Map<VersionId, string>();
-  private readonly failed = new Map<VersionId, string>();
-  /** Versions whose render failed for a reason that passes: the hash, how many times, and the timer that tries again. */
-  private readonly retrying = new Map<VersionId, { readonly hash: string; readonly tries: number; cancel: (() => void) | null }>();
+  /** Versions whose render failed for their recipe (its hash), with why. */
+  private readonly failed = new Map<VersionId, { readonly hash: string; readonly reason: string }>();
+  /** Versions whose render failed for a reason that passes: the hash, how many times, why, and the timer that tries again. */
+  private readonly retrying = new Map<VersionId, { readonly hash: string; readonly tries: number; readonly reason: string; cancel: (() => void) | null }>();
+  /** Versions whose render was refused for sign-in, by hash: tried again once signed in. */
+  private readonly signInWait = new Map<VersionId, string>();
+  /** Versions whose new previews wait to be stored (`isWaiting`), as of the last scan. */
+  private readonly uploadWait = new Set<VersionId>();
+  /**
+   * The versions next in line (none while paused), whose tiles say they
+   * are updating as the one rendering's does: while one renders, the one
+   * after it; between renders, the next two. So a tile's mark changes when
+   * a preview lands, never as a render starts: a change painted then waits
+   * on the GPU behind the render, and the page's next frame waits with it
+   * (a 40 to 80 ms frame each time).
+   */
+  private upNext: ReadonlySet<VersionId> = new Set();
+  private unsubscribeSignIn: (() => void) | null = null;
   /** Versions a tile on screen shows, with how many tiles do. */
   private readonly wanted = new Map<VersionId, number>();
   private current: { readonly target: PreviewTarget; readonly controller: AbortController } | null = null;
   private readonly listeners = new Set<() => void>();
-  private progress: PreviewRefreshProgress = { pending: 0, paused: false, failed: 0 };
+  private progress: PreviewRefreshProgress = { pending: 0, paused: false, failed: 0, retrying: 0, waitingSignIn: 0, waitingUpload: 0 };
   private unsubscribe: (() => void) | null = null;
   private scanQueued = false;
   private cancelScanTimer: (() => void) | null = null;
@@ -218,6 +296,16 @@ export class PreviewRefresher {
   start(): void {
     this.stopped = false;
     this.unsubscribe ??= this.options.source.subscribe(() => this.queueScan());
+    const signIn = this.options.signIn;
+    if (signIn) this.unsubscribeSignIn ??= signIn.subscribe(() => this.onSignIn());
+    this.queueScan();
+  }
+
+  /** Signed in again: the versions set aside for it are tried again. */
+  private onSignIn(): void {
+    if (this.stopped || this.signInWait.size === 0 || this.options.signIn?.isNeeded() !== false) return;
+    this.signInWait.clear();
+    this.update();
     this.queueScan();
   }
 
@@ -225,8 +313,12 @@ export class PreviewRefresher {
     this.stopped = true;
     for (const retry of this.retrying.values()) retry.cancel?.();
     this.retrying.clear();
+    this.signInWait.clear();
+    this.uploadWait.clear();
     this.unsubscribe?.();
     this.unsubscribe = null;
+    this.unsubscribeSignIn?.();
+    this.unsubscribeSignIn = null;
     this.cancelScanTimer?.();
     this.cancelScanTimer = null;
     this.scanQueued = false;
@@ -253,11 +345,38 @@ export class PreviewRefresher {
   }
 
   /**
+   * What is being done for this version's previews, or null when nothing
+   * is (they are current, or the library changed and no scan has seen it
+   * yet). A few map reads: every tile on screen asks on every change.
+   */
+  stateOf(versionId: VersionId): PreviewWork | null {
+    if (this.current?.target.versionId === versionId) return 'rendering';
+    if (this.failed.has(versionId)) return 'failed';
+    if (this.retrying.has(versionId)) return 'retrying';
+    if (this.signInWait.has(versionId)) return 'sign-in';
+    if (this.uploadWait.has(versionId)) return 'upload';
+    if (this.upNext.has(versionId)) return 'next';
+    return this.pending.has(versionId) ? 'queued' : null;
+  }
+
+  /** Why a version is set aside or failed, as a sentence for its tile; null otherwise. */
+  reasonOf(versionId: VersionId): string | null {
+    const failed = this.failed.get(versionId);
+    if (failed) return failed.reason;
+    const retry = this.retrying.get(versionId);
+    if (retry) return retry.reason;
+    if (this.signInWait.has(versionId)) return SIGN_IN_REASON;
+    if (this.uploadWait.has(versionId)) return UPLOAD_REASON;
+    return null;
+  }
+
+  /**
    * A tile shows this version: render it ahead of the background, outside
    * the budget, until the returned function is called (the tile goes).
    */
   want(versionId: VersionId): () => void {
     this.wanted.set(versionId, (this.wanted.get(versionId) ?? 0) + 1);
+    // Its tile says it is next once a preview lands (`update`), not now: nothing is painted for it while a render may run.
     if (this.pending.has(versionId)) this.queuePump();
     else this.queueScan();
     let released = false;
@@ -284,16 +403,24 @@ export class PreviewRefresher {
     const targets = staleVersions(this.options.source.getView(), this.hashOf);
     const wanted = new Map(targets.map((target) => [target.versionId, target.hash]));
     this.pending.clear();
+    this.uploadWait.clear();
     for (const [versionId, hash] of wanted) {
-      if (this.failed.get(versionId) === hash) continue;
-      if (this.options.isWaiting?.(versionId, hash)) continue;
+      if (this.failed.get(versionId)?.hash === hash) continue;
+      if (this.signInWait.get(versionId) === hash) continue;
+      if (this.options.isWaiting?.(versionId, hash)) {
+        this.uploadWait.add(versionId);
+        continue;
+      }
       const retry = this.retrying.get(versionId);
       if (retry?.hash === hash && retry.cancel !== null) continue;
       if (this.current?.target.versionId === versionId && this.current.target.hash === hash) continue;
       this.pending.set(versionId, hash);
     }
-    for (const versionId of [...this.failed.keys()]) {
-      if (wanted.get(versionId) !== this.failed.get(versionId)) this.failed.delete(versionId);
+    for (const [versionId, failed] of [...this.failed]) {
+      if (wanted.get(versionId) !== failed.hash) this.failed.delete(versionId);
+    }
+    for (const [versionId, hash] of [...this.signInWait]) {
+      if (wanted.get(versionId) !== hash) this.signInWait.delete(versionId);
     }
     for (const [versionId, retry] of [...this.retrying]) {
       if (wanted.get(versionId) === retry.hash) continue;
@@ -336,12 +463,31 @@ export class PreviewRefresher {
   }
 
   private update(): void {
-    this.progress = {
+    const paused = this.options.isPaused();
+    this.upNext = paused || this.stopped ? new Set() : this.nextInLine();
+    const next: PreviewRefreshProgress = {
       pending: this.pending.size + (this.current ? 1 : 0),
-      paused: this.options.isPaused(),
+      paused,
       failed: this.failed.size,
+      retrying: this.retrying.size,
+      waitingSignIn: this.signInWait.size,
+      waitingUpload: this.uploadWait.size,
     };
+    const was = this.progress;
+    // The same object while nothing in it changed: the panel's useSyncExternalStore compares it.
+    const same = (Object.keys(next) as (keyof PreviewRefreshProgress)[]).every((key) => was[key] === next[key]);
+    if (!same) this.progress = next;
     for (const listener of this.listeners) listener();
+  }
+
+  /** The next in line: one while a render runs, two between renders (`upNext`). */
+  private nextInLine(): ReadonlySet<VersionId> {
+    const now = this.now();
+    const first = this.choose(now).pick?.versionId;
+    if (first === undefined) return new Set();
+    if (this.current) return new Set([first]);
+    const second = this.choose(now, first).pick?.versionId;
+    return new Set(second === undefined ? [first] : [first, second]);
   }
 
   /** Refills the budget for the time gone by. */
@@ -369,17 +515,40 @@ export class PreviewRefresher {
 
   /** The next version to render: one a tile shows, else one the budget allows, edited here first. */
   private next(): Pick | null {
-    for (const versionId of this.wanted.keys()) {
-      const hash = this.pending.get(versionId);
-      if (hash !== undefined) return { versionId, hash, background: false };
-    }
-    if (this.pending.size === 0) return null;
     const now = this.now();
+    const { pick, claimEnds } = this.choose(now);
+    if (pick === null) {
+      if (Number.isFinite(claimEnds)) this.wakeIn(claimEnds - now);
+      return null;
+    }
+    if (!pick.background) return pick;
+    this.refill(now);
+    if (this.tokens < 1) {
+      this.wakeIn((1 - this.tokens) * this.budget.everyMs);
+      return null;
+    }
+    this.tokens -= 1;
+    return pick;
+  }
+
+  /**
+   * The version next in line, budget aside: one a tile shows, else the
+   * first nobody else holds, one edited here first; and, when another
+   * device holds every one, when the soonest of those claims ends.
+   */
+  private choose(now: number, after?: VersionId): { readonly pick: Pick | null; readonly claimEnds: number } {
+    for (const versionId of this.wanted.keys()) {
+      if (versionId === after) continue;
+      const hash = this.pending.get(versionId);
+      if (hash !== undefined) return { pick: { versionId, hash, background: false }, claimEnds: Number.POSITIVE_INFINITY };
+    }
+    if (this.pending.size === 0) return { pick: null, claimEnds: Number.POSITIVE_INFINITY };
     const view = this.options.source.getView();
     let open: Pick | null = null;
     let here: Pick | null = null;
     let claimEnds = Number.POSITIVE_INFINITY;
     for (const [versionId, hash] of this.pending) {
+      if (versionId === after) continue;
       const version = view.versions.get(versionId);
       if (!version) continue;
       const claim = this.claimOf(version, now);
@@ -394,18 +563,7 @@ export class PreviewRefresher {
       open ??= { versionId, hash, background: true };
       if (!this.options.editedHere) break;
     }
-    const pick = here ?? open;
-    if (pick === null) {
-      if (Number.isFinite(claimEnds)) this.wakeIn(claimEnds - now);
-      return null;
-    }
-    this.refill(now);
-    if (this.tokens < 1) {
-      this.wakeIn((1 - this.tokens) * this.budget.everyMs);
-      return null;
-    }
-    this.tokens -= 1;
-    return pick;
+    return { pick: here ?? open, claimEnds };
   }
 
   /** Renders (or reuses) the next stale version, then schedules the one after. */
@@ -429,10 +587,19 @@ export class PreviewRefresher {
       this.retrying.delete(versionId);
     } catch (error) {
       if (!controller.signal.aborted) {
-        if (this.options.isTransient?.(error)) this.retryLater(target);
-        else {
+        const signIn = this.options.signIn;
+        if (signIn && isSignInRefusal(error)) {
+          // Set aside until signed in, and the queue goes on with versions that need no sign-in.
+          this.retrying.get(versionId)?.cancel?.();
           this.retrying.delete(versionId);
-          this.failed.set(versionId, hash);
+          this.signInWait.set(versionId, hash);
+          // Signed in again while it was refused (a click's renewal): tried again at once.
+          if (!signIn.isNeeded()) queueMicrotask(() => this.onSignIn());
+        } else if (this.options.isTransient?.(error)) {
+          this.retryLater(target, failureReason(error));
+        } else {
+          this.retrying.delete(versionId);
+          this.failed.set(versionId, { hash, reason: failureReason(error) });
         }
       }
     } finally {
@@ -444,12 +611,17 @@ export class PreviewRefresher {
   }
 
   /** Tries a version again after a delay that grows with each failure. */
-  private retryLater(target: PreviewTarget): void {
+  private retryLater(target: PreviewTarget, why: string): void {
     const before = this.retrying.get(target.versionId);
     const tries = before?.hash === target.hash ? before.tries + 1 : 1;
     const delays = this.options.retryMs ?? RETRY_MS;
     const ms = delays[Math.min(tries - 1, delays.length - 1)] ?? 60_000;
-    const entry: { hash: string; tries: number; cancel: (() => void) | null } = { hash: target.hash, tries, cancel: null };
+    const entry: { hash: string; tries: number; reason: string; cancel: (() => void) | null } = {
+      hash: target.hash,
+      tries,
+      reason: `${why} ${retryWords(ms)}`,
+      cancel: null,
+    };
     entry.cancel = this.setTimer(() => {
       entry.cancel = null;
       this.queueScan();
@@ -478,4 +650,21 @@ export class PreviewRefresher {
     if (after && this.hashOf(after.recipe) === target.hash && isStale(after, target.hash)) throw new Error('The previews were not recorded');
     return 'rendered';
   }
+}
+
+/**
+ * What a tile says about its picture: current; updating (its version is
+ * rendering or next in line: the turning ring); out of date (behind its
+ * edits and waiting: in the queue, for sign-in or to be stored, shown with
+ * its stored preview and a quiet mark); failed (its render failed, for
+ * now or for this edit: a mark that says so, with why).
+ */
+export type PreviewTileState = 'current' | 'updating' | 'out-of-date' | 'failed';
+
+/** The tile's state from whether its version awaits previews (`awaitsPreviews`) and what the refresher does for it. */
+export function previewTileState(stale: boolean, work: PreviewWork | null): PreviewTileState {
+  if (!stale) return 'current';
+  if (work === 'rendering' || work === 'next') return 'updating';
+  if (work === 'failed' || work === 'retrying') return 'failed';
+  return 'out-of-date';
 }
