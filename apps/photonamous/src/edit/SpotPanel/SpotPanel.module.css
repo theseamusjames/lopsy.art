@@ -1,4 +1,4 @@
-/* The panel fills what the histogram leaves of the column: the spots scroll in their own room, and the count stays under them. */
+/* The panel fills what the histogram leaves of the column: its heading stays, the spots scroll under it. */
 .panel {
   display: flex;
   flex: 1 1 auto;
@@ -6,41 +6,158 @@
   min-height: 0;
 }
 
+/* The heading names the panel and holds its Reset and eye: it does not fold. */
+.header {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: 36px;
+  padding: var(--space-1) var(--space-3);
+  border-bottom: 1px solid var(--color-border-subtle);
+}
+
+.title {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  min-width: 0;
+  margin: 0;
+  color: var(--color-text-primary);
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+}
+
+/* In use: a dot after the name, as a tool's heading has. */
+.changed {
+  flex-shrink: 0;
+  width: 6px;
+  height: 6px;
+  margin-left: var(--space-2);
+  border-radius: 50%;
+  background: var(--color-accent);
+}
+
+.actions {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: var(--space-1);
+}
+
 .body {
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
+  padding: var(--space-2) var(--space-2) var(--space-3);
 }
 
-/* Its lines evened out, so no word is left alone on the last. */
-.help {
-  margin: 0 0 var(--space-3);
+.empty {
+  margin: 0;
+  padding: var(--space-2);
+  color: var(--ph-text-muted);
+  font-size: var(--font-size-sm);
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* One spot, as a layer is in Lopsy: its fold, its name and kind, its trash at the right end; the selected one filled. */
+.row {
+  border-radius: var(--radius-sm);
+}
+
+.row[data-selected] {
+  background: var(--color-bg-active);
+}
+
+.rowHead {
+  display: flex;
+  align-items: center;
+  min-height: 28px;
+}
+
+.fold,
+.trash,
+.eye {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  background: transparent;
+  border: none;
+  border-radius: var(--radius-sm);
+  color: var(--color-text-secondary);
+  cursor: pointer;
+}
+
+.fold:hover:not(:disabled),
+.trash:hover:not(:disabled),
+.eye:hover:not(:disabled) {
+  background: var(--color-bg-hover);
+  color: var(--color-text-primary);
+}
+
+.trash:disabled,
+.fold:disabled,
+.eye:disabled {
+  color: var(--color-text-disabled);
+  cursor: default;
+}
+
+/* The eye: blue while the spot fixes are hidden, as a tool's is. */
+.eye[aria-pressed='true']:not(:disabled) {
+  background: var(--color-accent-subtle);
+  color: var(--color-accent);
+}
+
+.item {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-width: 0;
+  min-height: 28px;
+  padding: 0 var(--space-2) 0 var(--space-1);
+  background: transparent;
+  border: none;
+  border-radius: var(--radius-sm);
+  color: var(--color-text-primary);
+  font-family: var(--font-ui);
+  font-size: var(--font-size-sm);
+  text-align: left;
+  cursor: pointer;
+}
+
+.row:not([data-selected]) .item:hover:not(:disabled) {
+  background: var(--color-bg-hover);
+}
+
+.kind {
   color: var(--ph-text-muted);
   font-size: var(--font-size-xs);
-  line-height: 1.4;
-  text-wrap: balance;
 }
 
-/* The settings: the next spot's, or the selected spot's with its place, set off from the list by a rule. */
-.group {
+.row[data-selected] .kind {
+  color: var(--color-text-primary);
+}
+
+/* A spot's form, under its row while the row is unfolded. */
+.form {
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
-  padding-bottom: var(--space-3);
-  border-bottom: 1px solid var(--color-border-subtle);
-}
-
-.groupHead {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  min-height: 24px;
-}
-
-.groupName {
-  color: var(--color-text-primary);
-  font-size: var(--font-size-sm);
-  font-weight: 500;
+  padding: var(--space-2) var(--space-2) var(--space-3) var(--space-6);
 }
 
 /* Heal or Clone: two halves of one control, the chosen one filled. */
@@ -84,91 +201,13 @@
   cursor: default;
 }
 
-.textButton,
-.deleteButton {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  min-height: 24px;
-  padding: 0 var(--space-2);
-  background: transparent;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
-  color: var(--color-text-secondary);
-  font-family: var(--font-ui);
-  font-size: var(--font-size-xs);
-  cursor: pointer;
-}
-
-.deleteButton {
-  align-self: flex-start;
-}
-
-.textButton:hover:not(:disabled),
-.deleteButton:hover:not(:disabled) {
-  background: var(--color-bg-hover);
-  color: var(--color-text-primary);
-}
-
-.textButton:disabled,
-.deleteButton:disabled {
-  color: var(--color-text-disabled);
-  cursor: default;
-}
-
-
-
-
-.list {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  margin: var(--space-3) 0 0;
-  padding: 0;
-  list-style: none;
-}
-
-/* One spot: its name, and what it is at the other end; the selected one filled. */
-.item {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  width: 100%;
-  min-height: 28px;
-  padding: 0 var(--space-2);
-  background: transparent;
-  border: none;
-  border-radius: var(--radius-sm);
-  color: var(--color-text-primary);
-  font-family: var(--font-ui);
-  font-size: var(--font-size-sm);
-  text-align: left;
-  cursor: pointer;
-}
-
-.item:hover:not(:disabled) {
-  background: var(--color-bg-hover);
-}
-
-.item[aria-pressed='true'] {
-  background: var(--color-bg-active);
-}
-
-.item[aria-pressed='true'] .kind {
-  color: var(--color-text-primary);
-}
-
-.kind {
-  color: var(--ph-text-muted);
-  font-size: var(--font-size-xs);
-}
-
 .mode:focus-visible,
-.textButton:focus-visible,
-.deleteButton:focus-visible,
-.item:focus-visible {
+.item:focus-visible,
+.fold:focus-visible,
+.trash:focus-visible,
+.eye:focus-visible {
   outline: 2px solid var(--ph-focus-ring);
-  outline-offset: 2px;
+  outline-offset: -2px;
 }
 
 .foot {

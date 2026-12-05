@@ -44,8 +44,13 @@
   filter: none;
 }
 
+/*
+ * A spot that is not the selected one draws nothing: its outlines are
+ * there, unseen, so a press where it lies still picks it up (opacity, not
+ * visibility, keeps them taking the pointer).
+ */
 .spot {
-  opacity: 0.7;
+  opacity: 0;
 }
 
 .selected .target,

@@ -54,41 +54,50 @@ function radio(host: HTMLElement, name: string): HTMLButtonElement {
 }
 
 describe('SpotPanel', () => {
-  it('with no spot selected, sets the next spot’s mode', () => {
-    const onSettingsChange = vi.fn();
-    const host = mount({ onSettingsChange });
-    expect(host.textContent).toContain('No spot fixes yet');
-    expect(host.querySelector('[role="group"][aria-label="New spots"]')).not.toBeNull();
-    expect(radio(host, 'Heal').getAttribute('aria-checked')).toBe('true');
-    act(() => radio(host, 'Clone').click());
-    expect(onSettingsChange).toHaveBeenCalledWith({ ...DEFAULT_SPOT_SETTINGS, mode: 'clone' }, false);
+  it('with no spot, says how to add one and nothing more', () => {
+    const host = mount({});
+    expect(host.textContent).toContain('Click the photo to add a spot.');
+    expect(host.querySelector('[role="radio"]')).toBeNull();
+    expect(host.querySelector('ol')).toBeNull();
   });
 
-  it('lists the spots, and selects one', () => {
+  it('is one list: a row a spot, folded, with its kind and a trash; a click selects, a second selects none', () => {
     const onSelect = vi.fn();
-    const host = mount({ recipe: withSpots('a1', 'b2'), onSelect });
+    const onDelete = vi.fn();
+    const host = mount({ recipe: withSpots('a1', 'b2'), selectedId: 'a1', onSelect, onDelete });
     const items = [...host.querySelectorAll<HTMLButtonElement>('[data-spot-id]')];
     expect(items.map((b) => b.textContent)).toEqual(['Spot 1Heal', 'Spot 2Clone']);
-    expect(host.textContent).toContain('2 spot fixes');
+    expect(host.querySelector('[role="radio"]')).toBeNull();
     act(() => items[1]?.click());
-    expect(onSelect).toHaveBeenCalledWith('b2');
+    expect(onSelect).toHaveBeenLastCalledWith('b2');
+    act(() => items[0]?.click());
+    expect(onSelect).toHaveBeenLastCalledWith(null);
+    act(() => host.querySelector<HTMLButtonElement>('[aria-label="Delete Spot 2"]')?.click());
+    expect(onDelete).toHaveBeenCalledWith('b2');
+    act(() => items[0]?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true })));
+    expect(onDelete).toHaveBeenLastCalledWith('a1');
+    act(() => items[0]?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
+    expect(onSelect).toHaveBeenLastCalledWith(null);
   });
 
-  it('edits the selected spot: its mode as one step, its place by fields, and Delete', () => {
+  it('unfolds a row to its spot’s form, selecting it; a change there is one step and carries to the next spot', () => {
     const onCommit = vi.fn();
-    const onDelete = vi.fn();
-    const host = mount({ recipe: withSpots('a1'), selectedId: 'a1', onCommit, onDelete });
-    expect(host.querySelector('[role="group"][aria-label="Spot 1"]')).not.toBeNull();
-    act(() => radio(host, 'Clone').click());
-    expect(onCommit).toHaveBeenCalledWith('a1', expect.objectContaining({ mode: 'clone' }), 'Spot 1: clone');
-    const labels = [...host.querySelectorAll('label, [id]')].map((e) => e.textContent ?? '');
-    for (const name of ['Across', 'Down', 'Source across', 'Source down']) expect(labels.some((t) => t.includes(name))).toBe(true);
-    const item = host.querySelector<HTMLButtonElement>('[data-spot-id="a1"]');
-    act(() => item?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true })));
-    expect(onDelete).toHaveBeenCalledWith('a1');
-    const del = [...host.querySelectorAll('button')].find((b) => b.textContent === 'Delete Spot 1');
-    act(() => del?.click());
-    expect(onDelete).toHaveBeenCalledTimes(2);
+    const onSelect = vi.fn();
+    const onSettingsChange = vi.fn();
+    const host = mount({ recipe: withSpots('a1', 'b2'), onCommit, onSelect, onSettingsChange });
+    const unfold = host.querySelector<HTMLButtonElement>('[aria-label="Unfold Spot 2"]');
+    expect(unfold?.getAttribute('aria-expanded')).toBe('false');
+    act(() => unfold?.click());
+    expect(onSelect).toHaveBeenCalledWith('b2');
+    const form = host.querySelector('[role="group"][aria-label="Spot 2"]');
+    expect(form).not.toBeNull();
+    act(() => radio(host, 'Heal').click());
+    expect(onCommit).toHaveBeenCalledWith('b2', expect.objectContaining({ mode: 'heal' }), 'Spot 2: heal');
+    expect(onSettingsChange).toHaveBeenCalledWith({ ...DEFAULT_SPOT_SETTINGS, mode: 'heal' }, false);
+    for (const name of ['Size', 'Feather', 'Opacity', 'Across', 'Down', 'Source across', 'Source down']) expect(form?.textContent, name).toContain(name);
+    // Any number unfold at once.
+    act(() => host.querySelector<HTMLButtonElement>('[aria-label="Unfold Spot 1"]')?.click());
+    expect(host.querySelectorAll('[role="group"][aria-label^="Spot "]')).toHaveLength(2);
   });
 
   it('says when the photo holds the most spots', () => {
