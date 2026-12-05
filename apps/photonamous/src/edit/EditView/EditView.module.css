@@ -214,8 +214,15 @@
   min-height: 0;
 }
 
+/*
+ * The band takes the column's width (the panel's and the rail's) and never
+ * sets it: inline-size containment keeps the chart, an SVG whose own size
+ * follows its viewBox and its height, from widening the column.
+ */
 .histogramBand {
   flex-shrink: 0;
+  min-width: 0;
+  contain: inline-size;
   height: var(--histogram-band-height, 149px);
   background: var(--color-bg-secondary);
   border-left: 1px solid var(--color-border-subtle);
