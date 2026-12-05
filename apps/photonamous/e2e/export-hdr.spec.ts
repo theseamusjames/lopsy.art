@@ -2,9 +2,12 @@ import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { inflateSync } from 'node:zlib';
+import { chromium } from '@playwright/test';
 import { expect, test, type Page } from './test';
 import { generatedJpeg, importFiles, toast } from './library';
 import { chooseExportDestination, exportTab, startExport } from './export-dialog';
+import { decodeInPage, decodePng, editHarnessRecipe, harnessExport, openInHarness } from './export-photo';
+import { suiteBrowser } from './gpu-args';
 
 /**
  * The two HDR exports (src/engine/photo-exports.ts `encodeHdr`): a 16-bit
@@ -139,6 +142,32 @@ function mpEntries(bytes: Buffer): { size: number; offset: number }[] {
   throw new Error('no MP entries');
 }
 
+/** The ISO 21496-1 segment's flags byte in a gain map image (after its identifier and two version numbers). */
+function isoFlags(map: Buffer): number {
+  const id = Buffer.from('urn:iso:std:iso:ts:21496:-1\0', 'latin1');
+  const at = map.indexOf(id);
+  if (at < 0) throw new Error('no ISO 21496-1 segment');
+  return map[at + id.length + 4] ?? -1;
+}
+
+/** Each component's sampling factors in a JPEG's frame header (SOF0). */
+function mapSampling(jpeg: Buffer): number[] {
+  const at = jpeg.indexOf(Buffer.from([0xff, 0xc0]));
+  if (at < 0) throw new Error('no SOF0');
+  const count = jpeg[at + 9] ?? 0;
+  return Array.from({ length: count }, (_, c) => jpeg[at + 10 + c * 3 + 1] ?? 0);
+}
+
+/** A per-channel `hdrgm` value of a gain map image's XMP: its three items. */
+function hdrgmChannels(map: Buffer, name: string): [number, number, number] {
+  const text = map.toString('latin1');
+  const at = text.indexOf(`<hdrgm:${name}><rdf:Seq>`);
+  if (at < 0) throw new Error(`no hdrgm:${name}`);
+  const items = [...text.slice(at, text.indexOf('</rdf:Seq>', at)).matchAll(/<rdf:li>([^<]+)<\/rdf:li>/g)].map((m) => Number(m[1]));
+  expect(items).toHaveLength(3);
+  return [items[0] ?? 0, items[1] ?? 0, items[2] ?? 0];
+}
+
 /** Checks the gain-map JPEG's structure: MPF, the hdrgm XMP, and a second JPEG straight after the first one's end. */
 function expectGainMapJpeg(bytes: Buffer): void {
   expect([...bytes.subarray(0, 2)]).toEqual([0xff, 0xd8]);
@@ -149,6 +178,9 @@ function expectGainMapJpeg(bytes: Buffer): void {
   expect(end).toBeLessThan(bytes.length);
   expect([...bytes.subarray(end, end + 3)]).toEqual([0xff, 0xd8, 0xff]);
   expect(bytes.subarray(end).toString('latin1')).toContain('hdrgm:GainMapMax');
+  // A three-channel map: ISO 21496-1 multichannel in the base's colour space, and an RGB JPEG at full colour resolution.
+  expect(isoFlags(bytes.subarray(end))).toBe(0xc0);
+  expect(mapSampling(bytes.subarray(end))).toEqual([0x11, 0x11, 0x11]);
   // The index agrees with the bytes, the camera details (EXIF) included: the first image's length, and where the second starts.
   const [primary, map] = mpEntries(bytes);
   const header = bytes.indexOf(Buffer.from('MPF\0', 'latin1')) + 4;
@@ -313,7 +345,7 @@ test('several photos export as HDR files at a smaller size together', async ({ p
   }
   expect(sizes.sort()).toEqual(['240x320', '320x240']);
   const jpegs = await exportAs(page, /^HDR JPEG/, 120_000, 320);
-  expect(jpegs.bytes.toString('latin1').split('hdrgm:GainMapMax').length - 1).toBe(2);
+  expect(jpegs.bytes.toString('latin1').split('<hdrgm:GainMapMax>').length - 1).toBe(2);
 });
 
 test('a JPEG photo exports as an HDR PNG and as a gain-map JPEG that is the ordinary JPEG', async ({ page }) => {
@@ -358,7 +390,7 @@ test('several photos export as HDR files together', async ({ page }) => {
   expect(text).toContain('alpha.jpg');
   expect(text).toContain('beta.jpg');
   // Two gain-map JPEGs inside the stored zip.
-  expect(text.split('hdrgm:GainMapMax').length - 1).toBe(2);
+  expect(text.split('<hdrgm:GainMapMax>').length - 1).toBe(2);
 });
 
 const samples = process.env.LOPSY_RAF_SAMPLES;
@@ -430,5 +462,182 @@ test.describe('HDR exports of a RAF', () => {
     expect({ width: diff.width, height: diff.height }).toEqual({ width, height });
     expect(diff.mean).toBeLessThan(1);
     expect(diff.max).toBeLessThanOrEqual(12);
+  });
+});
+
+/**
+ * The three-channel gain map, read back. A photo pushed brighter (exposure
+ * +1.5) has saturated colours above white, which the ordinary picture pales
+ * and the HDR one keeps; the gain-map JPEG must carry the HDR colour, not
+ * only its brightness. Chromium is the reader: with the Blink feature
+ * CanvasGlobalHDRHeadroom a float16 canvas applies a drawn image's gain map
+ * for the headroom it is given (in stops), through the same Skia shader as
+ * an <img> on an HDR display (Skia's SkGainmapShader). Its picture is held
+ * to the HDR PNG of the same export.
+ */
+test.describe('the gain-map JPEG as a reader rebuilds it', () => {
+  test.skip(suiteBrowser !== 'chromium', 'The reader is a Chromium launched with a Blink feature');
+  test.setTimeout(240_000);
+
+  /** Saturated blue to orange, a green square: colours whose channels part above white. */
+  async function brightColours(page: Page): Promise<Buffer> {
+    const bytes = await page.evaluate(async () => {
+      const canvas = new OffscreenCanvas(480, 320);
+      const ctx = canvas.getContext('2d');
+      if (!ctx) throw new Error('no 2d context');
+      const g = ctx.createLinearGradient(0, 0, 480, 0);
+      g.addColorStop(0, '#2050e0');
+      g.addColorStop(1, '#e07020');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, 480, 320);
+      ctx.fillStyle = '#30b040';
+      ctx.fillRect(160, 100, 160, 120);
+      const blob = await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.95 });
+      return Array.from(new Uint8Array(await blob.arrayBuffer()));
+    });
+    return Buffer.from(bytes);
+  }
+
+  /** The HDR PNG (16-bit BT.2100 PQ, Rec. 2020) as linear sRGB, 1 = SDR white. */
+  function pqToLinearSrgb(png: Buffer): { width: number; height: number; rgb: Float32Array } {
+    const d = decodePng(png);
+    const m1 = 2610 / 16384;
+    const m2 = (2523 / 4096) * 128;
+    const c1 = 3424 / 4096;
+    const c2 = (2413 / 4096) * 32;
+    const c3 = (2392 / 4096) * 32;
+    const pq = (e: number) => {
+      const p = Math.pow(e, 1 / m2);
+      return Math.pow(Math.max(p - c1, 0) / (c2 - c3 * p), 1 / m1) * (10000 / 203);
+    };
+    // Rec. 2020 to sRGB primaries, D65.
+    const m = [1.660491, -0.587641, -0.07285, -0.124551, 1.1329, -0.008349, -0.018151, -0.100579, 1.11873];
+    const rgb = new Float32Array(d.width * d.height * 3);
+    for (let i = 0; i < d.width * d.height; i++) {
+      const v = [0, 1, 2].map((c) => pq((d.data[i * d.channels + c] ?? 0) / 65535));
+      for (let r = 0; r < 3; r++) rgb[i * 3 + r] = (m[r * 3] ?? 0) * (v[0] ?? 0) + (m[r * 3 + 1] ?? 0) * (v[1] ?? 0) + (m[r * 3 + 2] ?? 0) * (v[2] ?? 0);
+    }
+    return { width: d.width, height: d.height, rgb };
+  }
+
+  /** The JPEG as Chromium draws it on a float16 canvas at `headrooms` (stops), linear sRGB; null where the feature is missing. */
+  async function chromiumReads(jpeg: Buffer, headrooms: readonly number[]): Promise<Float32Array[] | null> {
+    const browser = await chromium.launch({ args: ['--enable-blink-features=CanvasGlobalHDRHeadroom'] });
+    try {
+      const reader = await browser.newPage();
+      await reader.setContent('<!doctype html><title>reader</title>');
+      const out = await reader.evaluate(
+        async ({ base64, headrooms }) => {
+          const img = new Image();
+          img.src = URL.createObjectURL(new Blob([Uint8Array.from(atob(base64), (c) => c.charCodeAt(0))], { type: 'image/jpeg' }));
+          await img.decode();
+          const reads: number[][] = [];
+          for (const headroom of headrooms) {
+            const canvas = document.createElement('canvas');
+            canvas.width = img.naturalWidth;
+            canvas.height = img.naturalHeight;
+            const ctx = canvas.getContext('2d', { colorSpace: 'srgb', colorType: 'float16', toneMapping: { mode: 'extended' } } as CanvasRenderingContext2DSettings);
+            if (!ctx || !('globalHDRHeadroom' in ctx)) return null;
+            Reflect.set(ctx, 'globalHDRHeadroom', headroom);
+            ctx.drawImage(img, 0, 0);
+            const data = ctx.getImageData(0, 0, canvas.width, canvas.height, { pixelFormat: 'rgba-float16' } as ImageDataSettings).data as unknown as ArrayLike<number>;
+            const lin = (e: number) => Math.sign(e) * (Math.abs(e) <= 0.04045 ? Math.abs(e) / 12.92 : Math.pow((Math.abs(e) + 0.055) / 1.055, 2.4));
+            const rgb: number[] = [];
+            for (let i = 0; i < data.length; i += 4) rgb.push(lin(data[i] ?? 0), lin(data[i + 1] ?? 0), lin(data[i + 2] ?? 0));
+            reads.push(rgb);
+          }
+          return reads;
+        },
+        { base64: jpeg.toString('base64'), headrooms },
+      );
+      return out ? out.map((r) => Float32Array.from(r)) : null;
+    } finally {
+      await browser.close();
+    }
+  }
+
+  test('each channel comes back: the HDR colour, not the ordinary picture made brighter', async ({ page }) => {
+    await page.goto('/edit-harness.html');
+    await openInHarness(page, { name: 'bright.jpg', mimeType: 'image/jpeg', buffer: await brightColours(page) });
+    await editHarnessRecipe(page, { tone: { exposure: 1.5 } });
+    const target = pqToLinearSrgb(await harnessExport(page, { format: 'hdr-png', metadata: 'none' }));
+    const jpeg = await harnessExport(page, { format: 'hdr-jpeg', quality: 0.9, metadata: 'none' });
+    expectGainMapJpeg(jpeg);
+    const capacity = Number(/hdrgm:HDRCapacityMax="([^"]+)"/.exec(jpeg.subarray(firstJpegEnd(jpeg)).toString('latin1'))?.[1]);
+    expect(capacity).toBeGreaterThan(0.5);
+    const reads = await chromiumReads(jpeg, [0, capacity / 2, capacity + 1]);
+    test.skip(!reads, 'This Chromium does not apply gain maps on a canvas (no CanvasGlobalHDRHeadroom)');
+    if (!reads) return;
+    const [base, half, full] = reads;
+    if (!base || !half || !full) throw new Error('no reads');
+    expect(full.length).toBe(target.rgb.length);
+
+    // Where the HDR picture has a channel above white, away from the square's edges.
+    let n = 0;
+    let errFull = 0;
+    let errBase = 0;
+    let errOneGain = 0;
+    let outside = 0;
+    for (let i = 0; i < target.width * target.height; i++) {
+      const x = i % target.width;
+      const y = Math.floor(i / target.width);
+      if (Math.abs(x - 160) < 6 || Math.abs(x - 320) < 6 || Math.abs(y - 100) < 6 || Math.abs(y - 220) < 6) continue;
+      const t = [0, 1, 2].map((c) => target.rgb[i * 3 + c] ?? 0);
+      if (Math.max(...t) <= 1.05) continue;
+      const f = [0, 1, 2].map((c) => full[i * 3 + c] ?? 0);
+      const b = [0, 1, 2].map((c) => base[i * 3 + c] ?? 0);
+      const h = [0, 1, 2].map((c) => half[i * 3 + c] ?? 0);
+      // What one gain on luminance would give: the base scaled to the HDR picture's luminance.
+      const lum = (v: number[]) => 0.2126 * (v[0] ?? 0) + 0.7152 * (v[1] ?? 0) + 0.0722 * (v[2] ?? 0);
+      const oneGain = b.map((v) => (v * lum(t)) / Math.max(lum(b), 1e-4));
+      n++;
+      for (let c = 0; c < 3; c++) {
+        const scale = Math.max(...t) + 0.05;
+        errFull += Math.abs((f[c] ?? 0) - (t[c] ?? 0)) / scale;
+        errBase += Math.abs((b[c] ?? 0) - (t[c] ?? 0)) / scale;
+        errOneGain += Math.abs((oneGain[c] ?? 0) - (t[c] ?? 0)) / scale;
+        // At half the headroom each channel lies between the base and the full rendition, and is not negative where both are not.
+        const lo = Math.min(b[c] ?? 0, f[c] ?? 0) - 0.02;
+        const hi = Math.max(b[c] ?? 0, f[c] ?? 0) + 0.02;
+        if ((h[c] ?? 0) < lo || (h[c] ?? 0) > hi || ((h[c] ?? 0) < -0.005 && lo >= -0.02)) outside++;
+      }
+    }
+    errFull /= 3 * n;
+    errBase /= 3 * n;
+    errOneGain /= 3 * n;
+    console.log(`${n} px above white: mean error of a channel, of the pixel's brightest, read ${errFull.toFixed(4)}, the base ${errBase.toFixed(4)}, one gain ${errOneGain.toFixed(4)}; half headroom out of range ${outside}`);
+    expect(n).toBeGreaterThan(20_000);
+    expect(errFull).toBeLessThan(0.03);
+    expect(errFull).toBeLessThan(errOneGain / 3);
+    expect(errFull).toBeLessThan(errBase / 3);
+    expect(outside).toBe(0);
+  });
+
+  test('a film-edge frame adds no ring of large gains along its edge', async ({ page }) => {
+    await page.goto('/edit-harness.html');
+    await openInHarness(page, { name: 'bright.jpg', mimeType: 'image/jpeg', buffer: await brightColours(page) });
+    await editHarnessRecipe(page, { tone: { exposure: 1.5 } });
+    const frame = { canvas: null, background: '#ffffff', border: { size: 5, unit: 'percent', color: '#0b0b0c', outerRadius: 0, innerRadius: 0, filmEdge: true } };
+    const largestGains = async (settings: Record<string, unknown>) => {
+      const file = await harnessExport(page, { format: 'hdr-jpeg', quality: 0.95, metadata: 'none', ...settings });
+      const map = file.subarray(firstJpegEnd(file));
+      const lo = hdrgmChannels(map, 'GainMapMin');
+      const hi = hdrgmChannels(map, 'GainMapMax');
+      const decoded = await decodeInPage(page, Buffer.from(map));
+      const most = [-Infinity, -Infinity, -Infinity];
+      for (let i = 0; i < decoded.width * decoded.height; i++) {
+        for (let c = 0; c < 3; c++) {
+          const g = (lo[c] ?? 0) + ((hi[c] ?? 0) - (lo[c] ?? 0)) * ((decoded.data[i * 4 + c] ?? 0) / 255);
+          most[c] = Math.max(most[c] ?? -Infinity, g);
+        }
+      }
+      return most;
+    };
+    const plain = await largestGains({});
+    const framed = await largestGains({ frame });
+    console.log(`largest gain per channel: unframed ${JSON.stringify(plain)}, in a film-edge frame ${JSON.stringify(framed)}`);
+    // The frame's soft edge mixes the photo with black: its gains lie between the photo's and none. Mixed in linear
+    // light in the HDR picture alone, they reached up to two stops more than the photo's beside it.
+    for (let c = 0; c < 3; c++) expect(framed[c] ?? 0).toBeLessThanOrEqual((plain[c] ?? 0) + 0.15);
   });
 });

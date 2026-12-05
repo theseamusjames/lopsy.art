@@ -70,23 +70,13 @@ function tagColor(blob: Blob, code: number): Promise<Blob> {
 }
 
 /**
- * The gain map's grey PNG (from the engine) as a JPEG, encoded by the
- * browser: decoded, drawn on a canvas of its own size and encoded at
- * `quality`, the same quality as the base picture.
+ * The gain map's JPEG quality (1 to 100) for a file whose base is encoded
+ * at `quality` (0 to 1): the same. The engine encodes the map
+ * (`GainMapResult.toJpeg`) with its three channels at full resolution, which
+ * a browser's canvas does not do below quality 1.
  */
-async function encodeGreyJpeg(png: Uint8Array, size: Size, quality: number): Promise<Uint8Array> {
-  // The map's values are gains, not colours: nothing may convert them.
-  const bitmap = await createImageBitmap(new Blob([png as BlobPart], { type: PNG_MIME }), { colorSpaceConversion: 'none' });
-  try {
-    const out = new OffscreenCanvas(size.width, size.height);
-    const ctx = out.getContext('2d');
-    if (!ctx) throw new Error('the browser could not make a canvas to encode the gain map with');
-    ctx.drawImage(bitmap, 0, 0);
-    const blob = await out.convertToBlob({ type: JPEG_MIME, quality });
-    return new Uint8Array(await blob.arrayBuffer());
-  } finally {
-    bitmap.close();
-  }
+export function gainMapQuality(quality: number): number {
+  return Math.min(100, Math.max(1, Math.round(quality * 100)));
 }
 
 /** A rectangle of the held picture `index`, of `kind`. */
@@ -150,7 +140,10 @@ export class PhotoExports {
     if (!canvas) throw new Error('No picture was drawn');
     const quality = options.format === 'hdr-jpeg' ? (options.quality ?? 0.9) : options.quality;
     // The gain map over the whole picture, its numbers from the whole, computed in the encoder while the base is encoded here.
-    const gainMap = options.format === 'hdr-jpeg' && assembly ? encodedGainMap(assembly, { kind: 'gain-map', hdr: 0, sdr: 1, sdrSpace: SRGB, scale: GAIN_MAP_SCALE }) : null;
+    const gainMap =
+      options.format === 'hdr-jpeg' && assembly
+        ? encodedGainMap(assembly, { kind: 'gain-map', hdr: 0, sdr: 1, sdrSpace: SRGB, scale: GAIN_MAP_SCALE, quality: gainMapQuality(quality ?? 0.9) })
+        : null;
     gainMap?.catch(() => undefined);
     const mime = canvasMime(options.format);
     const isResized = out.width !== canvas.width || out.height !== canvas.height;
@@ -159,8 +152,7 @@ export class PhotoExports {
     if (!gainMap) throw new Error('No picture was assembled');
     // The base is the canvas's JPEG, as without tiles.
     const base = await tagColor(drawn, SRGB);
-    const { png: mapPng, metadata, ...mapSize } = await gainMap;
-    const mapJpeg = await encodeGreyJpeg(mapPng, mapSize, quality ?? 0.9);
+    const { jpeg: mapJpeg, metadata } = await gainMap;
     const baseBytes = insertJpegExif(new Uint8Array(await base.arrayBuffer()), options.exif ?? null);
     const file = assembleGainMapJpeg(baseBytes, mapJpeg, metadata, SRGB);
     return new Blob([file as BlobPart], { type: JPEG_MIME });
@@ -248,8 +240,8 @@ export class PhotoExports {
    * reduced on the GPU before the output step) and, for the gain-map JPEG,
    * the sRGB picture at the same size from the same render, and holds them
    * (`assembleWhole`); they are read in strips into the encoder's worker,
-   * which makes the PQ PNG, or the gain map, encoded by the browser from
-   * its grey PNG, so no pixel passes through TypeScript. The gain-map
+   * which makes the PQ PNG, or the gain map and its JPEG (three channels,
+   * encoded by the engine), so no pixel passes through TypeScript. The gain-map
    * JPEG's base is the ordinary sRGB JPEG export at the same size, drawn by
    * the canvas: the engine has no encoder for an RGBA8 picture, so the base
    * cannot be made from the held picture itself. At a smaller size the two
@@ -280,7 +272,7 @@ export class PhotoExports {
         return new Blob([bytes as BlobPart], { type: PNG_MIME });
       }
       // Computed in the encoder's worker while the base is made here.
-      const gainMap = encodedGainMap(assembly, { kind: 'gain-map', hdr: 0, sdr: 1, sdrSpace: SRGB, scale: GAIN_MAP_SCALE });
+      const gainMap = encodedGainMap(assembly, { kind: 'gain-map', hdr: 0, sdr: 1, sdrSpace: SRGB, scale: GAIN_MAP_SCALE, quality: gainMapQuality(quality) });
       gainMap.catch(() => undefined);
       // In the same frame and the same export photo: `encode` sets them again and clears them, and nothing after this reads the engine.
       const base = await this.encode({
@@ -293,8 +285,7 @@ export class PhotoExports {
         watermark: photo.watermark,
         onNote: photo.onNote,
       });
-      const { png: mapPng, metadata, ...mapSize } = await gainMap;
-      const mapJpeg = await encodeGreyJpeg(mapPng, mapSize, quality);
+      const { jpeg: mapJpeg, metadata } = await gainMap;
       const baseBytes = insertJpegExif(new Uint8Array(await base.arrayBuffer()), exif);
       const file = assembleGainMapJpeg(baseBytes, mapJpeg, metadata, SRGB);
       return new Blob([file as BlobPart], { type: JPEG_MIME });

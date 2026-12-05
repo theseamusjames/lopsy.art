@@ -81,7 +81,7 @@ function fakePage() {
         session.files.push(file);
         session.isFreed = true;
         return file.kind === 'gain-map'
-          ? { kind: 'gain-map', map: { png: Uint8Array.of(9), metadata: new Float64Array(7), width: 1, height: 1 } }
+          ? { kind: 'gain-map', map: { jpeg: Uint8Array.of(9), metadata: new Float64Array(7), width: 1, height: 1 } }
           : { kind: 'file', bytes: Uint8Array.of(7, file.kind.length) };
       },
       free: () => {
@@ -156,11 +156,11 @@ describe('createEncodeClient', () => {
     assembly.write(1, { x: 0, y: 0, width: 4, height: 2, pixels: sdr });
     // Each part's pixels are transferred, and nothing else.
     expect(worker?.posted.slice(-2).map((p) => p.transfer)).toEqual([[hdr.buffer], [sdr.buffer]]);
-    const map = encodedGainMap(assembly, { kind: 'gain-map', hdr: 0, sdr: 1, sdrSpace: 0, scale: 2 });
+    const map = encodedGainMap(assembly, { kind: 'gain-map', hdr: 0, sdr: 1, sdrSpace: 0, scale: 2, quality: 90 });
     await tick();
     expect(worker?.kinds()).toEqual(['begin', 'write', 'write', 'encode']);
     expect(worker?.sent()[0]).toMatchObject({ kind: 'begin', pictures: [{ kind: PICTURE_HDR, width: 4, height: 2 }, { kind: PICTURE_8, width: 4, height: 2 }] });
-    const result = { png: Uint8Array.of(3), metadata: Float64Array.of(1, 2, 3, 4, 5, 6, 7), width: 2, height: 1 };
+    const result = { jpeg: Uint8Array.of(3), metadata: Float64Array.of(1, 2, 3, 4, 5, 6, 7), width: 2, height: 1 };
     worker?.reply({ kind: 'gain-map', id: worker.lastEncode().id, map: result });
     expect(await map).toEqual(result);
     // sRGB pixels for a Display P3 file (an engine without the working space): the encoder converts.

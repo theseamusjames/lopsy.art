@@ -429,6 +429,7 @@ uniforms! {
         pub border_uneven: Vec4Array<9>,
         pub seed: u32,
         pub mode: i32,
+        pub linear: i32,
     }
 }
 

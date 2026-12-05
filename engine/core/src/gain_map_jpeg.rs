@@ -26,8 +26,13 @@
 //! finds both images through it. The ISO 21496-1 binary layout is also
 //! written from memory, as the standard's text was not available;
 //! `iso_21496_metadata` says what has been checked against a reader.
+//!
+//! The map has three channels (`gain_map`'s notes say why): the XMP gives
+//! each per-channel value as an ordered array of three (Ultra HDR v1.1:
+//! "Real or ordered array of Reals"), and the ISO 21496-1 metadata sets
+//! its multichannel flag and holds three sets of channel values.
 
-use crate::gain_map::GainMapMetadata;
+use crate::gain_map::{GainMapMetadata, CHANNELS};
 
 const SOI: u8 = 0xD8;
 const EOI: u8 = 0xD9;
@@ -191,8 +196,19 @@ pub fn primary_xmp(gain_map_len: usize) -> String {
     )
 }
 
-/// The gain map image's XMP: the `hdrgm` values, one scalar each (a
-/// single-channel map).
+/// One per-channel `hdrgm` value as an element holding an ordered array
+/// of three: red, green, blue.
+fn channel_values(name: &str, v: &[f64; CHANNELS]) -> String {
+    format!(
+        "<hdrgm:{name}><rdf:Seq><rdf:li>{}</rdf:li><rdf:li>{}</rdf:li><rdf:li>{}</rdf:li></rdf:Seq></hdrgm:{name}>",
+        real(v[0]),
+        real(v[1]),
+        real(v[2])
+    )
+}
+
+/// The gain map image's XMP: the `hdrgm` values, each per-channel one an
+/// ordered array of three (a three-channel map), the capacities single.
 pub fn gain_map_xmp(m: &GainMapMetadata) -> String {
     format!(
         concat!(
@@ -201,24 +217,20 @@ pub fn gain_map_xmp(m: &GainMapMetadata) -> String {
             r#"<rdf:Description rdf:about="""#,
             r#" xmlns:hdrgm="http://ns.adobe.com/hdr-gain-map/1.0/""#,
             r#" hdrgm:Version="1.0""#,
-            r#" hdrgm:GainMapMin="{}""#,
-            r#" hdrgm:GainMapMax="{}""#,
-            r#" hdrgm:Gamma="{}""#,
-            r#" hdrgm:OffsetSDR="{}""#,
-            r#" hdrgm:OffsetHDR="{}""#,
             r#" hdrgm:HDRCapacityMin="{}""#,
             r#" hdrgm:HDRCapacityMax="{}""#,
-            r#" hdrgm:BaseRenditionIsHDR="{}"/>"#,
-            r#"</rdf:RDF></x:xmpmeta>"#
+            r#" hdrgm:BaseRenditionIsHDR="{}">"#,
+            "{}{}{}{}{}",
+            r#"</rdf:Description></rdf:RDF></x:xmpmeta>"#
         ),
-        real(m.gain_map_min),
-        real(m.gain_map_max),
-        real(m.gamma),
-        real(m.offset_sdr),
-        real(m.offset_hdr),
         real(m.hdr_capacity_min),
         real(m.hdr_capacity_max),
         if m.base_rendition_is_hdr { "True" } else { "False" },
+        channel_values("GainMapMin", &m.gain_map_min),
+        channel_values("GainMapMax", &m.gain_map_max),
+        channel_values("Gamma", &m.gamma),
+        channel_values("OffsetSDR", &m.offset_sdr),
+        channel_values("OffsetHDR", &m.offset_hdr),
     )
 }
 
@@ -253,40 +265,52 @@ fn unsigned_fraction(out: &mut Vec<u8>, v: f64) {
 /// says that the file has a gain map described in the gain map image.
 pub const ISO_21496_VERSION_ONLY: [u8; 4] = [0, 0, 0, 0];
 
+/// The ISO 21496-1 flag bit that says the map has three channels.
+pub const ISO_MULTICHANNEL: u8 = 0x80;
+/// The ISO 21496-1 flag bit that says the map applies in the base picture's
+/// colour space.
+pub const ISO_USE_BASE_COLOUR_SPACE: u8 = 0x40;
+
+/// How long [`iso_21496_metadata`]'s bytes are: version, flags, the two
+/// headrooms and three channels' five fractions.
+pub const ISO_21496_LEN: usize = 5 + 16 + CHANNELS * 40;
+
 /// The ISO 21496-1 binary metadata for a gain map, all big-endian:
 ///
 /// ```text
 /// u16 minimum_version = 0, u16 writer_version = 0
-/// u8  flags: bit 7 is_multichannel (0 here), bit 6 use_base_colour_space (1 here),
+/// u8  flags: bit 7 is_multichannel (1 here), bit 6 use_base_colour_space (1 here),
 ///     the others 0, so each value below is its own numerator and denominator
 /// u32/u32 base_hdr_headroom        = hdr_capacity_min (log2)
 /// u32/u32 alternate_hdr_headroom   = hdr_capacity_max (log2)
-/// per channel (one here):
+/// per channel (red, green, blue):
 ///   i32/u32 gain_map_min (log2), i32/u32 gain_map_max (log2), u32/u32 gamma,
 ///   i32/u32 base_offset (= offset_sdr), i32/u32 alternate_offset (= offset_hdr)
 /// ```
 ///
 /// This layout is written from memory of ISO 21496-1, not from its text,
-/// and readers prefer this segment to the XMP. macOS 15.6's ImageIO reads
-/// every headroom, gain, gamma and offset field back from the bytes this
-/// writes, each with a distinct value, and rejects the segment when bit 7
-/// (multichannel) is set without three channels; that was checked by hand
-/// in November 2026. ImageIO does not show bit 6, so its position is
-/// still from memory alone.
+/// and readers prefer this segment to the XMP. Skia's public reader
+/// (Chromium's) parses the same layout. macOS 15.6's ImageIO reads every
+/// headroom, gain, gamma and offset field back from the bytes this writes,
+/// as three channels of their own, and reports bit 6 as
+/// `BaseColorIsWorkingColor`; Chromium and macOS both rebuild a
+/// three-channel picture from it (checked by hand in December 2026).
 pub fn iso_21496_metadata(m: &GainMapMetadata) -> Vec<u8> {
-    let mut out = Vec::with_capacity(5 + 16 + 40);
+    let mut out = Vec::with_capacity(ISO_21496_LEN);
     out.extend_from_slice(&0u16.to_be_bytes());
     out.extend_from_slice(&0u16.to_be_bytes());
-    // The map was computed in the SDR picture's own colour space.
-    let use_base_colour_space = 0x40;
-    out.push(use_base_colour_space);
+    // Three channels, computed in the SDR picture's own colour space.
+    out.push(ISO_MULTICHANNEL | ISO_USE_BASE_COLOUR_SPACE);
     unsigned_fraction(&mut out, m.hdr_capacity_min);
     unsigned_fraction(&mut out, m.hdr_capacity_max);
-    signed_fraction(&mut out, m.gain_map_min);
-    signed_fraction(&mut out, m.gain_map_max);
-    unsigned_fraction(&mut out, m.gamma);
-    signed_fraction(&mut out, m.offset_sdr);
-    signed_fraction(&mut out, m.offset_hdr);
+    for c in 0..CHANNELS {
+        signed_fraction(&mut out, m.gain_map_min[c]);
+        signed_fraction(&mut out, m.gain_map_max[c]);
+        unsigned_fraction(&mut out, m.gamma[c]);
+        signed_fraction(&mut out, m.offset_sdr[c]);
+        signed_fraction(&mut out, m.offset_hdr[c]);
+    }
+    debug_assert_eq!(out.len(), ISO_21496_LEN);
     out
 }
 
@@ -353,15 +377,16 @@ fn icc_segments(icc: &[u8]) -> Result<Vec<u8>, String> {
 }
 
 fn check_metadata(m: &GainMapMetadata) -> Result<(), String> {
-    let all = [m.gain_map_min, m.gain_map_max, m.gamma, m.offset_sdr, m.offset_hdr, m.hdr_capacity_min, m.hdr_capacity_max];
-    if all.iter().any(|v| !v.is_finite()) {
+    if m.to_values().iter().any(|v| !v.is_finite()) {
         return Err("gain map metadata must be finite".into());
     }
     // The ranges Ultra HDR requires; a reader ignores a map outside them.
-    if m.gain_map_min > m.gain_map_max {
+    if (0..CHANNELS).any(|c| m.gain_map_min[c] > m.gain_map_max[c]) {
         return Err("gain map min must not exceed max".into());
     }
-    if m.gamma <= 0.0 || m.offset_sdr < 0.0 || m.offset_hdr < 0.0 || m.hdr_capacity_min < 0.0 {
+    let positive = |v: &[f64; CHANNELS]| v.iter().all(|&x| x > 0.0);
+    let not_negative = |v: &[f64; CHANNELS]| v.iter().all(|&x| x >= 0.0);
+    if !positive(&m.gamma) || !not_negative(&m.offset_sdr) || !not_negative(&m.offset_hdr) || m.hdr_capacity_min < 0.0 {
         return Err("gain map gamma must be positive, and offsets and HDR capacity min not negative".into());
     }
     if m.hdr_capacity_max <= m.hdr_capacity_min {
@@ -509,15 +534,16 @@ mod tests {
         0xFF, 0xDA, 0x00, 0x08, 0x01, 0x00, 0x00, 0x00, 0x3F, 0x00, 0x28, 0xD9, 0xEA, 0x8D, 0x93, 0xFF, 0xD9,
     ];
 
+    /// Each channel's values distinct, so a test sees which went where.
     fn metadata() -> GainMapMetadata {
         GainMapMetadata {
-            gain_map_min: -0.75,
-            gain_map_max: 2.3125,
-            gamma: 1.0,
-            offset_sdr: 1.0 / 64.0,
-            offset_hdr: 1.0 / 64.0,
+            gain_map_min: [-0.75, -0.125, -2.5],
+            gain_map_max: [0.5, 1.25, 2.3125],
+            gamma: [1.0, 0.5, 2.0],
+            offset_sdr: [1.0 / 64.0, 1.0 / 32.0, 0.1875],
+            offset_hdr: [1.0 / 64.0, 1.0 / 32.0, 0.1875],
             hdr_capacity_min: 0.0,
-            hdr_capacity_max: 2.3125,
+            hdr_capacity_max: 1.75,
             base_rendition_is_hdr: false,
         }
     }
@@ -572,14 +598,31 @@ mod tests {
         assert!(stack.is_empty(), "unclosed {stack:?}");
     }
 
-    /// Read back the ISO 21496-1 metadata as `iso_21496_metadata` lays it out.
-    fn read_iso(d: &[u8]) -> (u8, [f64; 7]) {
-        assert_eq!(d.len(), 5 + 16 + 40);
+    /// Read back the ISO 21496-1 metadata as `iso_21496_metadata` lays it
+    /// out: the flags, the two headrooms, and each channel's min, max,
+    /// gamma, base offset and alternate offset.
+    fn read_iso(d: &[u8]) -> (u8, [f64; 2], [[f64; 5]; 3]) {
+        assert_eq!(d.len(), ISO_21496_LEN);
+        assert_eq!(d.len(), 5 + 16 + 3 * 40);
         assert_eq!(&d[..4], &[0, 0, 0, 0]);
         let u = |o: usize| u32::from_be_bytes(d[o..o + 4].try_into().unwrap());
         let signed = |o: usize| u(o) as i32 as f64 / u(o + 4) as f64;
         let unsigned = |o: usize| u(o) as f64 / u(o + 4) as f64;
-        (d[4], [unsigned(5), unsigned(13), signed(21), signed(29), unsigned(37), signed(45), signed(53)])
+        let channel = |c: usize| {
+            let at = 21 + c * 40;
+            [signed(at), signed(at + 8), unsigned(at + 16), signed(at + 24), signed(at + 32)]
+        };
+        (d[4], [unsigned(5), unsigned(13)], [channel(0), channel(1), channel(2)])
+    }
+
+    /// The three values of a per-channel `hdrgm` element in an XMP packet.
+    fn seq(xmp: &str, name: &str) -> [f64; 3] {
+        let open = format!("<{name}><rdf:Seq>");
+        let at = xmp.find(&open).unwrap_or_else(|| panic!("{name} missing")) + open.len();
+        let body = &xmp[at..at + xmp[at..].find("</rdf:Seq>").unwrap()];
+        let v: Vec<f64> = body.split("<rdf:li>").skip(1).map(|li| li[..li.find("</rdf:li>").unwrap()].parse().unwrap()).collect();
+        assert_eq!(v.len(), 3, "{name}: {body}");
+        [v[0], v[1], v[2]]
     }
 
     /// The MP entries: (attribute, size, offset) each.
@@ -618,7 +661,7 @@ mod tests {
         let hdr = [0.05f32, 0.05, 0.05, 1.0].repeat(4);
         let sdr = [128u8, 128, 128, 255].repeat(4);
         let map = compute_gain_map(&hdr, &sdr, 2, 2, ColorSpace::Srgb, GainMapScale::Full).unwrap();
-        assert!(map.metadata.gain_map_min < -1.0, "{:?}", map.metadata);
+        assert!(map.metadata.gain_map_min.iter().all(|&v| v < -1.0), "{:?}", map.metadata);
         assert_eq!(check_metadata(&map.metadata), Ok(()));
     }
 
@@ -669,9 +712,11 @@ mod tests {
             ("hdrgm:Gamma", m.gamma),
             ("hdrgm:OffsetSDR", m.offset_sdr),
             ("hdrgm:OffsetHDR", m.offset_hdr),
-            ("hdrgm:HDRCapacityMin", m.hdr_capacity_min),
-            ("hdrgm:HDRCapacityMax", m.hdr_capacity_max),
         ] {
+            assert_eq!(seq(xmp, name), want, "{name}");
+            assert!(!xmp.contains(&format!(" {name}=")), "{name} is an array, not an attribute");
+        }
+        for (name, want) in [("hdrgm:HDRCapacityMin", m.hdr_capacity_min), ("hdrgm:HDRCapacityMax", m.hdr_capacity_max)] {
             assert_eq!(attr(xmp, name).parse::<f64>().unwrap(), want, "{name}");
         }
         assert_eq!(attr(xmp, "hdrgm:Version"), "1.0");
@@ -711,15 +756,21 @@ mod tests {
         let file = assemble();
         let primary_end = parse_jpeg(&file).unwrap().end;
         assert_eq!(find(&header_segments(&file), APP2, ISO_21496_ID), &ISO_21496_VERSION_ONLY);
-        let (flags, v) = read_iso(find(&header_segments(&file[primary_end..]), APP2, ISO_21496_ID));
-        assert_eq!(flags, 0x40);
+        let (flags, headroom, channels) = read_iso(find(&header_segments(&file[primary_end..]), APP2, ISO_21496_ID));
+        // Multichannel, in the base's colour space.
+        assert_eq!(flags, 0xC0);
         let m = metadata();
-        let want = [m.hdr_capacity_min, m.hdr_capacity_max, m.gain_map_min, m.gain_map_max, m.gamma, m.offset_sdr, m.offset_hdr];
-        assert_eq!(v, want, "dyadic values are exact");
+        assert_eq!(headroom, [m.hdr_capacity_min, m.hdr_capacity_max]);
+        for (c, got) in channels.iter().enumerate() {
+            let want = [m.gain_map_min[c], m.gain_map_max[c], m.gamma[c], m.offset_sdr[c], m.offset_hdr[c]];
+            assert_eq!(*got, want, "channel {c}: dyadic values are exact");
+        }
         // Others come back within the denominator's precision.
-        let odd = GainMapMetadata { gain_map_min: -0.1234567, gain_map_max: 3.3333333, hdr_capacity_max: 3.3333333, ..m };
-        let (_, v) = read_iso(&iso_21496_metadata(&odd));
-        assert!((v[2] - odd.gain_map_min).abs() < 1e-8 && (v[3] - odd.gain_map_max).abs() < 1e-8, "{v:?}");
+        let odd = GainMapMetadata { gain_map_min: [-0.1234567, -1.0, -0.2], gain_map_max: [3.3333333, 0.1, 1.7], hdr_capacity_max: 3.3333333, ..m };
+        let (_, headroom, channels) = read_iso(&iso_21496_metadata(&odd));
+        assert!((headroom[1] - 3.3333333).abs() < 1e-8);
+        assert!((channels[0][0] - odd.gain_map_min[0]).abs() < 1e-8 && (channels[0][1] - odd.gain_map_max[0]).abs() < 1e-8, "{channels:?}");
+        assert!((channels[2][1] - 1.7).abs() < 1e-8, "{channels:?}");
     }
 
     /// Cutting the file at the first EOI leaves the SDR picture, a plain
@@ -862,10 +913,10 @@ mod tests {
     fn invalid_metadata_is_an_error() {
         let m = metadata();
         for bad in [
-            GainMapMetadata { gain_map_min: f64::NAN, ..m },
-            GainMapMetadata { gain_map_min: 3.0, ..m },
-            GainMapMetadata { gamma: 0.0, ..m },
-            GainMapMetadata { offset_sdr: -1.0, ..m },
+            GainMapMetadata { gain_map_min: [-0.75, f64::NAN, -2.5], ..m },
+            GainMapMetadata { gain_map_min: [-0.75, -0.125, 3.0], ..m },
+            GainMapMetadata { gamma: [1.0, 0.0, 2.0], ..m },
+            GainMapMetadata { offset_sdr: [1.0 / 64.0, -1.0, 0.1875], ..m },
             GainMapMetadata { hdr_capacity_max: 0.0, ..m },
             GainMapMetadata { base_rendition_is_hdr: true, ..m },
         ] {

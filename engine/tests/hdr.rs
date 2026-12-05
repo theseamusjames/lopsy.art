@@ -333,9 +333,9 @@ fn the_hdr_read_is_the_export_chain_then_the_file_output_and_survives_pq_png() {
 }
 
 #[test]
-fn a_gain_map_from_the_hdr_read_and_the_8bit_export_rebuilds_the_hdr_luminance() {
+fn a_gain_map_from_the_hdr_read_and_the_8bit_export_rebuilds_the_hdr_picture() {
     use lopsy_core::color::ColorSpace;
-    use lopsy_core::gain_map::{compute_gain_map, GainMapScale, DEFAULT_OFFSET};
+    use lopsy_core::gain_map::{compute_gain_map, GainMapScale};
     let (w, h) = (32u32, 8u32);
     let Some(mut engine) = hdr_document(w, h) else { return };
     let hdr = now(commands::develop::read_hdr_output_f32(&mut engine, 4.0));
@@ -360,22 +360,30 @@ fn a_gain_map_from_the_hdr_read_and_the_8bit_export_rebuilds_the_hdr_luminance()
     assert!(compared > 40, "too few pixels under white to compare ({compared})");
 
     let map = compute_gain_map(&hdr, &sdr, w, h, ColorSpace::Srgb, GainMapScale::Full).expect("gain map");
-    let m = map.metadata;
-    assert!(m.gain_map_max > 0.5, "the map holds highlights: {m:?}");
-    // As `gain_map.rs` documents and tests: applied to the SDR picture, the
-    // map gives back the HDR luminance to within half a code of its 8-bit
-    // step, `(Y + k) · (2^(span / 510) − 1)`.
-    let step = ((m.gain_map_max - m.gain_map_min) / 510.0).exp2() - 1.0;
-    let k = DEFAULT_OFFSET;
-    for (i, (hp, sp)) in hdr.chunks(4).zip(sdr.chunks(4)).enumerate() {
-        let code = f64::from(map.rgba[i * 4]);
-        let g = m.gain_map_min + (m.gain_map_max - m.gain_map_min) * code / 255.0;
-        let rebuilt: Vec<f64> = (0..3).map(|c| (f64::from(decode8(sp[c])) + m.offset_sdr) * g.exp2() - m.offset_hdr).collect();
-        let yg = (0..3).map(|c| f64::from(ws[c]) * rebuilt[c]).sum::<f64>();
-        let yw = f64::from(wy[0] * hp[0] + wy[1] * hp[1] + wy[2] * hp[2]);
-        assert!((yg - yw).abs() <= (yw + k) * step + 1e-5, "pixel {i}: rebuilt luminance {yg}, HDR {yw}");
-    }
+    assert_map_rebuilds_the_hdr_picture(&hdr, &sdr, &map);
     assert_no_gpu_errors();
+}
+
+/// As `gain_map.rs` documents and tests: applied to the SDR picture, each
+/// channel of the map gives back that channel of the HDR picture (in the
+/// SDR picture's primaries) to within half a code of its 8-bit step,
+/// `(C + k) · (2^(span / 510) − 1)`.
+fn assert_map_rebuilds_the_hdr_picture(hdr: &[f32], sdr: &[u8], map: &lopsy_core::gain_map::GainMap) {
+    let m = map.metadata;
+    assert!(m.gain_map_max.iter().any(|&g| g > 0.5), "the map holds highlights: {m:?}");
+    let to_srgb = lopsy_core::colorimetry::conversion(Gamut::Rec2020, Gamut::Srgb);
+    let decode8 = |v: u8| f64::from(lopsy_core::colorimetry::srgb_decode(f32::from(v) / 255.0));
+    let step = [0, 1, 2].map(|c| ((m.gain_map_max[c] - m.gain_map_min[c]) / 510.0).exp2() - 1.0);
+    for (i, (hp, sp)) in hdr.chunks(4).zip(sdr.chunks(4)).enumerate() {
+        let want = lopsy_core::colorimetry::apply(&to_srgb, [hp[0], hp[1], hp[2]]);
+        for c in 0..3 {
+            let code = f64::from(map.rgba[i * 4 + c]);
+            let g = m.gain_map_min[c] + (m.gain_map_max[c] - m.gain_map_min[c]) * code / 255.0;
+            let got = (decode8(sp[c]) + m.offset_sdr[c]) * g.exp2() - m.offset_hdr[c];
+            let want = f64::from(want[c]);
+            assert!((got - want).abs() <= (want.abs() + m.offset_hdr[c]) * step[c] + 1e-4, "pixel {i} channel {c}: rebuilt {got}, HDR {want}");
+        }
+    }
 }
 
 #[test]
@@ -663,9 +671,9 @@ fn a_sized_hdr_read_at_a_fractional_ratio_is_monotonic_along_a_ramp_and_stays_in
 }
 
 #[test]
-fn the_sized_reads_are_one_picture_and_make_a_gain_map_that_rebuilds_the_hdr_luminance() {
+fn the_sized_reads_are_one_picture_and_make_a_gain_map_that_rebuilds_the_hdr_picture() {
     use lopsy_core::color::ColorSpace;
-    use lopsy_core::gain_map::{compute_gain_map, GainMapScale, DEFAULT_OFFSET};
+    use lopsy_core::gain_map::{compute_gain_map, GainMapScale};
     let (w, h) = (64u32, 16u32);
     let Some(mut engine) = hdr_document(w, h) else { return };
     let (sw, sh) = (40u32, 10u32);
@@ -691,20 +699,7 @@ fn the_sized_reads_are_one_picture_and_make_a_gain_map_that_rebuilds_the_hdr_lum
     assert!(compared > 60, "too few pixels under white to compare ({compared})");
 
     let map = compute_gain_map(&hdr, &sdr, sw, sh, ColorSpace::Srgb, GainMapScale::Full).expect("gain map");
-    let m = map.metadata;
-    assert!(m.gain_map_max > 0.5, "the map holds highlights: {m:?}");
-    // The bound `gain_map.rs` documents: half a code of the map's 8-bit
-    // step, `(Y + k) · (2^(span / 510) − 1)`.
-    let step = ((m.gain_map_max - m.gain_map_min) / 510.0).exp2() - 1.0;
-    let k = DEFAULT_OFFSET;
-    for (i, (hp, sp)) in hdr.chunks(4).zip(sdr.chunks(4)).enumerate() {
-        let code = f64::from(map.rgba[i * 4]);
-        let g = m.gain_map_min + (m.gain_map_max - m.gain_map_min) * code / 255.0;
-        let rebuilt: Vec<f64> = (0..3).map(|c| (f64::from(decode8(sp[c])) + m.offset_sdr) * g.exp2() - m.offset_hdr).collect();
-        let yg = (0..3).map(|c| f64::from(ws[c]) * rebuilt[c]).sum::<f64>();
-        let yw = f64::from(wy[0] * hp[0] + wy[1] * hp[1] + wy[2] * hp[2]);
-        assert!((yg - yw).abs() <= (yw + k) * step + 1e-5, "pixel {i}: rebuilt luminance {yg}, HDR {yw}");
-    }
+    assert_map_rebuilds_the_hdr_picture(&hdr, &sdr, &map);
     assert_no_gpu_errors();
 }
 

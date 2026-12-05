@@ -20,7 +20,7 @@ were answered the same day and are recorded in section 5. What was done,
 decided and left is logged as the work went, in section 8 and in the
 sections after it (the universal RAW path, tiles, Canon and Nikon); each
 has a "Not done" list. When the 8-bit chain may be deleted is in
-section 12.
+section 12. The three-channel gain map is section 13.
 
 | Phase | What | State |
 |---|---|---|
@@ -769,7 +769,8 @@ was.
 14. **Gain maps are single-channel, on luminance, half size by
     default.** Luminance is exact; a saturated colour pushed far into
     HDR is up to about 10% low in its weaker channels. A three-channel
-    map would fix that and can be added.
+    map would fix that and can be added. (Superseded by decision 118,
+    section 13.)
 15. **The ISO 21496-1 byte layout and the MPF index were written from
     memory of the standards** (ISO's is paywalled). Apple's ImageIO
     reads every field back under the right name and rebuilds the HDR
@@ -2044,3 +2045,109 @@ much simpler with the baked decode as that device's only fallback. The
 and leave its control without effect on the 8-bit path, as Edge
 Fringing, the profile's Amount and the camera calibration do; it need
 not get an 8-bit twin.
+
+## 13. Three-channel gain maps
+
+Built 4 December 2026. The HDR JPEG's gain map had one gain per pixel,
+on luminance (decision 14). A colour the HDR view keeps and the
+ordinary picture pales (a deep blue sky whose blue is near twice white
+while its luminance is half of it) then came back from the file as the
+pale colour made brighter: blue 1.33 where the HDR view has 1.91. The map
+now has a gain per colour channel. Decisions are numbered on from
+section 11's.
+
+### Done
+
+- `lopsy_core::gain_map` computes a gain per channel, in the base's
+  colour space, and its metadata holds each channel's range, gamma and
+  offsets (seventeen numbers across to JavaScript, `VALUES_LEN`).
+  `gain_map_jpeg` writes the ISO 21496-1 metadata with the multichannel
+  flag and three sets of channel values, and the `hdrgm` XMP with each
+  per-channel value an ordered array of three. There is no
+  single-channel path left: a neutral picture's three channels are
+  equal, which a JPEG stores at about the cost of a grey one.
+- `lopsy_core::jpeg_encode`, a baseline JPEG encoder written from ITU-T
+  T.81, encodes the map with its three channels at full resolution
+  (4:4:4), in the encoder's worker (`GainMapResult.toJpeg`). The map no
+  longer goes through the browser's canvas.
+- The export frame mixes an HDR file's picture with the frame as
+  sRGB-encoded values, as the SDR picture does (`lopsy_core::frame::blend`),
+  which removed a ring of large gains along a film edge (decision 124).
+
+### Decided
+
+118. **The HDR JPEG always carries a three-channel map.** No setting:
+    the cost is a few per cent of the file, and one behaviour is
+    simpler to explain. (Seamus's go-ahead, 4 December, on the
+    prototype's files on his HDR display.)
+119. **The maths runs in the base's colour space**
+    (`use_base_colour_space`). A map computed in Display P3 as the ISO
+    alternate colour space was read correctly by ImageIO and Chromium,
+    but Core Image applied it in the base's space, which turned red
+    negative in the sky.
+120. **Each channel's SDR and HDR offsets are equal:** 1/64, raised by
+    the most negative value that channel takes in the HDR picture (a
+    colour outside sRGB). With only the HDR offset raised, a reader at
+    part headroom shifted the picture by the difference: red went
+    negative and the dark parts were tinted.
+121. **The headroom (`HDRCapacityMax`) is the HDR picture's brightest
+    channel in stops,** not the largest gain: with a raised offset a
+    channel the SDR picture holds near 0 can have a large gain and a
+    small value (3.4 stops on the real photo below, against a picture whose
+    brightest channel is 1.7 stops), and most displays would have
+    applied only part of the map.
+122. **The map is encoded 4:4:4 by the engine,** not by the browser.
+    Chromium and WebKit encode a canvas at 4:2:0 below quality 1, and
+    at quality 1 the map was eight times larger. Measured on a real
+    photo's export (a deep blue sky with contrails and a red bridge, not
+    one of the samples) through macOS ImageIO, Core Image and Chromium against the HDR
+    PNG of the same export, within four pixels of a hard edge: 4:2:0 put
+    24 % to 28 % of those pixels more than 10 % off in a channel (46 %
+    along the contrails in ImageIO), with magenta and lime fringes at
+    the aircraft and the bridge tower; 4:4:4 put 18 % to 19 %, the same
+    as the browser's quality 1. Elsewhere both are under 1.3 %.
+123. **A JPEG encoder of our own, not a crate.** The `jpeg-encoder`
+    crate is licensed "(MIT OR Apache-2.0) AND IJG", and the IJG terms
+    ask for an acknowledgement in the documentation of anything
+    distributed as executable code; the encoder needed (baseline, one
+    scan, 4:4:4, tables of the standard's Annex K, Huffman tables made
+    per picture by Annex K.2) is a few hundred lines from the standard,
+    tested against the engine's existing decoder.
+124. **The frame's soft edge is mixed as encoded values in the HDR
+    picture too** (its own commit). Mixed in linear light there and as
+    sRGB-encoded values in the SDR picture, a film edge's soft edge was
+    up to two stops brighter in the HDR picture; a real export with a
+    film edge had a ring 4 to 6 pixels wide whose gains
+    set the file's headroom to 1.86 stops, so a display with less
+    headroom applied about half of the sky's small lift.
+125. **The map stays half size** and its quality is the base's.
+
+### Verified
+
+On that real photo with its edit, exported at 2117 × 1434 with a film edge
+(the e2e harness, Chromium on WebGPU), sky top left, linear sRGB (the
+HDR view: 0.093, 0.509, 1.906):
+
+| Reader | This branch | Main |
+|---|---|---|
+| ImageIO, decode to HDR | 0.090, 0.499, 1.891 | 0.260, 0.504, 1.346 |
+| Core Image, expandToHDR | 0.089, 0.503, 1.911 | 0.259, 0.508, 1.360 |
+
+(The framed file's point is a little further into the sky; unframed, at
+2116 × 1410: ImageIO 0.093, 0.509, 1.890, Core Image 0.092, 0.508,
+1.912.) The headroom is 1.65 stops framed and 1.63 unframed (main: 1.84
+framed, set by the ring); the largest gain is blue's, 1.44 stops, at the
+aircraft's exhaust, 240 map pixels from the frame. The file is 547 KB
+against main's 482 KB framed (+14 %) and 529 KB against 506 KB unframed
+(+4.5 %): the map is 109 KB against 44 KB and 80 KB. Chromium reads the
+same through its canvas with `CanvasGlobalHDRHeadroom`, which
+`e2e/export-hdr.spec.ts` uses to check every export's colour.
+
+### Not done
+
+- What a person sees on an HDR display: Preview, Safari, Chrome's and
+  Brave's `<img>`, Android. Only numbers were read here; Firefox and SDR
+  displays show the base, as before.
+- Readers that use only the Ultra HDR XMP and not ISO 21496-1 (older
+  Android) are untested with three-item arrays; Google's format allows
+  them but advises one channel where possible.

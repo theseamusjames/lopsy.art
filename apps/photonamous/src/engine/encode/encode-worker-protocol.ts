@@ -49,12 +49,12 @@ export type AssembledFile =
   | { kind: 'tiff16' | 'png16'; picture: number; colorSpace: number; pixelSpace: number }
   /** `encodePqPng`'s file from an HDR picture. */
   | { kind: 'pq-png'; picture: number; sdrWhiteNits: number }
-  /** `computeGainMap` of the HDR picture `hdr` over the 8-bit one `sdr` (in `sdrSpace`). */
-  | { kind: 'gain-map'; hdr: number; sdr: number; sdrSpace: number; scale: number };
+  /** `computeGainMap` of the HDR picture `hdr` over the 8-bit one `sdr` (in `sdrSpace`), its JPEG at `quality` (1 to 100). */
+  | { kind: 'gain-map'; hdr: number; sdr: number; sdrSpace: number; scale: number; quality: number };
 
-/** `computeGainMap`'s result as the export needs it: the map's grey PNG, its seven numbers and its size. */
+/** `computeGainMap`'s result as the export needs it: the map's JPEG (a gain per colour channel, `GainMapResult.toJpeg`), its seventeen numbers and its size. */
 export interface EncodedGainMap {
-  readonly png: Uint8Array;
+  readonly jpeg: Uint8Array;
   readonly metadata: Float64Array;
   readonly width: number;
   readonly height: number;
@@ -82,7 +82,7 @@ export type EncodeWorkerResponse =
   | { kind: 'begun'; id: number }
   /** A TIFF, PNG or PQ PNG. `bytes` is transferred. */
   | { kind: 'file'; id: number; bytes: Uint8Array }
-  /** A gain map. `map.png` and `map.metadata` are transferred. */
+  /** A gain map. `map.jpeg` and `map.metadata` are transferred. */
   | { kind: 'gain-map'; id: number; map: EncodedGainMap }
   /** The session `id` failed with the engine's message (its pictures are freed); `id` null: the worker could not start. */
   | {
@@ -100,6 +100,6 @@ export function transferOf(part: PicturePart): ArrayBuffer[] {
 
 /** The buffers a result hands back. */
 export function resultTransferOf(result: EncodeResult): ArrayBuffer[] {
-  const views = result.kind === 'file' ? [result.bytes] : [result.map.png, result.map.metadata];
+  const views = result.kind === 'file' ? [result.bytes] : [result.map.jpeg, result.map.metadata];
   return views.map((view) => view.buffer).filter((buffer): buffer is ArrayBuffer => buffer instanceof ArrayBuffer);
 }
