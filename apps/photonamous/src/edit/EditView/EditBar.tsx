@@ -11,11 +11,14 @@ import styles from './EditView.module.css';
 const HAS_FLIP_V = 'flipV' in DEFAULT_RECIPE.framing;
 
 /**
- * The Edit view's bar of tools along the top: Back, the left column's
- * switch, the file's name, then in groups the clipping warnings and print
- * preview, the framing tools, undo and redo, copy and paste edits, and
- * Done or Export. Alone on the page it is the page's header; under the
- * app's header it is a named section, so there is one banner.
+ * The Edit view's bar of tools along the top: the left column's switch at
+ * the bar's left edge, over the column it folds; Back and the file's name
+ * from the photo's left edge, following it as the column folds; then in
+ * groups the clipping warnings and print preview, the framing tools, undo
+ * and redo, copy and paste edits, and Done or Export. A phone, which has
+ * no left column, starts with Back. Alone on the page it is the page's
+ * header; under the app's header it is a named section, so there is one
+ * banner.
  */
 export function EditBar() {
   const session = useEditSession();
@@ -24,23 +27,26 @@ export function EditBar() {
   const isCropping = session.crop.rect !== null;
   const isFramingOff = !canEdit || isBefore || isCropping;
   const Bar = isUnderAppHeader ? 'section' : 'header';
+  const hasLeftColumn = left.sections.length > 0 && !session.isMobile;
   return (
-    <Bar className={styles.toolbar} aria-label={isUnderAppHeader ? 'Photo and tools' : undefined}>
+    <Bar className={styles.toolbar} aria-label={isUnderAppHeader ? 'Photo and tools' : undefined} data-left-column={hasLeftColumn ? (left.isOpen ? 'open' : 'folded') : undefined}>
+      {hasLeftColumn && (
+        <div className={styles.barLeft} data-testid="bar-left">
+          <button
+            type="button"
+            className={styles.iconButton}
+            aria-label={left.isOpen ? 'Hide the left column' : 'Show the left column'}
+            title={left.isOpen ? 'Hide presets, versions and history' : 'Show presets, versions and history'}
+            onClick={() => left.setIsOpen((v) => !v)}
+          >
+            {left.isOpen ? <PanelLeftClose size={16} aria-hidden /> : <PanelLeftOpen size={16} aria-hidden />}
+          </button>
+        </div>
+      )}
       <button type="button" className={styles.toolButton} onClick={() => void session.close()} aria-disabled={isBusy || undefined}>
         <ArrowLeft size={16} aria-hidden />
         <span>{closeLabel}</span>
       </button>
-      {left.sections.length > 0 && !session.isMobile && (
-        <button
-          type="button"
-          className={styles.iconButton}
-          aria-label={left.isOpen ? 'Hide the left column' : 'Show the left column'}
-          title={left.isOpen ? 'Hide presets, versions and history' : 'Show presets, versions and history'}
-          onClick={() => left.setIsOpen((v) => !v)}
-        >
-          {left.isOpen ? <PanelLeftClose size={16} aria-hidden /> : <PanelLeftOpen size={16} aria-hidden />}
-        </button>
-      )}
       <h1 ref={refs.heading} className={styles.fileName} title={asset.fileName} tabIndex={-1}>
         {asset.fileName}
       </h1>

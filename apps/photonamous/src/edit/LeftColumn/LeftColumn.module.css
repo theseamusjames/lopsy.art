@@ -1,6 +1,6 @@
 /* The sections scroll inside the column. */
 .column {
-  width: 220px;
+  width: var(--left-column-width, 220px);
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
@@ -12,6 +12,7 @@
 /* Folded: an icon for each section, from the top. */
 .strip {
   flex-shrink: 0;
+  width: var(--left-strip-width, 37px);
   display: flex;
   flex-direction: column;
   align-items: center;
