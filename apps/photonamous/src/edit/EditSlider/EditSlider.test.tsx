@@ -2,7 +2,7 @@
 import { act, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { EditSlider } from './EditSlider';
+import { EditSlider, fillsFromLowEnd } from './EditSlider';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -107,5 +107,31 @@ describe('EditSlider', () => {
     const host = mount(<Exposure onCommit={() => undefined} format={(v) => `${Math.round(5000 + v * 1000)} K`} />);
     expect(input(host, 'text').value).toBe('5500 K');
     expect(input(host, 'range').getAttribute('aria-valuetext')).toBe('5500 K');
+  });
+
+  it('fills a one-way amount from the low end of its range, so one resting at its default shows a fill from there', () => {
+    const host = mount(<EditSlider label="Keep detail" value={50} min={0} max={100} step={1} defaultValue={50} onChange={() => undefined} onCommit={() => undefined} />);
+    const style = input(host, 'range').style;
+    expect(style.getPropertyValue('--slider-fill-from')).toBe('0%');
+    expect(style.getPropertyValue('--slider-fill-to')).toBe('calc(10px + (100% - 20px) * 0.5)');
+  });
+
+  it('fills a two-way slider and a position from the default, so one left alone shows no fill', () => {
+    const exposure = mount(<Exposure onCommit={() => undefined} />);
+    expect(input(exposure, 'range').style.getPropertyValue('--slider-fill-from')).toBe('calc(10px + (100% - 20px) * 0.5)');
+    act(() => root?.unmount());
+    const hue = mount(<EditSlider label="Hue" value={180} min={0} max={360} step={1} defaultValue={180} isPosition onChange={() => undefined} onCommit={() => undefined} />);
+    const style = input(hue, 'range').style;
+    expect(style.getPropertyValue('--slider-fill-from')).toBe('calc(10px + (100% - 20px) * 0.5)');
+    expect(style.getPropertyValue('--slider-fill-to')).toBe('calc(10px + (100% - 20px) * 0.5)');
+  });
+});
+
+describe('fillsFromLowEnd', () => {
+  it('is true for a range that cannot go below zero, false for a two-way one or a position', () => {
+    expect(fillsFromLowEnd({ label: 'Denoise', min: 0 })).toBe(true);
+    expect(fillsFromLowEnd({ label: 'Radius', min: 0.5 })).toBe(true);
+    expect(fillsFromLowEnd({ label: 'Exposure', min: -5 })).toBe(false);
+    expect(fillsFromLowEnd({ label: 'Purple hue', min: 240, isPosition: true })).toBe(false);
   });
 });

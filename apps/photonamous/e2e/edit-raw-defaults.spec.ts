@@ -5,7 +5,7 @@ import { harnessSteps, imageStats, openGeneratedImage, openHarness, settledPrevi
 
 /**
  * A RAW photo opens with sharpening and noise reduction for its ISO
- * (photos-core `detail-defaults.ts`): Sharpen, Edges only, Noise and Color
+ * (photos-core `detail-defaults.ts`): Sharpen, Edges only, Denoise and Color
  * noise show the photo's own values, the section is not in use with them,
  * a double-click on a slider and the section's Reset go back to them, the
  * section's eye shows the photo with none at all, and an export has them.
@@ -28,7 +28,7 @@ const raf = (() => {
 const RAF_SKIP = 'Set LOPSY_RAF_SAMPLES to a directory of RAF files to run this test';
 
 const SECTION = 'Sharpness & noise';
-const FOUR = ['Sharpen', 'Edges only', 'Noise', 'Color noise'] as const;
+const FOUR = ['Sharpen', 'Edges only', 'Denoise', 'Color denoise'] as const;
 
 function edits(page: Page) {
   return page.getByRole('complementary', { name: 'Edits' });
@@ -172,8 +172,8 @@ test.describe('a RAW photo opens with sharpening and noise reduction for its ISO
     await expectHash(page, opened);
 
     // Two sliders moved, one of them to 0, and the section's Reset puts both back.
-    await setValue(page, 'Noise', '50');
-    await setValue(page, 'Color noise', '0');
+    await setValue(page, 'Denoise', '50');
+    await setValue(page, 'Color denoise', '0');
     await expectFour(page, ['40', '0', '50', '0']);
     await expect(section(page)).toHaveAttribute('data-in-use', 'true');
     await changedHash(page, opened);
@@ -182,7 +182,7 @@ test.describe('a RAW photo opens with sharpening and noise reduction for its ISO
     await expectNotInUse(page);
     await expectHash(page, opened);
 
-    expect(await harnessSteps(page)).toEqual(['Sharpen +60', 'Sharpen +40', 'Noise reduction +50', 'Color noise reduction 0', `Reset ${SECTION}`]);
+    expect(await harnessSteps(page)).toEqual(['Sharpen +60', 'Sharpen +40', 'Denoise +50', 'Color denoise 0', `Reset ${SECTION}`]);
   });
 
   test('the section’s eye shows the photo without any sharpening or noise reduction, and the edit keeps its defaults', async ({ page }) => {
@@ -204,7 +204,7 @@ test.describe('a RAW photo opens with sharpening and noise reduction for its ISO
     for (const label of FOUR) await setValue(page, label, '0');
     await expectFour(page, ['0', '0', '0', '0']);
     await expectHash(page, hidden);
-    expect(await harnessSteps(page)).toEqual(['Sharpen 0', 'Color noise reduction 0']);
+    expect(await harnessSteps(page)).toEqual(['Sharpen 0', 'Color denoise 0']);
   });
 
   test('an export has the defaults: it differs from the photo with all four at 0, and setting them back by hand makes the same file', async ({ page }) => {
@@ -221,7 +221,7 @@ test.describe('a RAW photo opens with sharpening and noise reduction for its ISO
 
     // Typed back to the values the photo opened with, the sliders follow the photo again: the same file.
     await setValue(page, 'Sharpen', '40');
-    await setValue(page, 'Color noise', '25');
+    await setValue(page, 'Color denoise', '25');
     await expectNotInUse(page);
     const back = await exported(page);
     expect(back.hash).toBe(opened.hash);

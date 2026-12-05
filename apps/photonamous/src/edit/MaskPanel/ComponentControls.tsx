@@ -29,6 +29,9 @@ const READOUTS: Readonly<Record<ShapeUnit, SliderReadout>> = {
 /** The brush's size, to half a percent of the photo's long edge. */
 const SIZE_READOUT: SliderReadout = { format: (v) => `${Number(v.toFixed(1))} %`, parse: parseShape };
 
+/** A range's sliders that are a place on a scale, not an amount: From and To on the lightness scale, the colour's Hue and Saturation. */
+const RANGE_POSITIONS: ReadonlySet<string> = new Set(['lo', 'hi', 'hue', 'chroma']);
+
 /** How to paint, under a brush's controls; a phone has no Alt or [ and ]. */
 const BRUSH_HELP = 'Paint on the photo. Hold Alt to erase. [ and ] change the size.';
 const BRUSH_HELP_TOUCH = 'Paint on the photo with one finger. Two fingers move and zoom it.';
@@ -179,6 +182,7 @@ function RangeControls({ area, label, component, isOff, range: picking }: Compon
         step={range.step}
         defaultValue={defaultValue}
         disabled={isOff}
+        isPosition={RANGE_POSITIONS.has(key)}
         {...(key === 'hue' ? READOUTS.degrees : {})}
         onChange={(v) => picking.onChange(area.id, component.id, next(v))}
         onCommit={(v) => picking.onCommit(area.id, component.id, next(v), stepLabel(v))}
