@@ -47,8 +47,9 @@ export type MobileDrawerId = EditPanelId | 'sections' | 'filmstrip';
 
 /** Which sections of the Edit panel are open. */
 export interface OpenSections {
-  readonly isOpen: (id: string) => boolean;
-  readonly toggle: (id: string) => void;
+  /** `byDefault`: how a tool the user has not touched is (open for the first of its view). */
+  readonly isOpen: (id: string, byDefault?: boolean) => boolean;
+  readonly toggle: (id: string, byDefault?: boolean) => void;
 }
 
 export interface EditSession {

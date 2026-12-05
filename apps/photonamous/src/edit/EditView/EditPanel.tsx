@@ -302,9 +302,10 @@ export function EditPanel() {
     }
   };
 
-  /** One section of the Edit panel (`PANEL_SECTIONS`). */
-  const renderSection = (section: PanelSection) => {
-    const open = { isOpen: sections.isOpen(section.id), onToggle: () => sections.toggle(section.id) };
+  /** One section of the Edit panel (`PANEL_SECTIONS`); `isFirst`, the first its view shows, starts open until it is opened or folded. */
+  const renderSection = (section: PanelSection, isFirst = false) => {
+    // A tool never touched is folded, but the first its view shows, which starts open.
+    const open = { isOpen: sections.isOpen(section.id, isFirst), onToggle: () => sections.toggle(section.id, isFirst) };
     const isHidden = hidden.sections.has(section.id);
     switch (section.kind) {
       case 'straighten':
@@ -462,7 +463,7 @@ export function EditPanel() {
       <section className={styles.group} aria-labelledby={bandId} data-group={view}>
         <PanelBand id={bandId} icon={<Icon size={12} />} title={group.title} inUse={inUseCount(tools, saved, facts)} />
         {view === 'color' && profileMenu}
-        {tools.map(renderSection)}
+        {tools.map((section, i) => renderSection(section, i === 0))}
         <div className={styles.panelFooter}>
           <button
             type="button"
@@ -576,7 +577,7 @@ export function EditPanel() {
       {openPanel === 'edit' && !isMobile && renderGroup()}
       {openPanel === 'edit' && isMobile && (
         <>
-          {PANEL_SECTIONS.filter((section) => isSectionShown(section, photoKind)).map(renderSection)}
+          {PANEL_SECTIONS.filter((section) => isSectionShown(section, photoKind)).map((section) => renderSection(section))}
           <div className={styles.panelFooter} data-card-name="Reset all">
             <button
               type="button"
