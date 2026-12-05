@@ -49,6 +49,8 @@ export interface ControlDef<P extends RecipeValuePath = RecipeValuePath> {
   readonly unit?: string;
   /** How the history names a change, when the slider label alone is ambiguous ('Red hue'). */
   readonly historyLabel?: string;
+  /** A place on a scale (a hue, a focal length), not an amount: its fill runs from its default (`EditSlider`). */
+  readonly isPosition?: true;
 }
 
 export interface GroupDef {
@@ -124,10 +126,10 @@ export const GROUPS: readonly GroupDef[] = [
     title: 'Edge Fringing',
     controls: [
       { path: 'defringe.purple', label: 'Purple fringes' },
-      { path: 'defringe.purpleHue', label: 'Purple hue', unit: 'degrees' },
+      { path: 'defringe.purpleHue', label: 'Purple hue', unit: 'degrees', isPosition: true },
       { path: 'defringe.purpleWidth', label: 'Purple width', unit: 'degrees' },
       { path: 'defringe.green', label: 'Green fringes' },
-      { path: 'defringe.greenHue', label: 'Green hue', unit: 'degrees' },
+      { path: 'defringe.greenHue', label: 'Green hue', unit: 'degrees', isPosition: true },
       { path: 'defringe.greenWidth', label: 'Green width', unit: 'degrees' },
     ],
   },
@@ -462,6 +464,8 @@ export const COLOR_GRADING_TABS: readonly TabDef<RecipePath>[] = GRADE_RANGES.ma
     path: `colorGrading.${range}.${field.id}` as const,
     label: field.label,
     historyLabel: `${GRADE_LABELS[range]} ${field.label.toLowerCase()}`,
+    // Degrees round the colour wheel.
+    ...(field.id === 'hue' ? { isPosition: true as const } : {}),
   })),
   field: {
     label: `${GRADE_LABELS[range]} color`,

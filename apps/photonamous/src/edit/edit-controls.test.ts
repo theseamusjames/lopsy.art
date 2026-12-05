@@ -35,6 +35,7 @@ import {
   withoutSections,
 } from './edit-controls';
 import { recipeOf } from '@lopsy/photos-core/test-support/recipe';
+import { PERSPECTIVE_GROUP } from './perspective-controls';
 
 function group(id: string) {
   const g = GROUPS.find((x) => x.id === id);
@@ -463,5 +464,27 @@ describe('colour curves', () => {
       'areas.a1.fx.colorCurves.lightnessByHue',
       'areas.a1.fx.colorCurves.saturationByLightness',
     ]);
+  });
+});
+
+describe('positions, whose sliders fill from their default', () => {
+  it('are the fringe hues, Color Grading’s hues and the focal length; every other control on a range from 0 up is an amount', () => {
+    const controls = [...GROUPS.flatMap((g) => g.controls), ...PERSPECTIVE_GROUP.controls, ...COLOR_GRADING_TABS.flatMap((t) => t.controls), ...COLOR_BY_HUE_TABS.flatMap((t) => t.controls), ...COLOR_GRADING_SHARED, ...BW_MIX_GROUP.controls];
+    expect(controls.filter((c) => c.isPosition).map((c) => c.path)).toEqual([
+      'defringe.purpleHue',
+      'defringe.greenHue',
+      'framing.perspective.focal',
+      'colorGrading.shadows.hue',
+      'colorGrading.midtones.hue',
+      'colorGrading.highlights.hue',
+      'colorGrading.global.hue',
+    ]);
+  });
+
+  it('stay positions on a mask', () => {
+    const grading = areaExtras('a', 'Sky').find((e) => e.key === 'colorGrading');
+    expect(grading?.tabs.flatMap((t) => t.controls).filter((c) => c.isPosition).map((c) => c.path)).toEqual(
+      ['shadows', 'midtones', 'highlights', 'global'].map((r) => `areas.a.fx.colorGrading.${r}.hue`),
+    );
   });
 });

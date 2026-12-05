@@ -35,6 +35,16 @@ export const Contrast: Story = {
   render: () => <Controlled label="Contrast" initial={-12} min={-100} max={100} step={1} defaultValue={0} />,
 };
 
+/** A one-way amount at a RAW's default for its ISO: its fill runs from 0. */
+export const Denoise: Story = {
+  render: () => <Controlled label="Denoise" initial={15} min={0} max={150} step={1} defaultValue={15} />,
+};
+
+/** A position on a scale: its fill runs from its default, as a two-way slider's does. */
+export const Hue: Story = {
+  render: () => <Controlled label="Purple hue" initial={300} min={240} max={360} step={1} defaultValue={300} unit="degrees" isPosition />,
+};
+
 export const Kelvin: Story = {
   render: () => <Controlled label="Temperature" initial={0} min={-100} max={100} step={1} defaultValue={0} {...kelvin} />,
 };

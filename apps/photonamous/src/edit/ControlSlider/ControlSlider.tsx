@@ -37,6 +37,7 @@ export const ControlSlider = memo(function ControlSlider({ control, value, facts
       onCommit={(v) => onCommit(control, v)}
       {...readout}
       {...(control.unit ? { unit: control.unit } : {})}
+      {...(control.isPosition ? { isPosition: true } : {})}
     />
   );
 });

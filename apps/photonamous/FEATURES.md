@@ -1363,9 +1363,14 @@ the newer version made.
   between about 100 and 150.
 - Every group has a **Reset**. The sliders are Lopsy's: the name on the
   left, the track, then a value field that takes a typed number (↑ and ↓
-  step it). A changed slider's track fills in blue from its default to the
-  thumb, so the changes in a group show at a glance; a change too small to
-  clear the thumb shows none. Clicking the track moves the value to that
+  step it). A slider that runs both ways (Exposure, Contrast) or sets a
+  place on a scale (a hue, the focal length, a mask's brightness or colour
+  range, a spot's place) fills its track in blue from its default to the
+  thumb, so a change shows at a glance; a change too small to clear the
+  thumb shows none. A slider that adds an amount from its left end
+  (Denoise, Sharpen, Radius, Grain, Feather) fills from that end to the
+  thumb, so it never looks as if it could go below it; that a section's
+  slider was changed shows in its value and the section's dot. Clicking the track moves the value to that
   point, and dragging follows the pointer; the arrow keys step it, Page
   Up and Page Down by a tenth of its range, Home and End go to its ends.
   Double-clicking the name resets it (on the track, the first click of
