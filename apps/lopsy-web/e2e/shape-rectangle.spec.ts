@@ -125,7 +125,7 @@ test('Corner Radius rounds a non-square Rectangle without squaring it (#794)', a
 test('a stroke-only Rectangle outlines the full box with an even stroke (#794)', async ({ page }) => {
   await chooseRectangle(page);
   const toolbar = shapeToolbar(page);
-  await toolbar.locator('button[aria-label^="Color: "]').click();
+  await toolbar.locator('button[aria-label^="Fill color: "]').click();
   await page.getByRole('button', { name: 'Remove fill' }).click();
   await toolbar.locator('[aria-label="Add stroke color"]').click();
   await page.getByRole('button', { name: 'Remove stroke' }).waitFor();
