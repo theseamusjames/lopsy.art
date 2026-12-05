@@ -9,9 +9,7 @@ import {
   radiusToSize,
   shapeFromStroke,
   sizeToRadius,
-  spotPlace,
   steppedSpotSize,
-  withSpotPlace,
 } from './spot-edit';
 
 const PLAIN: AreaFrame = { framing: { rotate: 0, flipH: false }, angle: 0, sourceWidth: 600, sourceHeight: 400, cropX: 0, cropY: 0 };
@@ -54,20 +52,6 @@ describe('spot fixes in the Edit view', () => {
     expect(moved.shape).toEqual({ kind: 'brush', p: [4000, 2000, 6000, 2000], r: 0.01 });
     expect(moved.dx).toBeCloseTo(SPOT.dx - 0.1, 9);
     expect(STROKE_UNIT).toBe(20000);
-  });
-
-  it('reads and sets its place as percent of the photo', () => {
-    const place = spotPlace(SPOT, PLAIN, DOC);
-    expect(place.across).toBeCloseTo(50);
-    expect(place.down).toBeCloseTo(50);
-    expect(place.sourceAcross).toBeCloseTo(60);
-    expect(place.sourceDown).toBeCloseTo(55);
-    const moved = withSpotPlace(SPOT, PLAIN, DOC, 'across', 25);
-    expect(spotPlace(moved, PLAIN, DOC).across).toBeCloseTo(25);
-    expect(spotPlace(moved, PLAIN, DOC).sourceAcross).toBeCloseTo(60);
-    const source = withSpotPlace(SPOT, PLAIN, DOC, 'sourceDown', 80);
-    expect(spotPlace(source, PLAIN, DOC).sourceDown).toBeCloseTo(80);
-    expect(spotPlace(source, PLAIN, DOC).down).toBeCloseTo(50);
   });
 
   it('puts a source to the right, or the left at the right edge, when none is found', () => {

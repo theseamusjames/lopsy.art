@@ -3,13 +3,11 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_RECIPE, MAX_SPOTS, recipeFromPaths, spotValues, type Recipe, type SpotFields } from '@lopsy/photos-core/library/recipe';
-import type { AreaFrame } from '../../engine/areas';
 import { DEFAULT_SPOT_SETTINGS } from '../spot-edit';
 import { SpotPanel, type SpotPanelProps } from './SpotPanel';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const FRAME: AreaFrame = { framing: { rotate: 0, flipH: false }, angle: 0, sourceWidth: 600, sourceHeight: 400, cropX: 0, cropY: 0 };
 const SPOT: SpotFields = { mode: 'heal', shape: { kind: 'circle', cx: 0.5, cy: 0.5, r: 0.02 }, dx: 0.1, dy: 0, feather: 40, opacity: 100 };
 
 let root: Root | null = null;
@@ -22,7 +20,6 @@ function mount(overrides: Partial<SpotPanelProps>): HTMLElement {
     recipe: DEFAULT_RECIPE,
     selectedId: null,
     isDisabled: false,
-    placeFrame: { frame: FRAME, doc: { width: 600, height: 400 } },
     settings: DEFAULT_SPOT_SETTINGS,
     onSettingsChange: vi.fn(),
     hide: { isHidden: false, isDisabled: false, onToggle: vi.fn() },
@@ -94,7 +91,9 @@ describe('SpotPanel', () => {
     act(() => radio(host, 'Heal').click());
     expect(onCommit).toHaveBeenCalledWith('b2', expect.objectContaining({ mode: 'heal' }), 'Spot 2: heal');
     expect(onSettingsChange).toHaveBeenCalledWith({ ...DEFAULT_SPOT_SETTINGS, mode: 'heal' }, false);
-    for (const name of ['Size', 'Feather', 'Opacity', 'Across', 'Down', 'Source across', 'Source down']) expect(form?.textContent, name).toContain(name);
+    for (const name of ['Size', 'Feather', 'Opacity']) expect(form?.textContent, name).toContain(name);
+    // The spot and its source move by dragging on the photo: no place fields.
+    for (const name of ['Across', 'Source down']) expect(form?.textContent, name).not.toContain(name);
     // Any number unfold at once.
     act(() => host.querySelector<HTMLButtonElement>('[aria-label="Unfold Spot 1"]')?.click());
     expect(host.querySelectorAll('[role="group"][aria-label^="Spot "]')).toHaveLength(2);

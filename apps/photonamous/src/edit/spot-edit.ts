@@ -138,37 +138,6 @@ export function movedSpot(spot: SpotFields, frame: AreaFrame, which: 'target' | 
   return { ...spot, shape, dx: offset.dx, dy: offset.dy };
 }
 
-/** A spot's place and its source's, as its fields show them: percent of the photo as it is shown, across and down. */
-export interface SpotPlace {
-  readonly across: number;
-  readonly down: number;
-  readonly sourceAcross: number;
-  readonly sourceDown: number;
-}
-
-export type SpotPlaceKey = keyof SpotPlace;
-
-export function spotPlace(spot: SpotFields, frame: AreaFrame, doc: { readonly width: number; readonly height: number }): SpotPlace {
-  const d = spotToDoc(spot, frame);
-  const anchor = d.points[0] ?? { x: 0, y: 0 };
-  return {
-    across: (anchor.x / doc.width) * 100,
-    down: (anchor.y / doc.height) * 100,
-    sourceAcross: ((anchor.x + d.offset.x) / doc.width) * 100,
-    sourceDown: ((anchor.y + d.offset.y) / doc.height) * 100,
-  };
-}
-
-/** The spot with one of its place's fields set: the target moves with Across and Down, the source with its own. */
-export function withSpotPlace(spot: SpotFields, frame: AreaFrame, doc: { readonly width: number; readonly height: number }, key: SpotPlaceKey, value: number): SpotFields {
-  const now = spotPlace(spot, frame, doc);
-  const delta = (v: number, was: number, side: number) => ((v - was) / 100) * side;
-  if (key === 'across') return movedSpot(spot, frame, 'target', { x: delta(value, now.across, doc.width), y: 0 });
-  if (key === 'down') return movedSpot(spot, frame, 'target', { x: 0, y: delta(value, now.down, doc.height) });
-  if (key === 'sourceAcross') return movedSpot(spot, frame, 'source', { x: delta(value, now.sourceAcross, doc.width), y: 0 });
-  return movedSpot(spot, frame, 'source', { x: 0, y: delta(value, now.sourceDown, doc.height) });
-}
-
 /** A spot's name in the panel and in history: "Spot 3", by its place among the spots. */
 export function spotLabel(index: number): string {
   return `Spot ${index + 1}`;

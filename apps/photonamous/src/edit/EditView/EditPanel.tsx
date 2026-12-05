@@ -856,11 +856,6 @@ export function EditPanel() {
             recipe={shown}
             selectedId={spots.selectedId}
             isDisabled={isMaskOrSpotDisabled}
-            placeFrame={
-              spots.frame && spots.docSize
-                ? { frame: spots.frame, doc: spots.docSize }
-                : null
-            }
             settings={spotTool.settings}
             onSettingsChange={spotTool.onSettingsChange}
             hide={{

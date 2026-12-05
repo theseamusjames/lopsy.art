@@ -3,7 +3,6 @@ import { ChevronDown, ChevronRight, Eye, EyeOff, Trash2 } from 'lucide-react';
 import { SectionReset } from '../SectionReset/SectionReset';
 import { handleRadioKeys, radioTabIndex } from '@lopsy/ui/a11y/radio-keys';
 import { MAX_SPOTS, SPOT_MODES, liveSpots, type Recipe, type Spot, type SpotFields, type SpotMode } from '@lopsy/photos-core/library/recipe';
-import type { AreaFrame } from '../../engine/areas';
 import type { SectionHide } from '../EditSection/EditSection';
 import { EditSlider, type SliderReadout } from '../EditSlider/EditSlider';
 import {
@@ -15,9 +14,6 @@ import {
   sizeToRadius,
   spotFields,
   spotLabel,
-  spotPlace,
-  withSpotPlace,
-  type SpotPlaceKey,
   type SpotRange,
   type SpotToolSettings,
 } from '../spot-edit';
@@ -28,8 +24,6 @@ export interface SpotPanelProps {
   readonly recipe: Recipe;
   readonly selectedId: string | null;
   readonly isDisabled: boolean;
-  /** How the document sits on the source, and its size: the place fields need both; null hides them. */
-  readonly placeFrame: { readonly frame: AreaFrame; readonly doc: { readonly width: number; readonly height: number } } | null;
   /** The tool's settings for the next spot: a change to a spot's Heal or Clone, Size, Feather or Opacity carries to it. */
   readonly settings: SpotToolSettings;
   /** `isSliding` while Size or Feather is dragged, which shows the tool's ring at the photo's middle. */
@@ -60,14 +54,6 @@ const MODE_DETAILS: Readonly<Record<SpotMode, string>> = {
   clone: 'Clone: the source copied as it is',
 };
 
-/** Where a spot is and where its source is, as fields: percent of the photo as shown. */
-const PLACE_FIELDS: readonly { readonly key: SpotPlaceKey; readonly label: string; readonly history: string }[] = [
-  { key: 'across', label: 'Across', history: 'move' },
-  { key: 'down', label: 'Down', history: 'move' },
-  { key: 'sourceAcross', label: 'Source across', history: 'move source' },
-  { key: 'sourceDown', label: 'Source down', history: 'move source' },
-];
-
 function kindText(spot: Spot): string {
   return `${MODE_NAMES[spot.mode]}${spot.shape.kind === 'brush' ? ', brushed' : ''}`;
 }
@@ -77,9 +63,9 @@ const NONE: ReadonlySet<string> = new Set();
 /**
  * Spot fixes: one list of the photo's spots, as Lopsy lists its layers. A
  * click on the photo adds a spot, the last row, selected; a row unfolds
- * to its spot's form (Heal or Clone, Size, Feather, Opacity, and where it
- * and its source are, the keyboard's way to do what dragging does), and
- * its trash takes it away. The photo shows the selected spot's outlines
+ * to its spot's form (Heal or Clone, Size, Feather, Opacity; the spot and
+ * its source are moved by dragging them on the photo), and its trash
+ * takes it away. The photo shows the selected spot's outlines
  * (`SpotHandles`). A change to a spot's mode, size, feather or opacity is
  * also the next spot's.
  */
@@ -87,7 +73,6 @@ export function SpotPanel({
   recipe,
   selectedId,
   isDisabled,
-  placeFrame,
   settings,
   onSettingsChange,
   hide,
@@ -155,28 +140,6 @@ export function SpotPanel({
       onCommit(spot.id, { ...spotFields(spot), mode }, `${name}: ${mode}`);
       onSettingsChange({ ...settings, mode }, false);
     };
-    const placeField = (key: SpotPlaceKey, label: string, history: string) => {
-      if (!placeFrame) return null;
-      const { frame, doc } = placeFrame;
-      const isSource = key === 'sourceAcross' || key === 'sourceDown';
-      const place = spotPlace(spot, frame, doc);
-      return (
-        <EditSlider
-          key={key}
-          label={label}
-          value={place[key]}
-          min={isSource ? -50 : 0}
-          max={isSource ? 150 : 100}
-          step={0.1}
-          defaultValue={place[key]}
-          disabled={isOff}
-          isPosition
-          {...PERCENT}
-          onChange={(v) => onDraft(spot.id, withSpotPlace(spotFields(spot), frame, doc, key, v))}
-          onCommit={(v) => onCommit(spot.id, withSpotPlace(spotFields(spot), frame, doc, key, v), `Spot fix: ${history}`)}
-        />
-      );
-    };
     return (
       <div className={styles.form} role="group" aria-label={name} data-spot-settings={spot.id}>
         <div className={styles.modes} role="radiogroup" aria-label={`${name} mode`} onKeyDown={(e) => handleRadioKeys(e, (i) => pickMode(SPOT_MODES[i] ?? 'heal'))}>
@@ -199,7 +162,6 @@ export function SpotPanel({
         {setting('size', 'Size', SPOT_SIZE, radiusToSize(spot.shape.r), PERCENT)}
         {setting('feather', 'Feather', SPOT_FEATHER, spot.feather, null)}
         {setting('opacity', 'Opacity', SPOT_OPACITY, spot.opacity, null)}
-        {PLACE_FIELDS.map((f) => placeField(f.key, f.label, f.history))}
       </div>
     );
   };
