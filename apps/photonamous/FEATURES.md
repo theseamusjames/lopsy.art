@@ -713,7 +713,16 @@ the newer version made.
   or forward to an undone one). Nothing is deleted from History: after
   going back and editing again, the steps the new edits replaced stay
   listed, struck through and named "replaced by later edits", and are not
-  steps to go to.
+  steps to go to. The three dots at the right of History's heading
+  (**History options**) offer **Revert to original** (every edit to the
+  version comes off, masks, spot fixes and crop included, back to how
+  the version was made) and **Reset to current values** (the edit stays
+  as it is). Each asks first, in a dialog that opens on Cancel and says
+  it cannot be undone, then empties History on every device: Undo and
+  Redo have nothing left, and after a reset the list's first row reads
+  "Reset to current values" instead of "Original". An item with nothing
+  to do says so and is disabled; the menu is off while the photo loads,
+  and while Crop or Before is on. Other versions are not changed.
   The button beside Back folds the column into a strip of three icons,
   one for each; an icon opens the column again with its section unfolded.
   A **filmstrip** of the photos around this one

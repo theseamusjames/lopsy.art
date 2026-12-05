@@ -59,6 +59,8 @@ export function EditSlot({ assetId, versionId, onClose }: EditSlotProps) {
   // The history changes with the version: every edit, undo and redo writes it.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const history = useMemo(() => session.history(versionId), [session, versionId, version]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const historyStart = useMemo(() => session.historyStart(versionId), [session, versionId, version]);
   const versions = useLibrarySelector((v) => versionsByAsset(v).get(assetId)) ?? NO_VERSIONS;
   const filmstrip = useFilmstrip(orderedIds, { assetId, versionId });
   // The stored screen preview shows at once while the engine loads the original.
@@ -104,6 +106,8 @@ export function EditSlot({ assetId, versionId, onClose }: EditSlotProps) {
   const onUndo = useCallback(() => void session.undo(versionId), [session, versionId]);
   const onRedo = useCallback(() => void session.redo(versionId), [session, versionId]);
   const onGoTo = useCallback((stepId: string | null) => void session.goTo(versionId, stepId), [session, versionId]);
+  const onRevertToOriginal = useCallback(() => void session.revertToOriginal(versionId), [session, versionId]);
+  const onResetHistory = useCallback(() => void session.resetHistory(versionId), [session, versionId]);
   const writeRefusal = useWriteRefusal(session);
   const onPreviewRendered = useCallback(
     (previews: { thumb: Blob; screen: Blob; recipeHash: string }) => {
@@ -237,6 +241,9 @@ export function EditSlot({ assetId, versionId, onClose }: EditSlotProps) {
         onPreviewRendered={onPreviewRendered}
         storedPreviewUrl={storedPreviewUrl}
         history={history}
+        historyStart={historyStart}
+        onRevertToOriginal={onRevertToOriginal}
+        onResetHistory={onResetHistory}
         versions={versions}
         onSelectVersion={onSelectVersion}
         onCreateVersion={onCreateVersion}

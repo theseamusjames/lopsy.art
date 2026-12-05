@@ -8,6 +8,8 @@ export interface LeftColumnSection {
   /** Stands for the section in the folded column's strip. */
   readonly icon: ReactNode;
   readonly content: ReactNode;
+  /** Shown at the right of the section's heading while the section is open (History's menu). */
+  readonly actions?: ReactNode;
 }
 
 export interface LeftColumnProps {
@@ -80,19 +82,22 @@ export function LeftColumn({ sections, isOpen, onOpen }: LeftColumnProps) {
           const bodyId = `${baseId}-${section.id}-body`;
           return (
             <section key={section.id} className={styles.section} aria-labelledby={headerId}>
-              <h2 className={styles.heading}>
-                <button
-                  type="button"
-                  id={headerId}
-                  className={styles.sectionHeader}
-                  aria-expanded={isSectionOpen}
-                  aria-controls={bodyId}
-                  onClick={() => toggle(section.id)}
-                >
-                  {isSectionOpen ? <ChevronDown size={14} aria-hidden /> : <ChevronRight size={14} aria-hidden />}
-                  <span>{section.title}</span>
-                </button>
-              </h2>
+              <div className={styles.headingRow}>
+                <h2 className={styles.heading}>
+                  <button
+                    type="button"
+                    id={headerId}
+                    className={styles.sectionHeader}
+                    aria-expanded={isSectionOpen}
+                    aria-controls={bodyId}
+                    onClick={() => toggle(section.id)}
+                  >
+                    {isSectionOpen ? <ChevronDown size={14} aria-hidden /> : <ChevronRight size={14} aria-hidden />}
+                    <span>{section.title}</span>
+                  </button>
+                </h2>
+                {isSectionOpen && section.actions && <div className={styles.actions}>{section.actions}</div>}
+              </div>
               {/* A folded section's body is not rendered: History's list, say, is not rebuilt for every edit while nobody sees it. */}
               <div id={bodyId} className={styles.sectionBody} hidden={!isSectionOpen}>
                 {isSectionOpen && section.content}
