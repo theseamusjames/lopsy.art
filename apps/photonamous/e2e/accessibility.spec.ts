@@ -292,6 +292,18 @@ test('every view, as a user reaches it', async ({ page }) => {
   });
   await edit.getByRole('button', { name: 'Hide Tone', exact: true }).click();
 
+  // History's menu, and the dialog each of its items asks with (the white balance above left steps to act on).
+  await step(page, 'edit view, History options menu open', async () => {
+    await edit.getByRole('button', { name: 'History options' }).click();
+    await expect(page.getByRole('menu', { name: 'History options' })).toBeVisible();
+  });
+  await step(page, 'edit view, Revert to original asked', async () => {
+    await page.getByRole('menu', { name: 'History options' }).getByRole('menuitem', { name: /^Revert to original/ }).click();
+    await expect(page.getByRole('dialog', { name: 'Revert to original?' })).toBeVisible();
+  });
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+
   // Defringe's picker: its bar over the photo, the button pressed.
   const defringe = edit.getByRole('button', { name: 'Edge Fringing', exact: true });
   if ((await defringe.getAttribute('aria-expanded')) !== 'true') await defringe.click();
