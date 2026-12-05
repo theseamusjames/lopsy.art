@@ -69,11 +69,20 @@ export function describeDownload(progress: DownloadProgress): string {
 
 /** Background previews, or null when there is nothing to say. */
 export function describePreviewRefresh(progress: PreviewRefreshProgress): string | null {
-  const failed = progress.failed > 0 ? ` ${progress.failed.toLocaleString('en-US')} could not be updated.` : '';
-  if (progress.pending === 0) return failed === '' ? null : failed.trim();
-  const count = `${progress.pending.toLocaleString('en-US')} ${progress.pending === 1 ? 'preview' : 'previews'}`;
+  const n = (count: number) => count.toLocaleString('en-US');
+  const previews = (count: number) => `${n(count)} ${count === 1 ? 'preview' : 'previews'}`;
+  const parts: string[] = [];
+  // Said first and plainly: nothing more is made from Drive until the person signs in. The button's own name
+  // (SignInPrompt's RECONNECT_LABEL), written out so these words stay free of components.
+  if (progress.waitingSignIn > 0) {
+    parts.push(`${previews(progress.waitingSignIn)} waiting for Google Drive sign-in: use Reconnect Google Drive to carry on.`);
+  }
   // `pending` counts those rendering now and those waiting their turn or left to another device, so not "Updating".
-  return progress.paused ? `${count} to update after editing.${failed}` : `${count} to update.${failed}`;
+  if (progress.pending > 0) parts.push(progress.paused ? `${previews(progress.pending)} to update after editing.` : `${previews(progress.pending)} to update.`);
+  if (progress.retrying > 0) parts.push(`${n(progress.retrying)} to try again shortly.`);
+  if (progress.waitingUpload > 0) parts.push(`${n(progress.waitingUpload)} made and waiting to be stored.`);
+  if (progress.failed > 0) parts.push(`${n(progress.failed)} could not be updated.`);
+  return parts.length === 0 ? null : parts.join(' ');
 }
 
 /** What to announce when saving changes state; null while changes merely wait, which they do after every edit. */
@@ -91,6 +100,8 @@ export function downloadAnnouncement(progress: DownloadProgress): string {
 
 /** What to announce about background previews: only their state, not each one as it is made. */
 export function previewAnnouncement(progress: PreviewRefreshProgress): string | null {
-  if (progress.pending > 0 && !progress.paused && progress.failed === 0) return 'Updating previews…';
+  if (progress.waitingSignIn > 0) return 'Previews wait for Google Drive sign-in';
+  const setAside = progress.failed + progress.retrying + progress.waitingUpload;
+  if (progress.pending > 0 && !progress.paused && setAside === 0) return 'Updating previews…';
   return describePreviewRefresh(progress);
 }
