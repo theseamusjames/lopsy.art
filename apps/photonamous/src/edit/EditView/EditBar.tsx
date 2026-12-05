@@ -12,8 +12,9 @@ const HAS_FLIP_V = 'flipV' in DEFAULT_RECIPE.framing;
 
 /**
  * The Edit view's bar of tools along the top: the left column's switch at
- * the bar's left edge, over the column it folds; Back and the file's name
- * from the photo's left edge, following it as the column folds; then in
+ * the bar's left edge, over the column it folds, and Back beside it; the
+ * file's name from the photo's left edge, following it as the column folds
+ * (after Back, where the folded column leaves it no room); then in
  * groups the clipping warnings and print preview, the framing tools, undo
  * and redo, copy and paste edits, and Done or Export. A phone, which has
  * no left column, starts with Back. Alone on the page it is the page's
@@ -28,6 +29,12 @@ export function EditBar() {
   const isFramingOff = !canEdit || isBefore || isCropping;
   const Bar = isUnderAppHeader ? 'section' : 'header';
   const hasLeftColumn = left.sections.length > 0 && !session.isMobile;
+  const backButton = (
+    <button type="button" className={styles.toolButton} onClick={() => void session.close()} aria-disabled={isBusy || undefined}>
+      <ArrowLeft size={16} aria-hidden />
+      <span>{closeLabel}</span>
+    </button>
+  );
   return (
     <Bar className={styles.toolbar} aria-label={isUnderAppHeader ? 'Photo and tools' : undefined} data-left-column={hasLeftColumn ? (left.isOpen ? 'open' : 'folded') : undefined}>
       {hasLeftColumn && (
@@ -41,12 +48,10 @@ export function EditBar() {
           >
             {left.isOpen ? <PanelLeftClose size={16} aria-hidden /> : <PanelLeftOpen size={16} aria-hidden />}
           </button>
+          {backButton}
         </div>
       )}
-      <button type="button" className={styles.toolButton} onClick={() => void session.close()} aria-disabled={isBusy || undefined}>
-        <ArrowLeft size={16} aria-hidden />
-        <span>{closeLabel}</span>
-      </button>
+      {!hasLeftColumn && backButton}
       <h1 ref={refs.heading} className={styles.fileName} title={asset.fileName} tabIndex={-1}>
         {asset.fileName}
       </h1>

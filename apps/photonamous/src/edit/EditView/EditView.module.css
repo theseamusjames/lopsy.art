@@ -23,9 +23,12 @@
 }
 
 /*
- * With a left column the bar starts at its edge: the column's button in a
- * cell as wide as the column (4 px in, over the folded strip's icons), and
- * Back 4 px past the photo's left edge, following it as the column folds.
+ * With a left column the bar starts at its edge: the column's button (4 px
+ * in, over the folded strip's icons) and Back beside it, in a cell that
+ * reaches at least to the photo's left edge, where the file's name starts
+ * 4 px in and follows the edge as the column folds. Where the folded
+ * column leaves too little room the cell is as wide as its buttons, and the
+ * name starts the bar's gap after Back.
  */
 .toolbar[data-left-column] {
   padding-left: var(--space-1);
@@ -35,12 +38,12 @@
   display: flex;
   flex-shrink: 0;
   align-items: center;
-  width: calc(var(--left-column-width) - var(--space-1));
-  margin-right: calc(var(--space-1) - var(--space-3));
+  gap: var(--space-1);
+  min-width: calc(var(--left-column-width) - var(--space-3));
 }
 
 .toolbar[data-left-column='folded'] .barLeft {
-  width: calc(var(--left-strip-width) - var(--space-1));
+  min-width: calc(var(--left-strip-width) - var(--space-3));
 }
 
 .fileName {
