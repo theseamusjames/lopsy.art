@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { SectionReset } from '../SectionReset/SectionReset';
 import type { Recipe } from '@lopsy/photos-core/library/recipe';
 import { resetChangesFor, type ControlDef, type TabDef } from '../edit-controls';
-import { EditSection, type SectionHide } from '../EditSection/EditSection';
+import { EditSection, type SectionHide, type ToolHeading } from '../EditSection/EditSection';
 import { TabbedControls } from '../TabbedControls/TabbedControls';
 
 export interface TabbedGroupProps {
@@ -18,6 +18,8 @@ export interface TabbedGroupProps {
   readonly onToggle: () => void;
   /** The section's eye (EditSection). The Edit view disables the controls while it is hidden. */
   readonly hide?: SectionHide | undefined;
+  /** The star, and how a copy in Starred shows (EditSection). */
+  readonly heading?: ToolHeading;
   readonly onChange: (control: ControlDef, value: number) => void;
   readonly onCommit: (control: ControlDef, value: number) => void;
   readonly onReset: (changes: RecipeValues, label: string) => void;
@@ -42,6 +44,7 @@ export function TabbedGroup({
   isOpen,
   onToggle,
   hide,
+  heading,
   onChange,
   onCommit,
   onReset,
@@ -61,6 +64,7 @@ export function TabbedGroup({
       onToggle={onToggle}
       isChanged={!isDefault}
       hide={hide}
+      {...heading}
       actions={
         <>
           {tool}

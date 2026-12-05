@@ -14,8 +14,8 @@ const VIEW_KEY = 'photonamous.edit-group';
 type Reads = Pick<Storage, 'getItem'> | null;
 type Writes = Pick<Storage, 'setItem'> | null;
 
-/** What the Edit panel shows: one of its groups. */
-export type PanelView = PanelGroupId;
+/** What the Edit panel shows: Starred, or one of its groups. */
+export type PanelView = 'starred' | PanelGroupId;
 
 export const FIRST_VIEW: PanelView = 'light';
 
@@ -53,7 +53,7 @@ export function saveColumnHidden(isHidden: boolean, storage: Writes = safeStorag
 
 /** Whether `value` names a view of the Edit panel. */
 export function isPanelView(value: unknown): value is PanelView {
-  return isPanelGroupId(value);
+  return value === 'starred' || isPanelGroupId(value);
 }
 
 export function loadPanelView(storage: Reads = safeStorage()): PanelView {

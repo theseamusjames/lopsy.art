@@ -6,6 +6,7 @@ import { ColorCurvesGroup } from '../ColorCurvesGroup/ColorCurvesGroup';
 import { TabbedGroup } from '../TabbedGroup/TabbedGroup';
 import {
   PANEL_SECTIONS,
+  type PanelGroupId,
   PROFILE_AMOUNT_CONTROL,
   applyChanges,
   beforeRecipe,
@@ -25,7 +26,9 @@ import { lensDataState } from '../../engine/lens';
 import type { AutoMode } from '../../engine/perspective-auto';
 import { Histogram } from '../Histogram/Histogram';
 import { PanelBand } from '../PanelBand/PanelBand';
-import { inUseCount, panelGroupOf, resetAllChanges, toolsOf } from '../panel-groups';
+import { inUseCount, isToolInUse, panelGroupOf, resetAllChanges, toolsOf } from '../panel-groups';
+import { starredKey, starredTools, type StarredTool } from '../stars';
+import type { ToolHeading } from '../EditSection/EditSection';
 import { PANEL_VIEW_ICONS } from './panel-icons';
 import { WhiteBalanceMenu } from '../WhiteBalanceMenu/WhiteBalanceMenu';
 import { LensProfileSwitch } from '../LensProfileSwitch/LensProfileSwitch';
@@ -235,7 +238,7 @@ export function EditPanel() {
 
   // ---- sections ---------------------------------------------------------
 
-  const { sections, targeted } = session;
+  const { sections, targeted, stars } = session;
   const tool = session.tool.current;
   const targetedButton = (section: TargetedSection, title: string) => (
     <TargetedAdjustButton
@@ -302,16 +305,28 @@ export function EditPanel() {
     }
   };
 
-  /** One section of the Edit panel (`PANEL_SECTIONS`); `isFirst`, the first its view shows, starts open until it is opened or folded. */
-  const renderSection = (section: PanelSection, isFirst = false) => {
+  /**
+   * One tool of the Edit panel (`PANEL_SECTIONS`), in its group or, as
+   * `copy`, in Starred: the same controls on the same edit, folded apart
+   * (its own entry in the fold memory). Its heading ends in its star.
+   * `isFirst`, the first its view shows, starts open until it is opened or folded.
+   */
+  const renderSection = (section: PanelSection, copy: StarredTool | null = null, isFirst = false) => {
+    const foldKey = copy ? starredKey(section.id) : section.id;
     // A tool never touched is folded, but the first its view shows, which starts open.
-    const open = { isOpen: sections.isOpen(section.id, isFirst), onToggle: () => sections.toggle(section.id, isFirst) };
+    const open = { isOpen: sections.isOpen(foldKey, isFirst), onToggle: () => sections.toggle(foldKey, isFirst) };
+    const heading: ToolHeading = {
+      star: { isStarred: copy?.isLeaving ? false : stars.isStarred(section.id), onToggle: () => stars.toggle(section.id, copy !== null) },
+      unavailable: copy?.unavailable ?? null,
+      isLeaving: copy?.isLeaving ?? false,
+    };
     const isHidden = hidden.sections.has(section.id);
     switch (section.kind) {
       case 'straighten':
         return (
           <ControlGroup
-            key={section.id}
+            key={foldKey}
+            heading={heading}
             group={section.group}
             {...open}
             recipe={shown}
@@ -331,7 +346,8 @@ export function EditPanel() {
       case 'perspective':
         return (
           <ControlGroup
-            key={section.id}
+            key={foldKey}
+            heading={heading}
             group={PERSPECTIVE_GROUP}
             {...open}
             recipe={shown}
@@ -361,7 +377,8 @@ export function EditPanel() {
       case 'sliders':
         return (
           <ControlGroup
-            key={section.id}
+            key={foldKey}
+            heading={heading}
             group={section.group}
             {...open}
             hide={hidden.hideOf(section.id)}
@@ -377,7 +394,8 @@ export function EditPanel() {
       case 'curves':
         return (
           <CurvesGroup
-            key={section.id}
+            key={foldKey}
+            heading={heading}
             {...open}
             hide={hidden.hideOf(section.id)}
             recipe={shown}
@@ -393,7 +411,8 @@ export function EditPanel() {
       case 'colorCurves':
         return (
           <ColorCurvesGroup
-            key={section.id}
+            key={foldKey}
+            heading={heading}
             {...open}
             hide={hidden.hideOf(section.id)}
             recipe={shown}
@@ -406,7 +425,8 @@ export function EditPanel() {
       case 'tabs':
         return (
           <TabbedGroup
-            key={section.id}
+            key={foldKey}
+            heading={heading}
             title={section.title}
             {...open}
             hide={hidden.hideOf(section.id)}
@@ -454,7 +474,7 @@ export function EditPanel() {
   ) : null;
 
   /** One group of the Edit panel, under its band, ending in its Reset all. */
-  const renderGroup = () => {
+  const renderGroup = (view: PanelGroupId) => {
     const group = panelGroupOf(view);
     const tools = toolsOf(view, photoKind);
     const resetAll = resetAllChanges(tools, saved, facts);
@@ -463,7 +483,7 @@ export function EditPanel() {
       <section className={styles.group} aria-labelledby={bandId} data-group={view}>
         <PanelBand id={bandId} icon={<Icon size={12} />} title={group.title} inUse={inUseCount(tools, saved, facts)} />
         {view === 'color' && profileMenu}
-        {tools.map((section, i) => renderSection(section, i === 0))}
+        {tools.map((section, i) => renderSection(section, null, i === 0))}
         <div className={styles.panelFooter}>
           <button
             type="button"
@@ -476,6 +496,23 @@ export function EditPanel() {
             Reset all
           </button>
         </div>
+      </section>
+    );
+  };
+
+  /** Starred: a copy of each starred tool, in the panel's order; one line when there is none. */
+  const renderStarred = () => {
+    const copies = starredTools(stars.stars, stars.leaving, photoKind);
+    const Icon = PANEL_VIEW_ICONS.starred;
+    const inUse = copies.filter((copy) => copy.unavailable === null && isToolInUse(copy.section, saved, facts)).length;
+    return (
+      <section className={styles.group} aria-labelledby={bandId} data-group="starred">
+        <PanelBand id={bandId} icon={<Icon size={12} />} title="Starred" inUse={inUse} />
+        {copies.length === 0 ? (
+          <p className={styles.starredEmpty}>Nothing starred yet. Press the star in a tool’s heading to keep a copy of the tool here.</p>
+        ) : (
+          copies.map((copy, i) => renderSection(copy.section, copy, i === 0))
+        )}
       </section>
     );
   };
@@ -574,7 +611,7 @@ export function EditPanel() {
           onDeleteAll={spots.removeAll}
         />
       )}
-      {openPanel === 'edit' && !isMobile && renderGroup()}
+      {openPanel === 'edit' && !isMobile && (view === 'starred' ? renderStarred() : renderGroup(view))}
       {openPanel === 'edit' && isMobile && (
         <>
           {PANEL_SECTIONS.filter((section) => isSectionShown(section, photoKind)).map((section) => renderSection(section))}

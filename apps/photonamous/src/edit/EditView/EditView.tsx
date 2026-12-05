@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useMemo, useReducer, useRef, useState, useSyncExternalStore } from 'react';
-import { CircleDashed, Copy, History, Images, Menu as MenuIcon, Paintbrush, SlidersHorizontal, Stamp, Wand2 } from 'lucide-react';
+import { CircleDashed, Copy, History, Images, Menu as MenuIcon, Paintbrush, SlidersHorizontal, Stamp, Star, Wand2 } from 'lucide-react';
 import {
   BASE_COMPONENT,
   DEFAULT_COPY_GROUPS,
@@ -41,6 +41,7 @@ import { historyMoveText, movesTo, ORIGINAL_STEP_ID, stepToRedo, stepToUndo } fr
 import { PANEL_GROUPS, PANEL_SECTIONS, SECTIONS, beforeRecipe, isSectionShown, withoutAreas, withoutSections, withoutSpots, applyChanges } from '../edit-controls';
 import { areSpotsInUse, groupTooltip, inUseCount, isMaskInUse, toolsOf } from '../panel-groups';
 import { isPanelView, loadColumnHidden, loadPanelView, saveColumnHidden, savePanelView, type PanelView } from '../right-column';
+import { useStars } from '../stars';
 import { Histogram } from '../Histogram/Histogram';
 import { HueBar } from '../HueBar/HueBar';
 import { hueBarReadout } from '../hue-bar';
@@ -498,8 +499,12 @@ export function EditView(viewProps: EditViewProps) {
     if (panel !== null && isColumnHidden) setColumnHidden(false);
     setOpenPanelState(panel);
   };
-  /** A group of the Edit panel, shown (the column back if it was hidden). */
+  // The stars in tools' headings, and the copies unstarred inside Starred, which stay until it is next opened.
+  const stars = useStars();
+  /** A group of the Edit panel, or Starred, shown (the column back if it was hidden). */
   const showPanelView = (view: PanelView) => {
+    const isOpening = view !== panelView || shownPanel !== 'edit';
+    if (view === 'starred' && isOpening) stars.settle();
     if (view !== panelView) {
       setPanelViewState(view);
       savePanelView(view);
@@ -953,6 +958,7 @@ export function EditView(viewProps: EditViewProps) {
   const isMaskRailInUse = useMemo(() => isMaskInUse(saved), [saved]);
   const isSpotRailInUse = useMemo(() => areSpotsInUse(saved), [saved]);
   const railBlocks: EditTool[][] = [
+    [{ id: 'starred', label: 'Starred', title: 'Starred: a copy of each tool you starred', icon: <Star size={16} aria-hidden /> }],
     PANEL_GROUPS.map((group) => {
       const Icon = PANEL_VIEW_ICONS[group.id];
       return { id: group.id, label: group.title, title: groupTooltip(group.id), icon: <Icon size={16} aria-hidden />, isInUse: groupsInUse.has(group.id) };
@@ -1118,6 +1124,7 @@ export function EditView(viewProps: EditViewProps) {
     setGuidesRoom,
     compare: { view: compare, toggle: toggleCompare },
     panel: { open: shownPanel, view: panelView, showView: showPanelView },
+    stars,
     masks: {
       isOpen: isAreasOpen,
       selectedId: selectedAreaId,
