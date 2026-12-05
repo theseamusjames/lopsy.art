@@ -177,7 +177,7 @@ test.describe('Sliders past 100', () => {
       ['Finish', 'Feather'],
       ['Finish', 'Roughness'],
       ['Local contrast', 'Haze'],
-      ['Sharpness & noise', 'Color noise'],
+      ['Sharpness & noise', 'Color denoise'],
       ['Sharpness & noise', 'Keep detail'],
     ] as const) {
       await expect(slider(page, section, label), label).toHaveAttribute('max', '100');

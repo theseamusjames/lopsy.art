@@ -437,7 +437,7 @@ const JPEG_LIMITS: Limits = { max: 16, mean: 0.02, seam: 0 };
  * A RAW photo whose file's lens corrections are in use (a RAF opens with
  * them): its layer is resampled once more, and SwiftShader rounds a tile's
  * reads of it a little differently from the whole's (measured 2026-11-30,
- * with Noise and Color noise at 60: 0.393 on average, WebGPU and WebGL
+ * with Denoise and Color denoise at 60: 0.393 on average, WebGPU and WebGL
  * alike, against 0.098 with the Lens switch off; as the photo opens: 0.088
  * against 0.017). On the machine's GPU the files must still be the same
  * bytes.

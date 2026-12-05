@@ -1195,16 +1195,16 @@ the newer version made.
   details work on brightness in linear light, without the bright or dark
   rims a strong setting used to leave along edges; Haze works on the
   photo's light before the tone sliders.
-- **Sharpness & noise**: Sharpen, Radius, Edges only, Noise, Color noise,
-  Keep detail. While a slider of another section drags these passes (and
-  Edge Fringing) are left out, and they come back when it settles; Local
-  contrast stays on through a drag.
+- **Sharpness & noise**: Sharpen, Radius, Edges only, Denoise, Color
+  denoise, Keep detail. While a slider of another section drags these
+  passes (and Edge Fringing) are left out, and they come back when it
+  settles; Local contrast stays on through a drag.
   - A RAW photo opens with some sharpening and colour noise reduction
-    already set, more the higher its ISO: Sharpen 40 and Color noise 25
+    already set, more the higher its ISO: Sharpen 40 and Color denoise 25
     at ISO 400 and below, then step by step less Sharpen and more Edges
-    only, Noise and Color noise, up to Sharpen 30, Edges only 60, Noise
-    30 and Color noise 60 at ISO 25600 and above. A RAW whose ISO is not
-    known opens as at ISO 400. A photo that is not RAW (a JPEG, PNG,
+    only, Denoise and Color denoise, up to Sharpen 30, Edges only 60,
+    Denoise 30 and Color denoise 60 at ISO 25600 and above. A RAW whose
+    ISO is not known opens as at ISO 400. A photo that is not RAW (a JPEG, PNG,
     WebP or Lopsy document) opens with none. The sliders start at these
     values, and exports have them too.
   - On these four sliders the mark and a double-click are the photo's own
@@ -1227,16 +1227,16 @@ the newer version made.
     brightness, so a slider value means about the same on a clean photo
     and a noisy one, in the shadows and the highlights. A photo that is
     not RAW is treated as a little noisy throughout.
-    - **Color noise** sets how large a difference in colour still counts
+    - **Color denoise** sets how large a difference in colour still counts
       as noise. From about 10 up it takes the colour speckle and the
       colour blotches away, and higher values reach larger differences,
       at the cost of small patches of real colour. What grain is left
       keeps the colour of the surface it is on.
-    - **Noise** takes away brightness grain that is weaker than an edge:
+    - **Denoise** takes away brightness grain that is weaker than an edge:
       all of it at 100, and from 100 to 150 stronger grain too. **Keep
       detail** puts the finest grain and texture back (at 100 nearly all
       of the finest), while coarse mottling still goes.
-    - A mask's own Noise and Color noise still use the earlier, simpler
+    - A mask's own Denoise and Color denoise still use the earlier, simpler
       method on the edited photo, with fixed strengths.
   - Exports made a part at a time and the picture at 100 % of a photo
     larger than the device can draw have the same noise reduction as the
@@ -1345,13 +1345,13 @@ the newer version made.
   and Small details −100 to 150 (−100 is grey, or the detail taken away
   exactly); Color by hue's hue and luminance and Color Grading's
   luminance and Balance −150 to 150; Haze −150 to 100 (100 takes away the
-  whole haze it measures); Sharpen, Edges only, Noise, Grain and Grain
+  whole haze it measures); Sharpen, Edges only, Denoise, Grain and Grain
   size 0 to 150. A mask's Temperature and Tint run −200 to 200, its
   Contrast, Highlights and Shadows −150 to 150, its Saturation and Large
   details −100 to 150, and
   its further adjustments as the photo's. The rest keep their ends, which
   are real ones: Exposure (±5 EV, a mask's ±4), Radius (pixels), Angle
-  (degrees), Color noise and Keep detail (0 to 100), Color Grading's hue
+  (degrees), Color denoise and Keep detail (0 to 100), Color Grading's hue
   (0 to 360), saturation (to the colour field's edge, 100) and Blending,
   the Vignette's amount (±100 takes the corners to black or white) and
   its Midpoint, Roundness and Feather, Roughness, and a mask's Amount and

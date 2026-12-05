@@ -102,9 +102,9 @@ export const GROUPS: readonly GroupDef[] = [
       { path: 'sharpness.amount', label: 'Sharpen', historyLabel: 'Sharpen' },
       { path: 'sharpness.radius', label: 'Radius', historyLabel: 'Sharpen radius' },
       { path: 'sharpness.edges', label: 'Edges only', historyLabel: 'Sharpen edges only' },
-      { path: 'noise.luminance', label: 'Noise', historyLabel: 'Noise reduction' },
-      { path: 'noise.color', label: 'Color noise', historyLabel: 'Color noise reduction' },
-      { path: 'noise.detail', label: 'Keep detail', historyLabel: 'Noise keep detail' },
+      { path: 'noise.luminance', label: 'Denoise', historyLabel: 'Denoise' },
+      { path: 'noise.color', label: 'Color denoise', historyLabel: 'Color denoise' },
+      { path: 'noise.detail', label: 'Keep detail', historyLabel: 'Denoise keep detail' },
     ],
   },
   {
@@ -209,7 +209,7 @@ export function numberAt(recipe: Recipe, path: string, facts: PhotoFacts | null)
 
 /**
  * A slider's default: its mark and what a double-click puts back. For
- * Sharpen, Edges only, Noise and Color noise that is the photo's default
+ * Sharpen, Edges only, Denoise and Color denoise that is the photo's default
  * (`facts`); a mask's own sliders start at none.
  */
 export function defaultAt(path: string, facts: PhotoFacts | null): number {
@@ -272,7 +272,7 @@ export function changeLabel(label: string, path: string, value: number): string 
 
 /**
  * The change one slider makes. Moving Temperature or Tint makes the white
- * balance custom. Sharpen, Edges only, Noise and Color noise at the photo's
+ * balance custom. Sharpen, Edges only, Denoise and Color denoise at the photo's
  * default (`facts`) are written unset; a mask's are written as numbers.
  */
 export function sliderChanges(path: RecipeValuePath, value: number, facts: PhotoFacts | null): RecipeValues {

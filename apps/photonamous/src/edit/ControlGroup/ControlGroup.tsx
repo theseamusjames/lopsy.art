@@ -12,7 +12,7 @@ export interface ControlGroupProps {
   readonly group: GroupDef;
   /** The recipe the sliders show, including a drag in progress. */
   readonly recipe: Recipe;
-  /** The photo's facts (photos-core `photoFacts`): Sharpen, Edges only, Noise and Color noise show, mark and reset to its defaults. */
+  /** The photo's facts (photos-core `photoFacts`): Sharpen, Edges only, Denoise and Color denoise show, mark and reset to its defaults. */
   readonly facts: PhotoFacts | null;
   readonly isDisabled: boolean;
   /** Folded to its heading or open (EditSection). */

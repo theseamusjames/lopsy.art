@@ -47,7 +47,7 @@ export function recipeToPaths(recipe: Recipe): Readonly<Record<string, RecipeLea
  * Builds a recipe from dotted paths, falling back to defaults for missing
  * or invalid values and clamping numbers to their ranges. Unknown paths are
  * ignored, so a recipe written by a newer app still opens. The leaves whose
- * default is the photo's own (Sharpen, Edges only, Noise, Color noise) read
+ * default is the photo's own (Sharpen, Edges only, Denoise, Color denoise) read
  * a missing or invalid value as null, that default.
  */
 export function recipeFromPaths(paths: Readonly<Record<string, unknown>>): Recipe {

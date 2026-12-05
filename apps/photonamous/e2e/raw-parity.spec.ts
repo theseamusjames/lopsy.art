@@ -35,7 +35,7 @@ import { HOLD_WORKING_IMAGE, previewCount, settledPreview, waitForPreview, waitF
  *   the sharpening and noise reduction a RAW opens with
  *   (photos-core `detail-defaults.ts`; the harness's photo has no ISO, so
  *   its first row).
- * - `defaults`: Sharpen, Edges only, Noise and Color noise each set to 0
+ * - `defaults`: Sharpen, Edges only, Denoise and Color denoise each set to 0
  *   through their value fields, nothing else: the camera's look with no
  *   sharpening and no noise reduction, the render every RAW opened with
  *   before RAW photos opened with their own. Its fingerprints are the ones
@@ -45,7 +45,7 @@ import { HOLD_WORKING_IMAGE, previewCount, settledPreview, waitForPreview, waitF
  *   where the Temperature readout takes it, as relative units elsewhere), a
  *   tint, an exposure and a profile other than the default, on top.
  * - `tone-colour-detail`: tone, colour, local contrast, Sharpen 60 and
- *   Noise 20 on top (Edges only and Color noise stay at 0).
+ *   Denoise 20 on top (Edges only and Color denoise stay at 0).
  *
  * DNG and Sony ARW samples are fingerprinted the same way, on the linear
  * and no-float ways (the second opens them with the baked decode): the
@@ -329,8 +329,8 @@ const RECIPES: readonly { readonly name: string; readonly apply: (page: Page, st
       await edit(page, async () => {
         await setValue(page, 'Sharpen', '0');
         await setValue(page, 'Edges only', '0');
-        await setValue(page, 'Noise', '0');
-        await setValue(page, 'Color noise', '0');
+        await setValue(page, 'Denoise', '0');
+        await setValue(page, 'Color denoise', '0');
       });
       return 'standard';
     },
@@ -361,7 +361,7 @@ const RECIPES: readonly { readonly name: string; readonly apply: (page: Page, st
         await setValue(page, 'Saturation', '-10');
         await setValue(page, 'Haze', '20');
         await setValue(page, 'Sharpen', '60');
-        await setValue(page, 'Noise', '20');
+        await setValue(page, 'Denoise', '20');
       });
       return '';
     },

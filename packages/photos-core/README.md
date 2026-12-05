@@ -237,7 +237,7 @@ library (`lock.ts`) allows one writer per device.
     changes. `recipe-reuse.test.ts` holds it to the plain read over
     random edits of every kind of leaf.
   - New versions store only non-default leaves, and their pipeline.
-  - Sharpen, Edges only, Noise and Color noise (`sharpness.amount`,
+  - Sharpen, Edges only, Denoise and Color denoise (`sharpness.amount`,
     `.edges`, `noise.luminance`, `.color`) are null until set: the
     photo's own default, which `library/detail-defaults.ts` `detailOf`
     resolves from the photo's format and ISO. The recipe and its hash
