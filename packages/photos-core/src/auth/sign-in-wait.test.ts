@@ -17,7 +17,7 @@ import { startImport } from '../import/importer';
 import { buildJpeg } from '../import/test-support/builders';
 import { driveImportHarness, removeGis, type DriveImportHarness } from '../import/test-support/drive-import';
 import type { PreviewRenderer } from '../import/types';
-import { withSignIn } from './sign-in-wait';
+import { refuseWithoutSignIn, withSignIn } from './sign-in-wait';
 import { StorageError } from '../core/errors';
 import { readId } from '../core/id';
 
@@ -138,6 +138,16 @@ describe('every read waits for sign-in the same way', () => {
     expect((await read).size).toBeGreaterThan(0);
     expect(runs).toBe(2);
     expect(h.tokens.signInState()).toBe('ok');
+  });
+
+  it('work that must not wait (background previews) is refused at once past the hour, asks for Reconnect, and goes once signed in', async () => {
+    const { h, fileId } = await libraryWithAPhoto();
+    h.advance(61 * MINUTE);
+    const read = refuseWithoutSignIn(h.tokens, () => h.adapter.readContent(readId(fileId)));
+    await expect(read).rejects.toMatchObject({ code: 'auth' });
+    expect(h.tokens.signInState()).toBe('needed');
+    await h.tokens.requestInteractive();
+    expect((await refuseWithoutSignIn(h.tokens, () => h.adapter.readContent(readId(fileId)))).size).toBeGreaterThan(0);
   });
 
   it('an error that is not about sign-in is the work’s own', async () => {

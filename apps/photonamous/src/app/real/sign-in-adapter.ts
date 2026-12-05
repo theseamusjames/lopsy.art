@@ -9,6 +9,10 @@
  * - A call that writes is refused at once, before it reaches storage, while
  *   the library may not be changed (read-only, or another tab has it), so
  *   nothing uploads files a record can then never point at.
+ * - Made with `waitForSignIn: false`, a call refused for sign-in fails at
+ *   once instead: the background preview renders and uploads read and
+ *   write through such a proxy, so none of them waits for Reconnect and
+ *   holds the queue behind it (real-backend.ts).
  *
  * The library's own sync is not behind it: sync pauses on a refused sign-in
  * and says so in the header (photos-core `library/sync.ts`), and must not
@@ -21,7 +25,7 @@ import type { PhotosLibrarySession } from '@lopsy/photos-core/library/session';
 import type { SignInGate, SignInState } from '@lopsy/photos-core/auth/types';
 import type { ImportJob, ImportProgress } from '@lopsy/photos-core/import/types';
 import type { StorageAdapter } from '@lopsy/photos-core/storage/types';
-import { withSignIn } from '@lopsy/photos-core/auth/sign-in-wait';
+import { refuseWithoutSignIn, withSignIn } from '@lopsy/photos-core/auth/sign-in-wait';
 
 /** The adapter methods that change storage. */
 export const STORAGE_WRITES: ReadonlySet<string> = new Set([
@@ -56,12 +60,23 @@ function signalOf(args: readonly unknown[]): AbortSignal | undefined {
   return undefined;
 }
 
+export interface SignInAdapterOptions {
+  /**
+   * False: a call refused for sign-in is not waited on but thrown at once
+   * (the gate is still told Reconnect is wanted), for work nobody waits
+   * for, which sets itself aside until a token comes (background preview
+   * renders and uploads). True by default.
+   */
+  readonly waitForSignIn?: boolean;
+}
+
 /**
  * `adapter` with every call waiting for sign-in on `gate` (none: no wait,
- * for storage without a sign-in) and every write refused while `refusal`
- * names a reason.
+ * for storage without a sign-in), or with `waitForSignIn: false` refused
+ * at once, and every write refused while `refusal` names a reason.
  */
-export function signInAdapter(adapter: StorageAdapter, gate: SignInGate | null, refusal: () => string | null): StorageAdapter {
+export function signInAdapter(adapter: StorageAdapter, gate: SignInGate | null, refusal: () => string | null, options: SignInAdapterOptions = {}): StorageAdapter {
+  const waits = options.waitForSignIn !== false;
   return new Proxy(adapter, {
     get(target, property) {
       const value: unknown = Reflect.get(target, property, target);
@@ -73,6 +88,7 @@ export function signInAdapter(adapter: StorageAdapter, gate: SignInGate | null, 
           const reason = refusal();
           if (reason !== null) return Promise.reject(new WriteRefusedError(reason));
         }
+        if (!waits) return refuseWithoutSignIn(gate, () => method.apply(target, args));
         const signal = signalOf(args);
         return withSignIn(gate, () => method.apply(target, args), signal ? { signal } : {});
       };

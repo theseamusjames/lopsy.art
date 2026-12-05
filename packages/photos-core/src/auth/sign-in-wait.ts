@@ -39,3 +39,20 @@ export async function withSignIn<T>(gate: SignInGate | null, run: () => Promise<
     }
   }
 }
+
+/**
+ * Runs work that must not wait for sign-in (work nobody is looking at, such
+ * as background preview renders): refused for sign-in, the gate is told
+ * Reconnect is wanted, as `withSignIn` tells it, and the refusal is thrown
+ * at once for the caller to set the work aside until a token comes.
+ */
+export async function refuseWithoutSignIn<T>(gate: SignInGate | null, run: () => Promise<T>): Promise<T> {
+  if (!gate) return run();
+  const count = gate.tokenCount;
+  try {
+    return await run();
+  } catch (error) {
+    if (isSignInRefusal(error) && gate.tokenCount === count) gate.markSignInNeeded();
+    throw error;
+  }
+}
