@@ -91,6 +91,7 @@ import { EngineLostError, GPU_LOST_EVENT, freeQuietly, lostEngineId, startEngine
 import {
   freeEngine,
   readDevelopHistogram,
+  readDevelopHueShares,
   readAutoMonochromeMix,
   readHdrHistogram,
   readRenderedF32,
@@ -1759,6 +1760,17 @@ class PhotoEngine implements DevelopEngine {
   async readHistogram(): Promise<Uint32Array | null> {
     if (!this.sourceSize || this.isDisposed) return null;
     return this.lease({}, () => this.histogramNow());
+  }
+
+  async readHueShares(): Promise<Float32Array | null> {
+    if (this.path !== 'linear' || !this.sourceSize || this.isDisposed) return null;
+    return this.lease({}, () =>
+      this.withStatisticsViewsOff(async () => {
+        this.frames.renderFrameNow();
+        const shares: unknown = await readDevelopHueShares(this.engine);
+        return shares instanceof Float32Array && shares.length === 9 && shares.every(Number.isFinite) ? shares : null;
+      }),
+    );
   }
 
   /** `readHistogram`'s read, inside a lease. */
