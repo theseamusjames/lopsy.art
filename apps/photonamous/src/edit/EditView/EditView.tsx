@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useMemo, useReducer, useRef, useState, useSyncExternalStore } from 'react';
-import { Bandage, CircleDashed, Copy, History, Images, Menu as MenuIcon, Paintbrush, SlidersHorizontal, Wand2 } from 'lucide-react';
+import { CircleDashed, Copy, History, Images, Menu as MenuIcon, Paintbrush, SlidersHorizontal, Stamp, Wand2 } from 'lucide-react';
 import {
   BASE_COMPONENT,
   DEFAULT_COPY_GROUPS,
@@ -931,7 +931,7 @@ export function EditView(viewProps: EditViewProps) {
     }),
     [
       { id: 'mask', label: 'Mask', title: 'Mask: adjust part of the photo (M linear, ⇧M radial)', icon: <CircleDashed size={16} aria-hidden />, isDisabled: !canEdit || isBefore || isCropping },
-      { id: 'spot', label: 'Spot fixes', title: 'Spot fixes: heal or clone away dust and blemishes (H)', icon: <Bandage size={16} aria-hidden />, isDisabled: !canEdit || isBefore || isCropping },
+      { id: 'spot', label: 'Spot fixes', title: 'Spot fixes: heal or clone away dust and blemishes (H)', icon: <Stamp size={16} aria-hidden />, isDisabled: !canEdit || isBefore || isCropping },
     ],
   ];
   const railActiveId = shownPanel === 'edit' ? panelView : shownPanel;
@@ -976,7 +976,7 @@ export function EditView(viewProps: EditViewProps) {
     ...(leftSections.length > 0 ? [{ id: 'sections', label: sectionsLabel, icon: <MenuIcon size={20} aria-hidden /> }] : []),
     { id: 'edit', label: 'Edit', text: 'Edit', icon: <SlidersHorizontal size={18} aria-hidden /> },
     { id: 'mask', label: 'Mask', text: 'Mask', icon: <CircleDashed size={18} aria-hidden />, isDisabled: !canEdit || isBefore || isCropping },
-    { id: 'spot', label: 'Spots', text: 'Spots', icon: <Bandage size={18} aria-hidden />, isDisabled: !canEdit || isBefore || isCropping },
+    { id: 'spot', label: 'Spots', text: 'Spots', icon: <Stamp size={18} aria-hidden />, isDisabled: !canEdit || isBefore || isCropping },
     ...(filmstrip ? [{ id: 'filmstrip', label: 'Filmstrip', icon: <Images size={20} aria-hidden /> }] : []),
   ];
 

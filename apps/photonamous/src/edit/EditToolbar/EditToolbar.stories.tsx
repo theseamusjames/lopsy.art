@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { Aperture, Bandage, CircleDashed, Film, Paintbrush, Palette, SquareCenterlineDashedVertical, Sun, Triangle } from 'lucide-react';
+import { Aperture, CircleDashed, Film, Paintbrush, Palette, SquareCenterlineDashedVertical, Stamp, Sun, Triangle } from 'lucide-react';
 import { EditToolbar, type EditTool } from './EditToolbar';
 
 const groups: EditTool[] = [
@@ -12,7 +12,7 @@ const groups: EditTool[] = [
 ];
 const views: EditTool[] = [
   { id: 'mask', label: 'Mask', icon: <CircleDashed size={16} aria-hidden /> },
-  { id: 'spot', label: 'Spot fixes', icon: <Bandage size={16} aria-hidden /> },
+  { id: 'spot', label: 'Spot fixes', icon: <Stamp size={16} aria-hidden /> },
 ];
 
 const meta: Meta<typeof EditToolbar> = {

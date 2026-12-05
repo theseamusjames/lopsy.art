@@ -739,23 +739,24 @@ export interface PanelGroupDef {
 }
 
 export const PANEL_GROUPS: readonly PanelGroupDef[] = [
+  { id: 'framing', title: 'Framing' },
   { id: 'light', title: 'Light' },
   { id: 'color', title: 'Color' },
   { id: 'detail', title: 'Detail' },
   { id: 'lens', title: 'Lens' },
-  { id: 'framing', title: 'Framing' },
   { id: 'finish', title: 'Finish' },
 ];
 
 /**
- * The Edit panel's sections, in its order: group by group, Light first.
+ * The Edit panel's sections, in its order: group by group, Framing first.
  * Inside Color the order runs from what the camera gave (the Profile menu,
  * which is not a section, then White balance) to the specialised.
  */
 export const PANEL_SECTIONS: readonly PanelSection[] = [
+  ...(FRAMING_GROUP ? [{ kind: 'straighten', id: 'framing', title: FRAMING_GROUP.title, group: FRAMING_GROUP, panelGroup: 'framing', shownFor: 'all', area: null } as const] : []),
+  { kind: 'perspective', id: 'perspective', title: 'Perspective', panelGroup: 'framing', shownFor: 'all', area: null },
   slidersSection(groupOf('tone'), { panelGroup: 'light', area: 'Whites & blacks' }),
   { kind: 'curves', id: 'curves', title: 'Curves', panelGroup: 'light', shownFor: 'all', area: 'Curves', eye: { resetChanges: curvesResetChanges } },
-  slidersSection(groupOf('localContrast'), { panelGroup: 'light' }),
   // A mask has no white balance, lens, defringe or calibration of its own: they run once, on the photo's scene data, before the masks.
   slidersSection(groupOf('whiteBalance'), { panelGroup: 'color', area: null }),
   slidersSection(groupOf('vibrance'), { panelGroup: 'color', area: 'Vibrance' }),
@@ -785,12 +786,11 @@ export const PANEL_SECTIONS: readonly PanelSection[] = [
     eye: { resetChanges: (recipe, facts) => resetChangesFor(recipe, [...COLOR_GRADING_TABS.flatMap((t) => t.controls), ...COLOR_GRADING_SHARED], facts) },
   },
   slidersSection(groupOf('calibration'), { panelGroup: 'color', area: null, shownFor: 'raw' }),
+  slidersSection(groupOf('localContrast'), { panelGroup: 'detail' }),
   slidersSection(groupOf('sharpening'), { panelGroup: 'detail', hide: (recipe, facts) => photoDefaultHideChanges(recipe, groupOf('sharpening'), facts) }),
   slidersSection(groupOf('denoise'), { panelGroup: 'detail', hide: (recipe, facts) => photoDefaultHideChanges(recipe, groupOf('denoise'), facts) }),
   slidersSection(groupOf('lens'), { panelGroup: 'lens', area: null, hide: lensHideChanges }),
   slidersSection(groupOf('defringe'), { panelGroup: 'lens', area: null, hide: defringeHideChanges }),
-  ...(FRAMING_GROUP ? [{ kind: 'straighten', id: 'framing', title: FRAMING_GROUP.title, group: FRAMING_GROUP, panelGroup: 'framing', shownFor: 'all', area: null } as const] : []),
-  { kind: 'perspective', id: 'perspective', title: 'Perspective', panelGroup: 'framing', shownFor: 'all', area: null },
   slidersSection(groupOf('vignette'), { panelGroup: 'finish' }),
   slidersSection(groupOf('grain'), { panelGroup: 'finish' }),
 ];

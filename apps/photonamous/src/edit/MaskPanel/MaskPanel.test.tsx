@@ -130,7 +130,7 @@ describe('MaskPanel', () => {
 
     click(add);
     expect([...document.querySelectorAll('[role="menuitem"]')].map((i) => i.textContent)).toEqual([
-      'Whites & blacks', 'Curves', 'Local contrast', 'Vibrance', 'Color by hue', 'Color curves', 'Color grading', 'Sharpening', 'Denoise', 'Vignette', 'Grain',
+      'Whites & blacks', 'Curves', 'Vibrance', 'Color by hue', 'Color curves', 'Color grading', 'Local contrast', 'Sharpening', 'Denoise', 'Vignette', 'Grain',
     ]);
     click(add);
     choose(add, 'Color grading');
@@ -153,7 +153,7 @@ describe('MaskPanel', () => {
     expect(document.activeElement?.getAttribute('aria-label')).toBe('Large details');
     choose(add, 'Curves');
     choose(add, 'Whites & blacks');
-    expect([...section.querySelectorAll('[data-extra]')].map((b) => b.getAttribute('data-extra'))).toEqual(['tone', 'curves', 'localContrast', 'colorGrading']);
+    expect([...section.querySelectorAll('[data-extra]')].map((b) => b.getAttribute('data-extra'))).toEqual(['tone', 'curves', 'colorGrading', 'localContrast']);
     expect(section.querySelector('[data-extra="curves"] [role="tablist"]')?.getAttribute('aria-label')).toBe('Curve channel');
     expect(sliderNames(host).slice(8, 10)).toEqual(['Whites', 'Blacks']);
     const names = sliderNames(host);

@@ -9,11 +9,11 @@ const ids = (tools: ReturnType<typeof toolsOf>) => tools.map((t) => t.id);
 
 describe('panel groups', () => {
   it('shows each group’s tools for the photo, in the panel’s order', () => {
-    expect(ids(toolsOf('light', JPEG))).toEqual(['tone', 'curves', 'localContrast']);
+    expect(ids(toolsOf('light', JPEG))).toEqual(['tone', 'curves']);
     expect(ids(toolsOf('color', JPEG))).toEqual(['whiteBalance', 'vibrance', 'colorByHue', 'colorCurves', 'colorGrading']);
     // Camera calibration on a RAW photo only, and the black & white mix in Color by hue's place on a monochrome one.
     expect(ids(toolsOf('color', RAW_MONO))).toEqual(['whiteBalance', 'vibrance', 'bwMix', 'colorCurves', 'colorGrading', 'calibration']);
-    expect(ids(toolsOf('detail', JPEG))).toEqual(['sharpening', 'denoise']);
+    expect(ids(toolsOf('detail', JPEG))).toEqual(['localContrast', 'sharpening', 'denoise']);
     expect(ids(toolsOf('lens', JPEG))).toEqual(['lens', 'defringe']);
     expect(ids(toolsOf('framing', JPEG))).toEqual(['framing', 'perspective']);
     expect(ids(toolsOf('finish', JPEG))).toEqual(['vignette', 'grain']);
@@ -21,11 +21,11 @@ describe('panel groups', () => {
 
   it('names each group on the rail with what it holds', () => {
     expect(PANEL_GROUPS.map((g) => groupTooltip(g.id))).toEqual([
-      'Light: Tone, Curves, Local contrast',
-      'Color: Profile, White balance, Vibrance & saturation, Color by hue, Color curves, Color Grading, Camera calibration',
-      'Detail: Sharpening, Denoise',
-      'Lens: Lens corrections, Edge Fringing',
       'Framing: Straighten, Perspective',
+      'Light: Tone, Curves',
+      'Color: Profile, White balance, Vibrance & saturation, Color by hue, Color curves, Color Grading, Camera calibration',
+      'Detail: Local contrast, Sharpening, Denoise',
+      'Lens: Lens corrections, Edge Fringing',
       'Finish: Vignette, Grain',
     ]);
   });

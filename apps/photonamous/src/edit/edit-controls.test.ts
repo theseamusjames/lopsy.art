@@ -191,7 +191,6 @@ describe('hidden sections', () => {
     expect(SECTIONS.map((s) => s.id)).toEqual([
       'tone',
       'curves',
-      'localContrast',
       'whiteBalance',
       'vibrance',
       'colorByHue',
@@ -199,6 +198,7 @@ describe('hidden sections', () => {
       'colorCurves',
       'colorGrading',
       'calibration',
+      'localContrast',
       'sharpening',
       'denoise',
       'lens',
@@ -208,11 +208,12 @@ describe('hidden sections', () => {
     ]);
   });
 
-  it('draws the panel from one table, group by group, Light first', () => {
+  it('draws the panel from one table, group by group, Framing first', () => {
     expect(PANEL_SECTIONS.map((s) => [s.panelGroup, s.id])).toEqual([
+      ['framing', 'framing'],
+      ['framing', 'perspective'],
       ['light', 'tone'],
       ['light', 'curves'],
-      ['light', 'localContrast'],
       ['color', 'whiteBalance'],
       ['color', 'vibrance'],
       ['color', 'colorByHue'],
@@ -220,16 +221,15 @@ describe('hidden sections', () => {
       ['color', 'colorCurves'],
       ['color', 'colorGrading'],
       ['color', 'calibration'],
+      ['detail', 'localContrast'],
       ['detail', 'sharpening'],
       ['detail', 'denoise'],
       ['lens', 'lens'],
       ['lens', 'defringe'],
-      ['framing', 'framing'],
-      ['framing', 'perspective'],
       ['finish', 'vignette'],
       ['finish', 'grain'],
     ]);
-    expect(PANEL_GROUPS.map((g) => g.title)).toEqual(['Light', 'Color', 'Detail', 'Lens', 'Framing', 'Finish']);
+    expect(PANEL_GROUPS.map((g) => g.title)).toEqual(['Framing', 'Light', 'Color', 'Detail', 'Lens', 'Finish']);
   });
 
   it('names the tools as the panel does: what was one section of unrelated sliders is two', () => {
@@ -264,11 +264,11 @@ describe('hidden sections', () => {
     expect(areaExtras('a1', 'Sky').map((e) => [e.key, e.label])).toEqual([
       ['tone', 'Whites & blacks'],
       ['curves', 'Curves'],
-      ['localContrast', 'Local contrast'],
       ['vibrance', 'Vibrance'],
       ['colorByHue', 'Color by hue'],
       ['colorCurves', 'Color curves'],
       ['colorGrading', 'Color grading'],
+      ['localContrast', 'Local contrast'],
       ['sharpening', 'Sharpening'],
       ['denoise', 'Denoise'],
       ['vignette', 'Vignette'],
