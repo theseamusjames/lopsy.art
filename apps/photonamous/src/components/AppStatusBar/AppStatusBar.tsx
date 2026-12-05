@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from 'react';
+import { useSyncExternalStore, type ReactNode } from 'react';
 import { Sun } from 'lucide-react';
 import { StatusBar, StatusDivider, StatusItem, StatusSpacer } from '@lopsy/ui/StatusBar';
 import { useImportProgress, useOrderedIds } from '../../app/hooks';
@@ -14,6 +14,7 @@ import {
   type EngineStatus,
 } from '../../engine/engine-status';
 import { IconButton } from '@lopsy/ui/IconButton';
+import { ExportStatus } from '../ExportStatus/ExportStatus';
 import { countWords, isReduced, sizeWords, uploadWords } from './status-text';
 import styles from './AppStatusBar.module.css';
 
@@ -26,6 +27,8 @@ export interface StatusBarContentProps {
   readonly selectedCount: number;
   /** An upload under way, in words (`uploadWords`); null or absent with none. */
   readonly upload?: string | null;
+  /** The export's note (`ExportStatus`), first at the right; absent with none. */
+  readonly exportNote?: ReactNode;
   /** The HDR switch was pressed: show the HDR rendering (true) or the ordinary screen's (false). */
   readonly onHdrViewChange?: (isHdrView: boolean) => void;
 }
@@ -33,9 +36,10 @@ export interface StatusBarContentProps {
 /**
  * The bar's contents, from plain values (Storybook, tests). At the left,
  * the Edit view's photo size and working size, or the library's counts;
- * at the right, an upload under way, then the renderer and the display.
+ * at the right, an export and an upload under way, then the renderer and
+ * the display.
  */
-export function StatusBarContent({ status, editSizes, isEditing, shownCount, selectedCount, upload, onHdrViewChange }: StatusBarContentProps) {
+export function StatusBarContent({ status, editSizes, isEditing, shownCount, selectedCount, upload, exportNote, onHdrViewChange }: StatusBarContentProps) {
   const renderer = rendererLabel(status);
   const hdr = hdrLabel(status);
   return (
@@ -67,6 +71,7 @@ export function StatusBarContent({ status, editSizes, isEditing, shownCount, sel
           </>
         )}
         <StatusSpacer />
+        {exportNote}
         {upload && (
           <>
             <StatusItem data-testid="status-upload">{upload}</StatusItem>
@@ -123,6 +128,7 @@ export function AppStatusBar() {
       shownCount={shownCount}
       selectedCount={selectedCount}
       upload={uploadWords(progress)}
+      exportNote={<ExportStatus />}
       onHdrViewChange={setHdrView}
     />
   );

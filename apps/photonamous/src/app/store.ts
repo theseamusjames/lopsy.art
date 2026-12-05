@@ -8,7 +8,7 @@ import { create } from 'zustand';
 import type { AssetId, VersionId } from '@lopsy/photos-core/library/types';
 import type { ImportJob } from '@lopsy/photos-core/import/types';
 import type { InterruptedImport } from '@lopsy/photos-core/import/interrupted';
-import type { Connection, ExportJob, StorageChoice } from './backend';
+import type { Connection, ExportDestinationChoice, ExportJob, StorageChoice } from './backend';
 import { EMPTY_SELECTION, type Selection } from '../library/selection';
 import { gridColumns } from '../library/grid-window';
 import type { Collection, SortOrder } from '../library/asset-query';
@@ -34,6 +34,15 @@ export type DialogKind = Dialog['kind'];
 export type PlainDialogKind = Exclude<DialogKind, 'import' | 'delete'>;
 /** A popover beside the work, not covering it: the shortcut list or the saving panel. A dialog closes it. */
 export type PopoverName = 'help' | 'sync';
+
+/** What an export was asked to do, kept with it for the sentence that says what it did, wherever that is shown. */
+export interface ExportAsked {
+  readonly destination: ExportDestinationChoice;
+  /** The folder's (and zip's) name under Exports. */
+  readonly name: string;
+  /** The zip's file name when it downloads as one; null otherwise. */
+  readonly zipName: string | null;
+}
 
 export interface EditTarget {
   readonly assetId: AssetId;
@@ -72,6 +81,14 @@ export interface UiState {
   /** What a reload left of imports, files to choose again (backend getInterruptedImport); null when nothing is missing. */
   readonly interruptedImport: InterruptedImport | null;
   readonly exportJob: ExportJob | null;
+  /** What `exportJob` was asked to do; null without one. */
+  readonly exportAsked: ExportAsked | null;
+  /**
+   * Whether the person has seen how `exportJob` ended: the Export dialog
+   * showed it, or the status bar's note of it was dismissed or timed out.
+   * Until then the status bar shows it, and the dialog opens on it.
+   */
+  readonly exportOutcomeSeen: boolean;
   /** Edits copied for pasting onto other photos. */
   readonly copiedEdits: CopiedEdits | null;
 
@@ -101,7 +118,9 @@ export interface UiState {
   setGridWidth(width: number): void;
   setImportJob(job: ImportJob | null): void;
   setInterruptedImport(interrupted: InterruptedImport | null): void;
-  setExportJob(job: ExportJob | null): void;
+  /** A new export (with what it was asked to do), or none; its outcome is not seen yet. */
+  setExportJob(job: ExportJob | null, asked?: ExportAsked | null): void;
+  markExportOutcomeSeen(): void;
   setCopiedEdits(copied: CopiedEdits | null): void;
 }
 
@@ -139,6 +158,8 @@ export const useUi = create<UiState>()((set) => ({
   importJob: null,
   interruptedImport: null,
   exportJob: null,
+  exportAsked: null,
+  exportOutcomeSeen: false,
   copiedEdits: null,
 
   setConnecting: (kind, error = null) => set({ connecting: kind, connectError: error }),
@@ -167,6 +188,8 @@ export const useUi = create<UiState>()((set) => ({
       importJob: null,
       interruptedImport: null,
       exportJob: null,
+      exportAsked: null,
+      exportOutcomeSeen: false,
     }),
   setCollection: (collection) => set({ collection, selection: EMPTY_SELECTION, mode: 'grid', facets: NO_FACETS, mobilePanel: null }),
   setSort: (sort) => set({ sort }),
@@ -196,7 +219,8 @@ export const useUi = create<UiState>()((set) => ({
   setGridWidth: (gridWidth) => set({ gridWidth }),
   setImportJob: (importJob) => set({ importJob }),
   setInterruptedImport: (interruptedImport) => set({ interruptedImport }),
-  setExportJob: (exportJob) => set({ exportJob }),
+  setExportJob: (exportJob, asked = null) => set({ exportJob, exportAsked: exportJob ? asked : null, exportOutcomeSeen: false }),
+  markExportOutcomeSeen: () => set((s) => (s.exportOutcomeSeen ? {} : { exportOutcomeSeen: true })),
   setCopiedEdits: (copiedEdits) => set({ copiedEdits }),
 }));
 

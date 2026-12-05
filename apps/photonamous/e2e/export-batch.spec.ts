@@ -15,7 +15,9 @@ import { DEFAULT_BORDER, frameLayout } from '../../../packages/photos-core/src/e
  * can be stopped part way, and can go on with the dialog closed. With
  * output sharpening and a watermark on, every file carries a mark of its
  * own photo's size in its own place, and nothing of either is left on the
- * engine for the next photo or the next export.
+ * engine for the next photo or the next export. With the dialog closed,
+ * the status bar says how far an export has got and how it ended, and
+ * opens the dialog on it.
  */
 
 const COUNT = 50;
@@ -73,6 +75,19 @@ function shownThumbs(page: Page): Promise<number> {
 
 function progressBar(page: Page) {
   return page.getByRole('progressbar', { name: 'Export progress' });
+}
+
+/** The status bar's note of the export (src/components/ExportStatus): the button that opens the dialog on it, and its words. */
+function exportNote(page: Page) {
+  return page.getByTestId('status-bar').getByTestId('status-export-open');
+}
+function noteWords(page: Page) {
+  return page.getByTestId('status-bar').getByTestId('status-export-words');
+}
+
+/** The photo the status bar says a running export is on; 0 when it says something else. */
+async function noteAt(page: Page): Promise<number> {
+  return Number(/^Exporting (\d+) of 50…$/.exec((await noteWords(page).textContent()) ?? '')?.[1] ?? 0);
 }
 
 /** Every file of a zip is one of the fifty, a JPEG that opens at the size `sizeOf` gives for it. */
@@ -201,23 +216,86 @@ test('fifty photos in a frame go to the library and a zip; an export can be stop
   await page.waitForTimeout(1500);
   expect(downloads).toBe(0);
   page.removeAllListeners('download');
-  // Nothing is said to have failed, and the same photos can be exported again.
+  // Nothing is said to have failed, and the same photos can be exported again. The dialog showed the stop: the bar has nothing to add.
   await expect(page.getByRole('dialog').getByRole('alert')).toHaveCount(0);
+  await expect(page.getByTestId('status-export')).toBeHidden();
   await page.getByRole('button', { name: 'New export' }).click();
   await expect(exportButton(page)).toBeEnabled();
 
-  // With the dialog closed the export goes on, and its zip still arrives.
+  // With the dialog closed the export goes on, and the status bar says which photo it is on (while the dialog is open it says nothing).
   await chooseExportDestination(page, 'download');
   await exportTab(page, 'Save to');
   await page.getByRole('textbox', { name: 'Zip name' }).fill('Behind');
   const behind = page.waitForEvent('download', { timeout: 600_000 });
+  const began = Date.now();
   await startExport(page);
+  await expect(page.getByTestId('status-export')).toBeHidden();
   await page.getByRole('button', { name: 'Keep going in the background' }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(exportNote(page)).toHaveAccessibleName(/^Exporting \d+ of 50 photos\. Open the export$/);
+  // How often the bar changes while it runs: once or twice a photo, never every frame.
+  await page.getByTestId('status-bar').evaluate((bar) => {
+    const counted = { changes: 0 };
+    new MutationObserver((records) => (counted.changes += records.length)).observe(bar, { subtree: true, childList: true, characterData: true, attributes: true });
+    (window as unknown as { exportNoteChanges: typeof counted }).exportNoteChanges = counted;
+  });
+  // It goes up, one photo at a time, and keeps its width while it does.
+  const first = await noteAt(page);
+  expect(first).toBeGreaterThanOrEqual(1);
+  const width = (await exportNote(page).boundingBox())?.width ?? 0;
+  await expect.poll(() => noteAt(page), { timeout: 120_000 }).toBeGreaterThan(first);
+  expect((await exportNote(page).boundingBox())?.width).toBe(width);
+  // Pressed, it opens the dialog on the running export, with Stop; closed again, focus comes back to it.
+  await exportNote(page).click();
+  await expect(page.getByRole('dialog', { name: new RegExp(`^Export ${COUNT} photo`) })).toBeVisible();
+  await expect(page.getByRole('dialog').getByRole('button', { name: 'Stop export' })).toBeVisible();
+  await expect(page.getByTestId('export-result')).toHaveText(/^Exporting \d+ of 50…$/);
+  await expect(page.getByTestId('status-export')).toBeHidden();
+  await page.getByRole('button', { name: 'Keep going in the background' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(exportNote(page)).toBeFocused();
+
+  // Its zip still arrives, and the bar says how it ended, once to a screen reader, until the dialog has shown it.
   const late = await behind;
+  console.log(`fifty photos in a frame as one zip, the dialog closed: ${((Date.now() - began) / 1000).toFixed(1)} s`);
+  await expect(noteWords(page)).toHaveText('Exported 50 photos');
+  await expect(exportNote(page)).toHaveAccessibleName('Exported 50 photos. Open the export');
+  await expect(page.getByTestId('status-export-spoken')).toHaveText('Export finished: 50 photos exported.');
+  const changes = await page.evaluate(() => (window as unknown as { exportNoteChanges: { changes: number } }).exportNoteChanges.changes);
+  console.log(`the status bar changed ${changes} times during the export`);
+  expect(changes).toBeLessThan(COUNT * 12);
   expect(late.suggestedFilename()).toBe('Behind.zip');
   expectAllFifty(zipEntries(await readFile(await late.path())), () => ({ width: 300, height: 300 }));
   await late.delete();
+  // From the keyboard, it opens the dialog on the end, which says it in full; after that the bar has nothing to say.
+  await exportNote(page).press('Enter');
+  await expect(page.getByTestId('export-result')).toHaveText('Exported 50 photos: downloaded as Behind.zip.');
+  await expect(page.getByTestId('status-export-spoken')).toHaveText('');
+  await page.getByRole('button', { name: 'Done' }).click();
+  await expect(page.getByTestId('status-export')).toHaveCount(0);
+
+  // Stopped with the dialog closed: Stop and Keep going pressed in the one moment, before the photo being made is done.
+  // The bar keeps how it ended until it is seen; the cross puts it away.
+  await openDialog(page);
+  await expect(exportButton(page)).toHaveText('Download only');
+  await startExport(page);
+  await expect.poll(async () => Number(await progressBar(page).getAttribute('aria-valuenow')), { timeout: 120_000 }).toBeGreaterThanOrEqual(2);
+  await page.getByRole('dialog').evaluate((dialog) => {
+    const button = (name: string) => [...dialog.querySelectorAll('button')].find((b) => b.textContent === name);
+    button('Stop export')?.click();
+    button('Keep going in the background')?.click();
+  });
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(noteWords(page)).toHaveText('Export stopped, nothing downloaded', { timeout: 60_000 });
+  await expect(page.getByTestId('status-export-spoken')).toHaveText('Export stopped, nothing downloaded.');
+  await page.waitForTimeout(11_000);
+  await expect(noteWords(page), 'a stop stays until it is seen').toHaveText('Export stopped, nothing downloaded');
+  await page.getByRole('button', { name: 'Dismiss the export’s note' }).click();
+  await expect(page.getByTestId('status-export')).toHaveCount(0);
+  // Seen, it is not this export's to show: the dialog opens on its choices.
+  await openDialog(page);
+  await expect(exportButton(page)).toBeEnabled();
+  await expect(page.getByTestId('export-result')).toHaveCount(0);
 });
 
 // ---- sharpening and a watermark, over fifty --------------------------------

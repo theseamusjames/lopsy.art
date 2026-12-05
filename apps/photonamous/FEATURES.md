@@ -1918,8 +1918,23 @@ the newer version made.
   library. Nothing was downloaded."). The photos not made are not counted
   as failures. The sync panel says "(stopped)".
 - An export can **keep going in the background** while the user goes on;
-  opening the dialog again shows it, with Stop. Closing or reloading the
-  page while an export runs asks first, as it does during an import.
+  opening the dialog again shows it, with Stop, and says how it ended in
+  the same words as if it had stayed open. While the dialog is closed the
+  status bar says how far it has got ("Exporting 12 of 50…", "Exporting 1
+  photo…" for one), with a small bar filled by the photos done, and then
+  how it ended, short: "Exported 50 photos", "Exported 48 of 50, 2
+  failed", "Export failed", "Export stopped, 6 of 50 saved" or "Export
+  stopped, nothing downloaded". The note is a button that opens the
+  dialog on that export (with Stop while it runs, with its result once
+  it has ended), and a phone, which has no status bar, shows it in the
+  header. An export that ended well puts its note away after ten seconds
+  in view (not while the pointer or focus is on it); one that failed or
+  was stopped keeps it until the dialog has shown the result or the note
+  is put away with its cross. The dialog opens on that result until then,
+  from the note or from Export, and starts clean once it has been seen.
+  A screen reader hears the end once, from the note, when the dialog is
+  closed; the dialog says the start. Closing or reloading the page while
+  an export runs asks first, as it does during an import.
 - Photos are exported one after another. Fifty are the size the tests
   hold: `e2e/export-batch.spec.ts` and `export-batch.drive.spec.ts`
   (every file there, once, at its size; one refused by Drive; stopped;
@@ -2111,7 +2126,8 @@ never talks to Google. Lopsy's side is in `apps/lopsy-web/FEATURES.md`
   number of photos shown and, when any are, how many are selected; in the
   Edit view, the photo's size and the size it is being edited at (the
   working image's at first, "full size" once the full resolution is
-  loaded). At the right, while photos
+  loaded). At the right, an export going on with its dialog closed, or
+  how it ended (see *keep going in the background*); while photos
   are uploading, which one the upload is on ("Uploading 121 of 248…"),
   so it stays in sight in the Edit view and with one photo open, where
   the import's own strip is not shown; then the engine
@@ -2159,8 +2175,8 @@ side), has the mobile layout; so has a wider window zoomed in until it is
 that narrow. It is a first pass: every view works, not every view is
 tuned for a finger. A wider window is as it was.
 
-- **Header.** One row: the wordmark, the saving state (its panel opens
-  across the window), **Reconnect** or **Reload** when the library needs
+- **Header.** One row: the wordmark, an export's note while there is one
+  (below), the saving state (its panel opens across the window), **Reconnect** or **Reload** when the library needs
   one, and a **Menu** button. The menu holds Import photos' choices
   (Choose photos, Choose a folder where the browser can, Add from Google
   Drive), **Export…** with the number of photos it would take,
@@ -2168,7 +2184,9 @@ tuned for a finger. A wider window is as it was.
   kept. There is no list of keyboard shortcuts: its button is not there
   and `?` opens nothing. Every other shortcut works when a keyboard is
   attached.
-- **No status bar**, in the library or in the Edit view.
+- **No status bar**, in the library or in the Edit view. An export going
+  on with its dialog closed, and how it ended, is said in the header
+  instead, before the saving state, as the status bar would say it.
 - **Gallery.** The sidebar's lists (All photos, Recent imports, Dropped,
   albums, saved searches, dates, imports, keywords) are a drawer from the
   left, opened by the **Library** button before the search field;

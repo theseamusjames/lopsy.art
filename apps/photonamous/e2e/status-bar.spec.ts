@@ -2,6 +2,7 @@ import { expect, test, type Page } from './test';
 import { waitForReady } from './harness';
 import { generatedJpeg, importFiles, tiles } from './library';
 import { isChromium, suiteRenderer } from './gpu-args';
+import { axeViolations } from './axe';
 
 /**
  * The status bar along the bottom of the window (src/components/AppStatusBar):
@@ -102,4 +103,66 @@ test('at 800 px wide the bar stays one line, under everything; a phone has no st
   await page.setViewportSize({ width: 375, height: 700 });
   await expect(bar(page)).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
+});
+
+test('an export with its dialog closed: in the Edit view’s bar, and in a phone’s header, which has no bar', async ({ page }) => {
+  test.setTimeout(300_000);
+  // Large enough that an export of three is still going when the dialog has closed.
+  await openLibraryWith(page, [1, 2, 3].map((i) => ({ name: `big-${i}.jpg`, width: 6000, height: 4000 })));
+  await tiles(page).first().click();
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.getByRole('button', { name: /^Export 3/ }).click();
+  const dialog = page.getByRole('dialog', { name: 'Export 3 photos' });
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole('button', { name: 'Where the export goes' }).click();
+  await page.getByRole('menuitemradio', { name: /^Download only/ }).click();
+  await dialog.getByRole('button', { name: /^Download only/ }).click();
+  await dialog.getByRole('button', { name: 'Keep going in the background' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  const note = bar(page).getByTestId('status-export-open');
+  await expect(note).toHaveAccessibleName(/^(Exporting \d of 3 photos|Exported 3 photos)\. Open the export$/);
+  expect(await axeViolations(page), 'the library with the note in its bar').toEqual([]);
+
+  // The Edit view has the bar too, and the note opens the dialog over it.
+  const tile = tiles(page).first();
+  await tile.hover();
+  await tile.getByRole('button', { name: /^Edit / }).click();
+  await waitForReady(page, 60_000);
+  await expect(page.getByTestId('status-photo-size')).toHaveText('Photo size: 6000 × 4000 px');
+  await expect(bar(page).getByTestId('status-export-words')).toHaveText(/^(Exporting \d of 3…|Exported 3 photos)$/);
+  await note.click();
+  await expect(page.getByRole('dialog', { name: /^Export \d photos?$/ })).toBeVisible();
+  await expect(page.getByTestId('export-result')).toHaveText(/^Exported 3 photos: downloaded as .+\.zip\.$/, { timeout: 180_000 });
+  await page.getByRole('button', { name: 'Done' }).click();
+  await expect(bar(page).getByTestId('status-export')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('status-shown')).toHaveText('3 photos', { timeout: 15_000 });
+
+  // A phone: the header says it, as the bar would. Stopped with the dialog closed (Stop and Keep going pressed in the
+  // one moment, before the photo being made is done), it stays until seen.
+  await page.setViewportSize({ width: 375, height: 700 });
+  await expect(bar(page)).toHaveCount(0);
+  await page.getByRole('button', { name: 'Menu' }).click();
+  await page.getByRole('menuitem', { name: /^Export/ }).click();
+  // The photo the Edit view had open is the one selected.
+  await expect(page.getByRole('dialog', { name: 'Export 1 photo' })).toBeVisible();
+  await page.getByRole('dialog').getByRole('button', { name: /^Download only/ }).click();
+  await page.getByRole('dialog').evaluate((d) => {
+    const button = (name: string) => [...d.querySelectorAll('button')].find((b) => b.textContent === name);
+    button('Stop export')?.click();
+    button('Keep going in the background')?.click();
+  });
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  const header = page.getByRole('banner');
+  // In brief, with the saving state's words put away to make room; its name says it in full.
+  await expect(header.getByTestId('status-export-words')).toHaveText('Stopped', { timeout: 60_000 });
+  const headerNote = header.getByTestId('status-export-open');
+  await expect(headerNote).toHaveAccessibleName('Export stopped, nothing downloaded. Open the export');
+  await expect(headerNote).toBeInViewport({ ratio: 1 });
+  expect(await axeViolations(page), 'a phone’s header with the note').toEqual([]);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
+  await headerNote.click();
+  await expect(page.getByTestId('export-result')).toHaveText('Export stopped. Nothing was downloaded.');
+  await page.getByRole('button', { name: 'Done' }).click();
+  await expect(header.getByTestId('status-export')).toHaveCount(0);
 });
