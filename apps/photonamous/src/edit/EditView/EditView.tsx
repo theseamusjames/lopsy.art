@@ -43,7 +43,7 @@ import { areSpotsInUse, groupTooltip, inUseCount, isMaskInUse, toolsOf } from '.
 import { isPanelView, loadColumnHidden, loadPanelView, saveColumnHidden, savePanelView, type PanelView } from '../right-column';
 import { Histogram } from '../Histogram/Histogram';
 import { HueBar } from '../HueBar/HueBar';
-import { hueBarSegments } from '../hue-bar';
+import { hueBarReadout } from '../hue-bar';
 import { isToolShortcut, neighbourId, type ToolShortcut } from '../edit-keys';
 import { useOpenSections } from '../open-sections';
 import { addComponentLabel, addMaskLabel, areaLabel, selectedComponentOf } from '../area-edit';
@@ -963,6 +963,8 @@ export function EditView(viewProps: EditViewProps) {
     ],
   ];
   const railActiveId = shownPanel === 'edit' ? panelView : shownPanel;
+  // The hidden column's bar: by hue, or by lightness (the histogram's luminance) for a picture without colour.
+  const hueBarShown = isColumnHidden ? hueBarReadout(hueShares, histogram?.bins ?? null, isMonochrome) : null;
   const toolbarActions: EditToolbarAction[] = onEditInLopsy
     ? [
         {
@@ -1195,7 +1197,7 @@ export function EditView(viewProps: EditViewProps) {
                 {/* Hidden, its place holds the picture by hue, the rail's buttons where they were; a press shows the column. */}
                 <div ref={histogramBandRef} className={styles.histogramBand}>
                   {isColumnHidden ? (
-                    hueShares && <HueBar segments={hueBarSegments(hueShares)} onShow={toggleColumn} />
+                    hueBarShown && <HueBar readout={hueBarShown} onShow={toggleColumn} />
                   ) : (
                     <Histogram bins={histogram?.bins ?? null} hdrWhiteBin={histogram?.hdrWhiteBin ?? null} />
                   )}
