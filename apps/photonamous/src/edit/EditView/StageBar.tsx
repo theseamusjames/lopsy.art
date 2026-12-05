@@ -4,16 +4,16 @@ import { useEditSession } from './edit-context';
 import { useEngineView } from './stage-view';
 import styles from './EditView.module.css';
 
-export interface StageBarProps {
-  readonly isBeforeToggled: boolean;
-  /** Before's button: on shows the photo without its edits until pressed again. */
-  readonly onToggleBefore: () => void;
-  readonly onToggleSplit: () => void;
-}
-
-/** The bar under the photo: the zoom, Fit and Full, Before and Split. It follows the engine's view itself. */
-export function StageBar({ isBeforeToggled, onToggleBefore, onToggleSplit }: StageBarProps) {
-  const { engine, isReady, isSplit, crop } = useEditSession();
+/**
+ * The bar under the photo: the zoom, Fit and Full, Before and Split. It
+ * follows the engine's view itself. Before and Split are one or the other
+ * (compare-view.ts): pressing one switches the other off, so only the
+ * pressed button's own state is heard.
+ */
+export function StageBar() {
+  const { engine, isReady, compare, crop } = useEditSession();
+  const isBeforeOn = compare.view.mode === 'before';
+  const isSplitOn = compare.view.mode === 'split';
   const view = useEngineView(engine);
   // The zoom against the full image, whatever size the working image is.
   const workingScale = engine?.workingScale() ?? 1;
@@ -50,16 +50,16 @@ export function StageBar({ isBeforeToggled, onToggleBefore, onToggleSplit }: Sta
         </button>
       </div>
       <div className={styles.toolGroup}>
-        <button type="button" className={styles.iconButton} aria-label="Before" aria-pressed={isBeforeToggled} title="Before and after (hold \)" onClick={onToggleBefore} disabled={!isReady}>
+        <button type="button" className={styles.iconButton} aria-label="Before" aria-pressed={isBeforeOn} title="Before and after (hold \)" onClick={() => compare.toggle('before')} disabled={!isReady}>
           <Eye size={16} aria-hidden />
         </button>
         <button
           type="button"
           className={styles.iconButton}
           aria-label="Split"
-          aria-pressed={isSplit}
+          aria-pressed={isSplitOn}
           title="Before and after side by side"
-          onClick={onToggleSplit}
+          onClick={() => compare.toggle('split')}
           disabled={!isReady || crop.rect !== null}
         >
           <SplitSquareHorizontal size={16} aria-hidden />

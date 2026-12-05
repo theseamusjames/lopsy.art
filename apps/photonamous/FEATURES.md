@@ -775,7 +775,12 @@ the newer version made.
   right, two icon buttons: **Before** (or
   hold `\`) and **Split** (before and after side by side, with a divider
   to drag; before on the left, labelled under the divider), each blue
-  while it is on, as Crop is in the top bar. The tools drawn over the
+  while it is on, as Crop is in the top bar. They are one or the other,
+  never both: switching one on switches the other off, and pressing the
+  one that is on again leaves neither. Holding `\` shows Before only while
+  it is held, whichever is on: Split is not drawn meanwhile but stays on,
+  its button pressed, and is back (with its divider's place, and focus
+  if the divider had it) when `\` is let go. The tools drawn over the
   photo (Crop, Level, Guides, the white balance and fringe pickers, and
   Color by hue's and Curves' on-photo tools) are on one at a time: one
   that opens closes the one that was on. Before, opening Masks or Spot

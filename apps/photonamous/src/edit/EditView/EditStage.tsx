@@ -6,6 +6,7 @@ import { RangePicker } from '../RangePicker/RangePicker';
 import { WhiteBalancePicker } from '../WhiteBalancePicker/WhiteBalancePicker';
 import { AreaHandles } from '../AreaHandles/AreaHandles';
 import { SpotHandles } from '../SpotHandles/SpotHandles';
+import { isSplitDrawn } from '../compare-view';
 import { LevelTool } from '../LevelTool/LevelTool';
 import { PerspectiveGuides } from '../PerspectiveGuides/PerspectiveGuides';
 import { SplitView } from '../SplitView/SplitView';
@@ -230,8 +231,10 @@ export function EditStage() {
     setIsSplitSwapped(next);
     announce(splitSidesText(next));
   };
-  const isSplitShown = session.isSplit && isReady && !isCropping;
-  const splitBox = isSplitShown ? boxOf(snap.imageSize) : null;
+  // Split is on; under a peek at Before (held \) it is kept, before side and all, but not drawn.
+  const isSplitOn = session.compare.view.mode === 'split' && isReady && !isCropping;
+  const isSplitHidden = !isSplitDrawn(session.compare.view);
+  const splitBox = isSplitOn ? boxOf(snap.imageSize) : null;
   const pixelRatio = typeof window === 'undefined' ? 1 : window.devicePixelRatio || 1;
   const beforeSrc = useSplitBefore(
     engine ? session.renderer : null,
@@ -360,7 +363,7 @@ export function EditStage() {
       {masks.rangePicker.overlay(areaBox)}
       {targetedOverlay}
       {isReady && <PixelReadout store={pixel.store} photoKey={photoKey} />}
-      {splitBox && <SplitView imageBox={splitBox} beforeSrc={beforeSrc} at={splitAt} onChange={setSplitAt} isSwapped={isSplitSwapped} onSwap={handleSplitSwap} />}
+      {splitBox && <SplitView imageBox={splitBox} beforeSrc={beforeSrc} at={splitAt} onChange={setSplitAt} isSwapped={isSplitSwapped} onSwap={handleSplitSwap} isHidden={isSplitHidden} />}
       {cropDraft && cropBox && (
         <CropTool
           imageBox={cropBox.box}

@@ -43,6 +43,7 @@ import { isToolShortcut, neighbourId, type ToolShortcut } from '../edit-keys';
 import { useOpenSections } from '../open-sections';
 import { addComponentLabel, addMaskLabel, areaLabel, selectedComponentOf } from '../area-edit';
 import { NO_TOOL, cropOf, isPhotoFreeOf, photoToolAfter, targetedOf, type PhotoTool, type PhotoToolEvent } from '../photo-tool';
+import { NO_COMPARE, compareViewAfter, isBeforeShown, isSplitDrawn, type CompareMode } from '../compare-view';
 import { useClippingWarning, useClippingWarningOnEngine } from '../clipping-warning';
 import { usePrintPreviewOnEngine } from '../print-preview';
 import { useGrainSeed } from '../grain-seed';
@@ -159,8 +160,8 @@ export function EditView(viewProps: EditViewProps) {
   const saved = version.recipe;
   const edit = useEditDraft(saved, onEdit);
   const { draft, setDraft, shown } = edit;
-  const [isBeforeToggled, setIsBeforeToggled] = useState(false);
-  const [isBeforeHeld, setIsBeforeHeld] = useState(false);
+  // Before and Split: one or the other, and \ peeks at Before (compare-view.ts).
+  const [compare, dispatchCompare] = useReducer(compareViewAfter, NO_COMPARE);
   const [isBusy, setIsBusy] = useState(false);
   const [isCopyDialogOpen, setIsCopyDialogOpen] = useState(false);
   const [isHelpOpen, setIsHelpOpen] = useState(false);
@@ -198,7 +199,7 @@ export function EditView(viewProps: EditViewProps) {
   const isReady = status.kind === 'ready';
   // What changes the edit waits for the photo and for a library that takes changes (canEdit); what only shows or reads it (the canvas, zoom, Before, the readout, Copy edits) waits for the photo alone (isReady).
   const canEdit = isReady && writeRefusal === null;
-  const isBefore = isBeforeToggled || isBeforeHeld;
+  const isBefore = isBeforeShown(compare);
   useFocusKept(isBefore);
   // The grid over the photo while Straighten's angle or Perspective changes by a slider (straighten-grid.ts); Level and Guides keep their own lines.
   const { isShown: isGridShown, linger: lingerGrid, end: endGrid } = useStraightenGrid(draft, canEdit && !isCropping && !isLevelling && !isGuiding && !isBefore, photoKey);
@@ -207,8 +208,11 @@ export function EditView(viewProps: EditViewProps) {
     engine?.setCropEditing(false);
     dispatchTool({ type: 'photo' });
   }, [engine, photoKey]);
-  // Before shows the photo without its edits: nothing that edits it stays drawn over it.
-  const showBefore = () => dispatchTool({ type: 'yield' });
+  // Before's and Split's buttons. Before shows the photo without its edits: nothing that edits it stays drawn over it.
+  const toggleCompare = (mode: Exclude<CompareMode, 'none'>) => {
+    if (mode === 'before' && compare.mode !== 'before') dispatchTool({ type: 'yield' });
+    dispatchCompare({ type: 'toggle', mode });
+  };
 
   // ---- what the eyes hide ---------------------------------------------------
 
@@ -646,9 +650,7 @@ export function EditView(viewProps: EditViewProps) {
     if (section === 'curves') setCurveChannel('luminance');
   };
 
-  // ---- split, export, Done -----------------------------------------------
-
-  const [isSplit, setIsSplit] = useState(false);
+  // ---- export, Done -----------------------------------------------
 
   const handleExport = async () => {
     if (!engine || !onExport || isBusy) return;
@@ -767,7 +769,8 @@ export function EditView(viewProps: EditViewProps) {
         useClippingWarning.getState().toggleBoth();
         return true;
       case 'before':
-        setIsBeforeHeld(true);
+        // A peek: Before while \ is held, over Split too, which comes back when it is let go.
+        dispatchCompare({ type: 'peek', isHeld: true });
         dispatchTool({ type: 'yield' });
         return true;
       case 'delete-spot':
@@ -780,9 +783,9 @@ export function EditView(viewProps: EditViewProps) {
   // Before is held while \ is: its release (or the window losing focus) lets it go.
   useEffect(() => {
     const handleKeyUp = (e: KeyboardEvent) => {
-      if (e.key === '\\') setIsBeforeHeld(false);
+      if (e.key === '\\') dispatchCompare({ type: 'peek', isHeld: false });
     };
-    const handleBlur = () => setIsBeforeHeld(false);
+    const handleBlur = () => dispatchCompare({ type: 'peek', isHeld: false });
     window.addEventListener('keyup', handleKeyUp);
     window.addEventListener('blur', handleBlur);
     return () => {
@@ -914,7 +917,7 @@ export function EditView(viewProps: EditViewProps) {
   // Shown below its own size for this device's sake (its GPU's largest texture, or a full-size load that failed).
   const fullSizeNote = isReady ? snap.fullSizeNote : null;
   const sizeNoteText = fullSizeNote ? fullSizeNoteText(fullSizeNote) : null;
-  const isSplitShown = isSplit && isReady && !isCropping;
+  const isSplitShown = isSplitDrawn(compare) && isReady && !isCropping;
   const photoLabel =
     status.kind === 'error'
       ? `${asset.fileName}, could not be opened`
@@ -1011,7 +1014,7 @@ export function EditView(viewProps: EditViewProps) {
     targeted: { section: targeted, toggle: toggleTargeted, hueField, setHueField, curveChannel, setCurveChannel },
     crop: { rect: cropDraft, start: startCrop, finish: finishCrop, change: changeCrop, setRoom: setCropRoom },
     setGuidesRoom,
-    isSplit,
+    compare: { view: compare, toggle: toggleCompare },
     panel: { open: openPanel },
     masks: {
       isOpen: isAreasOpen,
@@ -1067,14 +1070,7 @@ export function EditView(viewProps: EditViewProps) {
           {!isMobile && <LeftColumn sections={leftSections} isOpen={isLeftOpen} onOpen={() => setIsLeftOpen(true)} />}
           <main className={styles.main}>
             <EditStage />
-            <StageBar
-              isBeforeToggled={isBeforeToggled}
-              onToggleBefore={() => {
-                if (!isBeforeToggled) showBefore();
-                setIsBeforeToggled(!isBeforeToggled);
-              }}
-              onToggleSplit={() => setIsSplit((v) => !v)}
-            />
+            <StageBar />
             {sizeNoteText && (
               <p className={styles.sizeNote} data-testid="size-note">
                 {sizeNoteText}
