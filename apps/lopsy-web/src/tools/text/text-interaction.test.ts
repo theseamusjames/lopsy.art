@@ -53,6 +53,7 @@ import type { Layer, TextLayer } from '../../types';
 const editorState = {
   document: { width: 400, height: 300, layers: [] as Layer[] },
   pushHistory: vi.fn(),
+  recordDeferredHistory: vi.fn(),
   notifyRender: vi.fn(),
   removeLayer: vi.fn(),
   updateTextLayerProperties: vi.fn(),
@@ -101,6 +102,7 @@ import {
   committedTextLayerName,
 } from './text-interaction';
 import { DEFAULT_EFFECTS } from '../../layers/layer-model';
+import { discardDeferredHistoryEntry } from '../../app/store/deferred-history';
 import type { InteractionContext, InteractionState } from '../../app/interactions/interaction-types';
 import { DEFAULT_TRANSFORM_FIELDS } from '../../app/interactions/interaction-types';
 
@@ -210,6 +212,7 @@ beforeEach(() => {
   uiState.setTextDrag.mockClear();
   editorState.document = { width: 400, height: 300, layers: [] };
   editorState.pushHistory.mockClear();
+  editorState.recordDeferredHistory.mockClear();
   editorState.notifyRender.mockClear();
   editorState.removeLayer.mockClear();
   editorState.updateTextLayerProperties.mockClear();
@@ -714,13 +717,27 @@ describe('pre-edit history snapshot (#813)', () => {
     expect(releaseGpuSnapshot).not.toHaveBeenCalled();
   });
 
-  it('a new layer commits with the freshly added (empty) layer as its before state', () => {
-    snapshotLayerGpu.mockReturnValue(0xFFFFFFFF);
+  it('a new layer\'s commit records only its Add Text Layer row and frees the copy (#1971)', () => {
     handleTextUp(makeState({ startPoint: { x: 40, y: 40 } }), { x: 40, y: 40 });
     const added = editorState.addTextLayer.mock.calls[0]![0] as TextLayer;
     editorState.document.layers = [added];
     uiState.textEditing = { ...uiState.textEditing!, text: 'HELLO' };
     commitTextEditing();
+    expect(editorState.recordDeferredHistory).toHaveBeenCalledTimes(1);
+    expect(editorState.pushHistory).not.toHaveBeenCalled();
+    expect(releaseGpuSnapshot).toHaveBeenCalledWith(engine, 7);
+  });
+
+  it('a new layer whose Add Text Layer row was recorded mid-edit commits its own Text row', () => {
+    snapshotLayerGpu.mockReturnValue(0xFFFFFFFF);
+    handleTextUp(makeState({ startPoint: { x: 40, y: 40 } }), { x: 40, y: 40 });
+    const added = editorState.addTextLayer.mock.calls[0]![0] as TextLayer;
+    // An undo or redo while typing records the deferred row.
+    expect(discardDeferredHistoryEntry(added.id)).toBe(true);
+    editorState.document.layers = [added];
+    uiState.textEditing = { ...uiState.textEditing!, text: 'HELLO' };
+    commitTextEditing();
+    expect(editorState.recordDeferredHistory).not.toHaveBeenCalled();
     expect(editorState.pushHistory).toHaveBeenCalledWith('Text', { layer: added, gpuHandle: 0xFFFFFFFF });
   });
 

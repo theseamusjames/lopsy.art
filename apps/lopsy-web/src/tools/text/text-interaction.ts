@@ -40,7 +40,9 @@ import {
 import { wordAt } from './text-input';
 import { colorSpansProp, normalizeColorSpans } from './text-color-spans';
 import { extractFamilyName } from '../../utils/font-loader';
-import { deferHistoryEntry, discardDeferredHistoryEntry } from '../../app/store/deferred-history';
+import {
+  deferHistoryEntry, discardDeferredHistoryEntry, isDeferredHistoryEntryFor,
+} from '../../app/store/deferred-history';
 
 const TEXT_DRAG_THRESHOLD = 4;
 
@@ -266,6 +268,22 @@ function currentTransformOf(layers: readonly Layer[], layerId: string): TextLaye
   return layer?.type === 'text' ? layer.transform : undefined;
 }
 
+/**
+ * A new layer's first commit is one undo step: its deferred "Add Text Layer"
+ * row already holds the state before the layer, so a "Text" row on top would
+ * only let an undo stop at the empty layer (#1971). Once that row has been
+ * recorded mid-session (an undo or redo while typing), the commit needs its own.
+ */
+function recordTextCommitHistory(editing: TextEditingState): void {
+  const editorState = useEditorStore.getState();
+  if (editing.isNew && isDeferredHistoryEntryFor(editing.layerId)) {
+    discardPreEdit();
+    editorState.recordDeferredHistory();
+    return;
+  }
+  editorState.pushHistory('Text', takePreEdit(editing.layerId) ?? undefined);
+}
+
 /** Commit the current text editing session: render text to pixels and update the layer. */
 export function commitTextEditing(): void {
   const uiState = useUIStore.getState();
@@ -367,7 +385,7 @@ export function commitTextEditing(): void {
     }
   }
 
-  editorState.pushHistory('Text', takePreEdit(editing.layerId) ?? undefined);
+  recordTextCommitHistory(editing);
   toolSettings.addRecentColor(textColor);
 
   const textForLayer = toolSettings.settings.text;

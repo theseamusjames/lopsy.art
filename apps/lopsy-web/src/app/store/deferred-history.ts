@@ -28,6 +28,11 @@ export function discardDeferredHistoryEntry(layerId: string): boolean {
   return true;
 }
 
+/** Whether the pending entry belongs to `layerId`. */
+export function isDeferredHistoryEntryFor(layerId: string): boolean {
+  return deferred?.layerId === layerId;
+}
+
 /** Whether the next history change would record a pending entry first. */
 export function hasDeferredHistoryEntry(layers: readonly { readonly id: string }[]): boolean {
   const layerId = deferred?.layerId;
