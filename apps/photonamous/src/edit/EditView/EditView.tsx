@@ -120,7 +120,7 @@ function baseName(fileName: string): string {
 export function EditView(viewProps: EditViewProps) {
   const props = withDefaults(viewProps);
   const { asset, version, loadOriginal, onEdit, onUndo, onRedo, onGoTo, writeRefusal, onClose, onPreviewRendered, onExport, onEditInLopsy, editInLopsyUnavailable } = props;
-  const { historyStart, onRevertToOriginal, onResetHistory } = props;
+  const { historyState, onRevertToOriginal, onCompactHistory } = props;
   const { onEditInLopsyRefused, history, versions, onSelectVersion, onCreateVersion, onRenameVersion, onDeleteVersion, filmstrip, onCopyEdits, onPasteEdits } = props;
   const { presets, printProfiles, onSavePreset, onDeletePreset, cameraProfileStore, profileSignIn, onDone, documentTitle } = props;
 
@@ -798,8 +798,6 @@ export function EditView(viewProps: EditViewProps) {
 
   // ---- left column ---------------------------------------------------
 
-  // The History list's first row: the original, or where Reset to current values started it.
-  const historyStartLabel = historyStart?.from === 'kept' ? 'Reset to current values' : 'Original';
   // A stable callback while the history is unchanged, so the memoised HistoryPanel is not re-rendered by every render here.
   const handleGoTo = useCallback(
     (stepId: string) => {
@@ -810,9 +808,9 @@ export function EditView(viewProps: EditViewProps) {
         for (let i = 0; i < moves.undo; i++) onUndo();
         for (let i = 0; i < moves.redo; i++) onRedo();
       }
-      announce(`Went to ${history.find((s) => s.id === stepId)?.label ?? historyStartLabel}`);
+      announce(`Went to ${history.find((s) => s.id === stepId)?.label ?? 'Original'}`);
     },
-    [history, historyStartLabel, onGoTo, onUndo, onRedo, announce],
+    [history, onGoTo, onUndo, onRedo, announce],
   );
 
   const [isLeftOpen, setIsLeftOpen] = useState(true);
@@ -858,13 +856,13 @@ export function EditView(viewProps: EditViewProps) {
       id: 'history',
       title: 'History',
       icon: <History size={16} aria-hidden />,
-      content: <HistoryPanel history={history} isDisabled={!canEdit || isCropping} startLabel={historyStartLabel} onGoTo={handleGoTo} />,
-      ...(onRevertToOriginal && onResetHistory
+      content: <HistoryPanel history={history} isDisabled={!canEdit || isCropping} onGoTo={handleGoTo} />,
+      ...(onRevertToOriginal && onCompactHistory
         ? {
             actions: (
               <HistoryMenu
-                canRevert={history.length > 0 || historyStart?.isOriginal === false}
-                canReset={history.length > 0}
+                canRevert={history.length > 0 || historyState?.isOriginal === false}
+                canCompact={historyState?.canCompact === true}
                 // As Reset all: not while the photo loads, the library refuses, Crop or Before is on, or a task runs.
                 isDisabled={!canEdit || isCropping || isBefore || isBusy}
                 onRevertToOriginal={() => {
@@ -872,9 +870,9 @@ export function EditView(viewProps: EditViewProps) {
                   onRevertToOriginal();
                   announce('Reverted to original. History cleared.');
                 }}
-                onResetHistory={() => {
-                  onResetHistory();
-                  announce('History cleared. The current values are kept.');
+                onCompactHistory={() => {
+                  onCompactHistory();
+                  announce('History now holds only the steps in effect. The photo is unchanged.');
                 }}
               />
             ),

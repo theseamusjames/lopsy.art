@@ -1,21 +1,21 @@
 /** An in-memory history for an Edit view with no library (the harness, a grade from Lopsy): a recipe with undo and redo. */
 
+import { compactRecipeStates } from '@lopsy/photos-core/library/history-compact';
 import { recipeHash, type Recipe } from '@lopsy/photos-core/library/recipe';
-import type { HistoryStart, HistoryStep } from '@lopsy/photos-core/library/types';
+import type { HistoryState, HistoryStep } from '@lopsy/photos-core/library/types';
 
 export interface RecipeHistory {
+  /** The states before the present, oldest first: the first is the original. */
   readonly past: readonly { readonly recipe: Recipe; readonly label: string }[];
   readonly present: Recipe;
   readonly presentLabel: string;
   readonly future: readonly { readonly recipe: Recipe; readonly label: string }[];
   /** The recipe the photo opened with: Revert to original goes back to it. */
   readonly original: Recipe;
-  /** Where the history starts: the original, or the values Reset to current values kept. */
-  readonly from: HistoryStart['from'];
 }
 
 export function startHistory(recipe: Recipe): RecipeHistory {
-  return { past: [], present: recipe, presentLabel: 'Original', future: [], original: recipe, from: 'original' };
+  return { past: [], present: recipe, presentLabel: 'Original', future: [], original: recipe };
 }
 
 /** Back to the original, with nothing to undo or redo (`LibrarySession.revertToOriginal`); the same history when there was nothing to do. */
@@ -25,15 +25,40 @@ export function revertHistory(history: RecipeHistory): RecipeHistory {
   return startHistory(history.original);
 }
 
-/** The edit kept, with nothing to undo or redo (`LibrarySession.resetHistory`); the same history when it was empty. */
-export function resetHistory(history: RecipeHistory): RecipeHistory {
-  if (history.past.length === 0 && history.future.length === 0) return history;
-  return { ...history, past: [], future: [], from: 'kept' };
+/** The kept states of Reset to current values (photos-core `compactRecipeStates`), or null when no step would go. */
+function compactedStates(history: RecipeHistory) {
+  // Every state but the first, the original, is a step's; those up to the present are applied.
+  const steps = [...history.past, { recipe: history.present, label: history.presentLabel }, ...history.future].slice(1);
+  if (steps.length === 0) return null;
+  return compactRecipeStates(
+    history.original,
+    steps.map((state, i) => ({ label: state.label, recipe: state.recipe, active: i < history.past.length })),
+    history.present,
+  );
 }
 
-/** As `LibrarySession.historyStart` says it. */
-export function historyStartOf(history: RecipeHistory): HistoryStart {
-  return { from: history.from, isOriginal: recipeHash(history.present) === recipeHash(history.original) };
+/**
+ * Reset to current values (`LibrarySession.compactHistory`): the edit as it
+ * is, with only the steps in effect, from the original; the same history
+ * when no step would go.
+ */
+export function compactHistory(history: RecipeHistory): RecipeHistory {
+  const states = compactedStates(history);
+  if (!states) return history;
+  const last = states[states.length - 1];
+  if (!last) return startHistory(history.original);
+  return {
+    past: [{ recipe: history.original, label: 'Original' }, ...states.slice(0, -1)],
+    present: last.recipe,
+    presentLabel: last.label,
+    future: [],
+    original: history.original,
+  };
+}
+
+/** As `LibrarySession.historyState` says it. */
+export function historyStateOf(history: RecipeHistory): HistoryState {
+  return { isOriginal: recipeHash(history.present) === recipeHash(history.original), canCompact: compactedStates(history) !== null };
 }
 
 export function pushStep(history: RecipeHistory, recipe: Recipe, label: string): RecipeHistory {

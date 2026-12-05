@@ -6,7 +6,7 @@
 
 import type { Recipe } from '@lopsy/photos-core/library/recipe';
 import type { Asset, PreviewRef, VersionId } from '@lopsy/photos-core/library/types';
-import { pushStep, redoStep, resetHistory, revertHistory, startHistory, undoStep, type RecipeHistory } from '../recipe-history';
+import { pushStep, redoStep, compactHistory, revertHistory, startHistory, undoStep, type RecipeHistory } from '../recipe-history';
 import { readId } from '@lopsy/photos-core/core/id';
 
 export interface HarnessVersion {
@@ -36,7 +36,7 @@ export type HarnessAction =
   | { readonly kind: 'undo' }
   | { readonly kind: 'redo' }
   | { readonly kind: 'revertToOriginal' }
-  | { readonly kind: 'resetHistory' }
+  | { readonly kind: 'compactHistory' }
   | { readonly kind: 'previews'; readonly thumb: PreviewRef; readonly screen: PreviewRef }
   | { readonly kind: 'selectVersion'; readonly versionId: VersionId }
   | { readonly kind: 'createVersion'; readonly name: string; readonly recipe: Recipe }
@@ -91,8 +91,8 @@ export function harnessReducer(state: HarnessState, action: HarnessAction): Harn
       return updateVersion(state, (v) => ({ ...v, history: redoStep(v.history) }));
     case 'revertToOriginal':
       return updateVersion(state, (v) => ({ ...v, history: revertHistory(v.history) }));
-    case 'resetHistory':
-      return updateVersion(state, (v) => ({ ...v, history: resetHistory(v.history) }));
+    case 'compactHistory':
+      return updateVersion(state, (v) => ({ ...v, history: compactHistory(v.history) }));
     case 'previews':
       return updateVersion(state, (v) => ({ ...v, thumb: action.thumb, screen: action.screen }));
     case 'selectVersion':

@@ -7,12 +7,12 @@ import styles from './HistoryMenu.module.css';
 export interface HistoryMenuProps {
   /** Something to revert: the edit is not the original, or the history has steps. */
   readonly canRevert: boolean;
-  /** Something to reset: the history has steps. */
-  readonly canReset: boolean;
+  /** Something to reset: a step in History no longer has an effect. */
+  readonly canCompact: boolean;
   /** While the edit cannot change (loading, cropping, Before, a refusal, a task under way). */
   readonly isDisabled: boolean;
   readonly onRevertToOriginal: () => void;
-  readonly onResetHistory: () => void;
+  readonly onCompactHistory: () => void;
 }
 
 /**
@@ -20,7 +20,7 @@ export interface HistoryMenuProps {
  * current values. Each asks first (ClearHistoryDialog), since neither can
  * be undone. An item with nothing to do is shown disabled, with why.
  */
-export function HistoryMenu({ canRevert, canReset, isDisabled, onRevertToOriginal, onResetHistory }: HistoryMenuProps) {
+export function HistoryMenu({ canRevert, canCompact, isDisabled, onRevertToOriginal, onCompactHistory }: HistoryMenuProps) {
   const [asking, setAsking] = useState<ClearHistoryAction | null>(null);
   return (
     <>
@@ -43,9 +43,9 @@ export function HistoryMenu({ canRevert, canReset, isDisabled, onRevertToOrigina
           {
             key: 'reset',
             label: CLEAR_HISTORY_TEXT.reset.name,
-            detail: canReset ? 'Keep this edit and clear History' : 'Nothing to clear: History is empty',
+            detail: canCompact ? 'Keep the photo as it is; remove steps with no effect now' : 'Nothing to remove: every step is in effect',
             icon: <ListRestart size={14} aria-hidden />,
-            isDisabled: !canReset,
+            isDisabled: !canCompact,
             onSelect: () => setAsking('reset'),
           },
         ]}
@@ -55,7 +55,7 @@ export function HistoryMenu({ canRevert, canReset, isDisabled, onRevertToOrigina
       {asking && (
         <ClearHistoryDialog
           action={asking}
-          onConfirm={asking === 'revert' ? onRevertToOriginal : onResetHistory}
+          onConfirm={asking === 'revert' ? onRevertToOriginal : onCompactHistory}
           onClose={() => setAsking(null)}
         />
       )}

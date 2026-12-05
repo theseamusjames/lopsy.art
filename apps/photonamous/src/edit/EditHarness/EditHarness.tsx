@@ -14,7 +14,7 @@ import { applyChanges } from '../edit-controls';
 import { PIPELINE_VERSION, pickGroups, recipeHash } from '@lopsy/photos-core/library/recipe';
 import { BUILT_IN_PRESETS } from '@lopsy/photos-core/library/presets';
 import { formatOf, harnessAsset, harnessIsoFrom, harnessVersion } from '../standalone-asset';
-import { historyStartOf, historySteps } from '../recipe-history';
+import { historyStateOf, historySteps } from '../recipe-history';
 import { EMPTY_HARNESS, currentPhoto, currentVersion, harnessReducer } from './harness-state';
 import { photoAccept } from '@lopsy/photos-core/library/formats';
 import styles from './EditHarness.module.css';
@@ -271,7 +271,7 @@ export function EditHarness() {
   );
 
   const history = useMemo(() => (current ? historySteps(current.history) : []), [current]);
-  const historyStart = useMemo(() => (current ? historyStartOf(current.history) : undefined), [current]);
+  const historyState = useMemo(() => (current ? historyStateOf(current.history) : undefined), [current]);
 
   const filmstrip = useMemo<FilmstripItem[]>(
     () => state.photos.map((p) => ({ id: p.asset.id, label: p.asset.fileName, thumbnail: thumbnails.get(p.asset.id) ?? null })),
@@ -334,14 +334,14 @@ export function EditHarness() {
             setTimeout(() => URL.revokeObjectURL(url), 60_000);
           }}
           history={history}
-          {...(historyStart ? { historyStart } : {})}
+          {...(historyState ? { historyState } : {})}
           onRevertToOriginal={() => {
             record.steps.push('Revert to original');
             dispatch({ kind: 'revertToOriginal' });
           }}
-          onResetHistory={() => {
+          onCompactHistory={() => {
             record.steps.push('Reset to current values');
-            dispatch({ kind: 'resetHistory' });
+            dispatch({ kind: 'compactHistory' });
           }}
           versions={versions}
           onSelectVersion={(versionId) => dispatch({ kind: 'selectVersion', versionId })}

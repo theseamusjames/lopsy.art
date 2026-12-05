@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import type { Recipe, RecipeGroupId, RecipeValues } from '@lopsy/photos-core/library/recipe';
-import type { Asset, HistoryStart, HistoryStep, Preset, PresetId, Version, VersionId } from '@lopsy/photos-core/library/types';
+import type { Asset, HistoryState, HistoryStep, Preset, PresetId, Version, VersionId } from '@lopsy/photos-core/library/types';
 import type { CopiedEdits } from '../../library/recipe-copy';
 import type { FilmstripItem, FilmstripThumbnails } from '../Filmstrip/Filmstrip';
 import type { PrintProfileShelf } from '../print-preview';
@@ -46,12 +46,12 @@ export interface EditViewProps {
   readonly onEditInLopsyRefused?: () => void;
   /** The version's history, oldest first (`LibrarySession.history`). Shows the History list. */
   readonly history?: readonly HistoryStep[];
-  /** Where the history starts (`LibrarySession.historyStart`): the list's first row, and whether Revert to original has anything to do. */
-  readonly historyStart?: HistoryStart;
+  /** Whether History's menu has anything to do (`LibrarySession.historyState`). */
+  readonly historyState?: HistoryState;
   /** History's menu: Revert to original (`revertToOriginal`). The menu is shown with both of these. */
   readonly onRevertToOriginal?: () => void;
-  /** History's menu: Reset to current values (`resetHistory`). */
-  readonly onResetHistory?: () => void;
+  /** History's menu: Reset to current values (`compactHistory`). */
+  readonly onCompactHistory?: () => void;
   /** The photo's versions. Shows the Versions list. */
   readonly versions?: readonly Version[];
   readonly onSelectVersion?: (versionId: VersionId) => void;

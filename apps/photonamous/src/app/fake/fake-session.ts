@@ -14,7 +14,7 @@ import type {
   AssetMarks,
   ExportPreset,
   ExportPresetId,
-  HistoryStart,
+  HistoryState,
   HistoryStep,
   LibraryHistory,
   Json,
@@ -32,6 +32,7 @@ import type {
   VersionId,
 } from '@lopsy/photos-core/library/types';
 import type { DocumentFacts } from '@lopsy/photos-core/library/types';
+import { compactRecipeStates } from '@lopsy/photos-core/library/history-compact';
 import {
   DEFAULT_RECIPE,
   isRecipeGroupId,
@@ -129,9 +130,8 @@ export class FakeSession implements LibrarySession {
   private presets = new Map<PresetId, Preset>();
   private exportPresets = new Map<ExportPresetId, ExportPreset>();
   private steps = new Map<VersionId, RecipeStep[]>();
-  /** Each edited version's recipe before its first step, and where its history starts. */
+  /** Each edited version's recipe before its first step. */
   private originals = new Map<VersionId, Recipe>();
-  private starts = new Map<VersionId, HistoryStart['from']>();
   private view: LibraryView | null = null;
   private listeners = new Set<() => void>();
   private syncListeners = new Set<() => void>();
@@ -462,27 +462,43 @@ export class FakeSession implements LibrarySession {
     return moved;
   }
 
-  historyStart(versionId: VersionId): HistoryStart {
+  historyState(versionId: VersionId): HistoryState {
     const recipe = this.versions.get(versionId)?.recipe;
     const original = this.originals.get(versionId) ?? recipe;
-    return { from: this.starts.get(versionId) ?? 'original', isOriginal: !recipe || !original || recipeHash(original) === recipeHash(recipe) };
+    if (!recipe || !original) return { isOriginal: true, canCompact: false };
+    return { isOriginal: recipeHash(original) === recipeHash(recipe), canCompact: this.compacted(versionId) !== null };
   }
 
   revertToOriginal(versionId: VersionId): boolean {
     const original = this.originals.get(versionId);
     const hasSteps = (this.steps.get(versionId)?.length ?? 0) > 0;
-    if (!hasSteps && this.historyStart(versionId).isOriginal) return false;
+    if (!hasSteps && this.historyState(versionId).isOriginal) return false;
     this.steps.set(versionId, []);
-    this.starts.set(versionId, 'original');
     if (original) this.patchVersion(versionId, (v) => ({ ...v, recipe: original }));
     else this.changed();
     return true;
   }
 
-  resetHistory(versionId: VersionId): boolean {
-    if ((this.steps.get(versionId)?.length ?? 0) === 0) return false;
-    this.steps.set(versionId, []);
-    this.starts.set(versionId, 'kept');
+  /** The steps Reset to current values keeps (photos-core `compactRecipeStates`), or null when none would go. */
+  private compacted(versionId: VersionId): RecipeStep[] | null {
+    const recipe = this.versions.get(versionId)?.recipe;
+    const original = this.originals.get(versionId);
+    const steps = this.steps.get(versionId) ?? [];
+    if (!recipe || !original || steps.length === 0) return null;
+    const states = compactRecipeStates(original, steps.map((s) => ({ label: s.label, recipe: s.after, active: s.active })), recipe);
+    if (!states) return null;
+    let before = original;
+    return states.map((state) => {
+      const step: RecipeStep = { id: fakeId('step'), label: state.label, hlc: new Date().toISOString(), active: true, before, after: state.recipe };
+      before = state.recipe;
+      return step;
+    });
+  }
+
+  compactHistory(versionId: VersionId): boolean {
+    const steps = this.compacted(versionId);
+    if (!steps) return false;
+    this.steps.set(versionId, steps);
     this.changed();
     return true;
   }

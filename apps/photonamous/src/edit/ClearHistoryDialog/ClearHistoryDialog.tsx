@@ -23,8 +23,14 @@ export const CLEAR_HISTORY_TEXT: Readonly<Record<ClearHistoryAction, { readonly 
   reset: {
     name: 'Reset to current values',
     does:
-      'The photo keeps the edit it has now. Its History is cleared on every device and starts again from here, so there are no earlier steps to go back to.',
+      'The photo stays exactly as it is. History keeps only the steps that are in effect now: if you set a slider to +10 and then to +14, only the +14 step is left. Steps that were undone, or changed back later, are removed too, on every device.',
   },
+};
+
+/** The dialog's last words, for each action: what stays as it was, and that it cannot be undone. */
+const FINAL_TEXT: Readonly<Record<ClearHistoryAction, string>> = {
+  revert: 'Other versions of this photo are not changed. This cannot be undone.',
+  reset: 'Other versions of this photo are not changed. This cannot be undone: the removed steps do not come back.',
 };
 
 /**
@@ -59,7 +65,7 @@ export function ClearHistoryDialog({ action, onConfirm, onClose }: ClearHistoryD
       }
     >
       <p>{does}</p>
-      <p className={styles.final}>Other versions of this photo are not changed. This cannot be undone.</p>
+      <p className={styles.final}>{FINAL_TEXT[action]}</p>
     </Modal>
   );
 }

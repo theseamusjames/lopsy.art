@@ -714,15 +714,20 @@ the newer version made.
   going back and editing again, the steps the new edits replaced stay
   listed, struck through and named "replaced by later edits", and are not
   steps to go to. The three dots at the right of History's heading
-  (**History options**) offer **Revert to original** (every edit to the
-  version comes off, masks, spot fixes and crop included, back to how
-  the version was made) and **Reset to current values** (the edit stays
-  as it is). Each asks first, in a dialog that opens on Cancel and says
-  it cannot be undone, then empties History on every device: Undo and
-  Redo have nothing left, and after a reset the list's first row reads
-  "Reset to current values" instead of "Original". An item with nothing
-  to do says so and is disabled; the menu is off while the photo loads,
-  and while Crop or Before is on. Other versions are not changed.
+  (**History options**) offer two actions, each asked about first in a
+  dialog that opens on Cancel and says it cannot be undone:
+  **Revert to original** (every edit to the version comes off, masks,
+  spot fixes and crop included, back to how the version was made, and
+  History is emptied) and **Reset to current values** (the photo stays
+  exactly as it is, previews included, and History keeps only the steps
+  in effect: Contrast +10 then Contrast +14 leaves the +14 step; undone
+  steps, and changes later put back, go; a preset partly changed since
+  keeps its name; a mask or spot fix keeps its making, moves included,
+  in one step, with its adjustments as their own steps). After a reset,
+  undoing the steps one by one walks back to Original. Both apply on
+  every device. An item with nothing to do says so and is disabled; the
+  menu is off while the photo loads, and while Crop or Before is on.
+  Other versions are not changed.
   The button beside Back folds the column into a strip of three icons,
   one for each; an icon opens the column again with its section unfolded.
   A **filmstrip** of the photos around this one
