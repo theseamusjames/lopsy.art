@@ -109,6 +109,7 @@ export function ExportDialog() {
   const closeDialog = useUi((s) => s.closeDialog);
   const job = useUi((s) => s.exportJob);
   const setExportJob = useUi((s) => s.setExportJob);
+  const markExportOutcomeSeen = useUi((s) => s.markExportOutcomeSeen);
   const progress = useExportProgress(job);
   const [versionIds] = useState<VersionId[]>(exportVersions);
   const presets = useExportPresets();
@@ -128,8 +129,8 @@ export function ExportDialog() {
   const [stageLongEdge, setStageLongEdge] = useState<number | null>(null);
   const [tab, setTab] = useState<TabId>('file');
   const { tabProps, panelProps } = useTabs(TAB_IDS, tab, setTab);
-  // What this dialog's own export was asked to do, for the sentence that says what it did.
-  const [started, setStarted] = useState<{ destination: ExportDestinationChoice; name: string; zipName: string | null } | null>(null);
+  // What the export was asked to do, for the sentence that says what it did: kept with it, so a dialog opened again on it says the same.
+  const started = useUi((s) => s.exportAsked);
   const running = progress !== null && !progress.finished;
   const signIn = useSignInState();
   const format = settings.format;
@@ -304,11 +305,20 @@ export function ExportDialog() {
     };
   }, []);
 
-  // A finished export from before is not this one; start clean. A running one stays shown.
+  // A finished export from before whose end has been seen is not this one: start clean. A running one stays shown, and so
+  // does one whose end nobody has seen yet (the status bar's note of it opens the dialog on it). Decided once, as it opens.
+  const [startsClean] = useState(() => {
+    const { exportJob, exportOutcomeSeen } = useUi.getState();
+    return exportJob !== null && exportJob.getProgress().finished && exportOutcomeSeen;
+  });
   useEffect(() => {
-    const previous = useUi.getState().exportJob;
-    if (previous && previous.getProgress().finished) setExportJob(null);
-  }, [setExportJob]);
+    if (startsClean) setExportJob(null);
+  }, [startsClean, setExportJob]);
+  // The end, shown here, is seen: the status bar has nothing more to say of it.
+  const isFinished = progress?.finished === true;
+  useEffect(() => {
+    if (isFinished) markExportOutcomeSeen();
+  }, [isFinished, markExportOutcomeSeen]);
 
   const close = closeDialog;
   const start = async () => {
@@ -325,7 +335,6 @@ export function ExportDialog() {
     }
     rememberDestination(destination);
     rememberSettings(settings);
-    setStarted({ destination, name: cleanName, zipName: zips ? (zipTarget?.name ?? `${cleanName}.zip`) : null });
     setExportJob(
       library.exports.start({
         versionIds,
@@ -334,6 +343,7 @@ export function ExportDialog() {
         name: name.trim() || defaultName(),
         ...(zipTarget ? { zipTarget } : {}),
       }),
+      { destination, name: cleanName, zipName: zips ? (zipTarget?.name ?? `${cleanName}.zip`) : null },
     );
   };
 
@@ -371,7 +381,6 @@ export function ExportDialog() {
   };
   const exportAgain = () => {
     setExportJob(null);
-    setStarted(null);
     setFocusStart(true);
   };
   const nameLabel = savesToLibrary && zips ? 'Folder and zip name' : savesToLibrary ? 'Folder name' : 'Zip name';
