@@ -19,7 +19,7 @@ import { isHardwareGpu } from './gpu-args';
  *
  * The RAW cases read a real camera file from LOPSY_RAF_SAMPLES and are
  * skipped without it: one as it opens (the sharpening and noise reduction a
- * RAW opens with), one with Noise and Color noise raised.
+ * RAW opens with), one with Denoise and Color denoise raised.
  */
 
 declare global {
@@ -358,13 +358,13 @@ test.describe('the detail at 100 %', () => {
     expectNearlyWhole('RAW', difference(whole, tiled));
   });
 
-  test('a RAW file with Noise and Color noise raised', async ({ page }) => {
+  test('a RAW file with Denoise and Color denoise raised', async ({ page }) => {
     const dir = process.env.LOPSY_RAF_SAMPLES;
     const path = dir ? join(dir, 'DSCF8078.RAF') : '';
     test.skip(!dir || !existsSync(path), 'Set LOPSY_RAF_SAMPLES to the sample-raf-images folder to run this test');
     const { whole, tiled, record } = await compareDetail(page, path, 4096, { noise: { luminance: 60, color: 60 }, framing: RAW_CROP }, VIEW);
     expect(record.shown).not.toBeNull();
-    expectNearlyWhole('RAW, Noise and Color noise 60', difference(whole, tiled));
+    expectNearlyWhole('RAW, Denoise and Color denoise 60', difference(whole, tiled));
   });
 });
 

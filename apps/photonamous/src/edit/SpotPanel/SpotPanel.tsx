@@ -159,6 +159,7 @@ export function SpotPanel({
         step={0.1}
         defaultValue={place[key]}
         disabled={isOff}
+        isPosition
         {...PERCENT}
         onChange={(v) => onDraft(spot.id, withSpotPlace(spotFields(spot), frame, doc, key, v))}
         onCommit={(v) => onCommit(spot.id, withSpotPlace(spotFields(spot), frame, doc, key, v), `Spot fix: ${history}`)}

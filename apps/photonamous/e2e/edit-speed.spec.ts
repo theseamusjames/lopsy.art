@@ -128,7 +128,7 @@ const PAINT_STROKES = list('SPEED_PAINT_STROKES', '100,299').map(Number);
 const PAINT_MOVES = Number(process.env.SPEED_PAINT_MOVES ?? 120);
 
 /**
- * `settle`'s recipes: the photo's own with Sharpen, Edges only, Noise and Color noise set (null is the
+ * `settle`'s recipes: the photo's own with Sharpen, Edges only, Denoise and Color denoise set (null is the
  * photo's default, `detailOf`). (1) is what an untouched RAW drew before it had defaults; (4) is the
  * defaults of ISO 6400 (photos-core `detail-defaults.ts`).
  */
@@ -137,7 +137,7 @@ const SETTLE_RECIPES = {
   '2': { name: 'detail as the photo opens', values: [null, null, null, null] },
   '3': { name: 'Sharpen 40 only', values: [40, 0, 0, 0] },
   '4': { name: 'ISO 6400 defaults', values: [35, 40, 20, 45] },
-  '5': { name: 'Sharpen 40, Noise 60, Color noise 60', values: [40, 0, 60, 60] },
+  '5': { name: 'Sharpen 40, Denoise 60, Color denoise 60', values: [40, 0, 60, 60] },
 } as const;
 type SettleRecipe = keyof typeof SETTLE_RECIPES;
 const DETAIL_PATHS = ['sharpness.amount', 'sharpness.edges', 'noise.luminance', 'noise.color'] as const;

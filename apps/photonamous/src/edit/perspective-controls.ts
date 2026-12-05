@@ -33,7 +33,7 @@ export const PERSPECTIVE_GROUP: GroupDef = {
   controls: [
     { path: VERTICAL_PATH, label: 'Vertical' },
     { path: HORIZONTAL_PATH, label: 'Horizontal' },
-    { path: FOCAL_PATH, label: 'Focal length' },
+    { path: FOCAL_PATH, label: 'Focal length', isPosition: true },
   ],
 };
 

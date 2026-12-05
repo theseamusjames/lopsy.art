@@ -65,7 +65,7 @@
  * band, so their defaults (purple 30..70, green 40..60) read as purple
  * 276..324° and green 138..162°, near our defaults (270..330°, 135..175°).
  *
- * Sharpen, Edges only, Noise and Color noise are written as the photo has
+ * Sharpen, Edges only, Denoise and Color denoise are written as the photo has
  * them (`detailOf`): a leaf left at the photo's default is written as that
  * default's number, so another editor shows the sharpening and noise
  * reduction the photo really has. A sidecar that names none of them leaves
