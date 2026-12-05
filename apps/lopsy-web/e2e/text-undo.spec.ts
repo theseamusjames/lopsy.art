@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { waitForStore, createDocument, drawRect, setActiveLayer, getEditorState, undo, redo } from './helpers';
+import { waitForStore, createDocument, drawRect, setActiveLayer, getEditorState, undo, redo, getPixelAt } from './helpers';
 
 /**
  * Helper: commit text via the real UI flow (text tool → type → switch tool).
@@ -78,9 +78,7 @@ test('undo after text commit removes the text layer', async ({ page }) => {
 
   await page.screenshot({ path: 'e2e/screenshots/text-undo-01-committed.png' });
 
-  // Undo twice: once for "Text" commit, once for "Add Text Layer"
-  await undo(page);
-  await page.waitForTimeout(300);
+  // One undo for the whole new text layer (#1971).
   await undo(page);
   await page.waitForTimeout(300);
 
@@ -184,11 +182,16 @@ test('undo after text commit does not move cropped layers at non-zero positions'
 
   await page.screenshot({ path: 'e2e/screenshots/text-undo-05-cropped-layer.png' });
 
-  // The painted layer must NOT have jumped to (0, 0)
-  expect(paintedAfterUndo!.x).toBe(50);
-  expect(paintedAfterUndo!.y).toBe(50);
-  expect(paintedAfterUndo!.width).toBe(80);
-  expect(paintedAfterUndo!.height).toBe(60);
+  // The painted content must NOT have jumped to (0, 0). One undo removes
+  // the whole text layer and makes the painted layer active again, which
+  // may expand its texture to the document, so check where its pixels are.
+  expect(paintedAfterUndo).toBeDefined();
+  const red = { r: 255, g: 0, b: 0, a: 255 };
+  const clear = { r: 0, g: 0, b: 0, a: 0 };
+  expect(await getPixelAt(page, 55, 55, activeId)).toEqual(red);
+  expect(await getPixelAt(page, 125, 105, activeId)).toEqual(red);
+  expect(await getPixelAt(page, 20, 20, activeId)).toEqual(clear);
+  expect(await getPixelAt(page, 140, 120, activeId)).toEqual(clear);
 });
 
 test('undo + redo after text commit preserves text correctly', async ({ page }) => {

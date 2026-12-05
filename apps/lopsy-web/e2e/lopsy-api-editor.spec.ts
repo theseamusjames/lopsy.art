@@ -539,7 +539,7 @@ test.describe('window.lopsy on the editor', () => {
     expect(await lopsy(page, { op: 'layer.add', name: 'Agent' })).toMatchObject({ ok: true });
     const after = await docInfo(page);
     expect(after.layers.find((l) => l.id === text.id)?.name).toBe('Hello');
-    expect(after.history.undo).toEqual(expect.arrayContaining(['Add Text Layer', 'Text', 'Add Layer', 'Rename Layer']));
+    expect(after.history.undo).toEqual(expect.arrayContaining(['Add Text Layer', 'Add Layer', 'Rename Layer']));
     expect(after.layers.find((l) => l.isActive)?.name).toBe('Agent');
     await page.screenshot({ path: 'e2e/screenshots/lopsy-api-editor-typing-committed.png' });
   });

@@ -235,6 +235,11 @@ export interface EditorState {
   redoBy: (steps: number) => void;
   pushHistory: (label?: string, before?: import('./layer-gpu-capture').LayerHistoryBefore) => void;
   pushPrebuiltSnapshot: (snapshot: HistorySnapshot) => void;
+  /**
+   * Record the deferred entry (a new text layer's "Add Text Layer") as the
+   * edit's only row, with no row of its own after it (#1971).
+   */
+  recordDeferredHistory: () => void;
   pushHistoryMetadata: (label: string) => void;
   /** The entry `pushHistoryMetadata(label)` would push now, not pushed. */
   captureHistoryMetadata: (label: string) => HistorySnapshot;

@@ -105,7 +105,7 @@ test.describe('text undo reverts glyphs (#813)', () => {
     await page.keyboard.press('Shift+Enter');
     await page.waitForTimeout(250);
 
-    expect(await historyLabels(page)).toEqual(expect.arrayContaining(['Add Text Layer', 'Text']));
+    expect((await historyLabels(page)).at(-1)).toBe('Add Text Layer');
     const committed = await getTextLayerTexture(page);
     expect(committed.text).toBe('HELLO');
     expect(committed.opaque).toBeGreaterThan(200);
@@ -116,10 +116,9 @@ test.describe('text undo reverts glyphs (#813)', () => {
     await page.waitForTimeout(250);
     await page.screenshot({ path: 'e2e/screenshots/text-undo-glyphs-new-undone.png' });
 
+    // One undo removes the whole layer (#1971), so the canvas region is blank.
     const undone = await getTextLayerTexture(page);
-    expect(undone.text).toBe('');
-    // The texture must no longer carry HELLO — the canvas region is blank.
-    expect(undone.opaque).toBe(0);
+    expect(undone.text).toBe('<none>');
     expect(await countDarkComposited(page, HELLO_RECT)).toBe(0);
 
     await redo(page);
