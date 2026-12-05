@@ -39,7 +39,7 @@ import { RemoveProfileDialog } from '../RemoveProfileDialog/RemoveProfileDialog'
 import type { SectionHide } from '../EditSection/EditSection';
 import { historyMoveText, movesTo, ORIGINAL_STEP_ID, stepToRedo, stepToUndo } from '../history-nav';
 import { PANEL_GROUPS, PANEL_SECTIONS, SECTIONS, beforeRecipe, isSectionShown, withoutAreas, withoutSections, withoutSpots, applyChanges } from '../edit-controls';
-import { groupTooltip, inUseCount, toolsOf } from '../panel-groups';
+import { areSpotsInUse, groupTooltip, inUseCount, isMaskInUse, toolsOf } from '../panel-groups';
 import { isPanelView, loadColumnHidden, loadPanelView, saveColumnHidden, savePanelView, type PanelView } from '../right-column';
 import { Histogram } from '../Histogram/Histogram';
 import { isToolShortcut, neighbourId, type ToolShortcut } from '../edit-keys';
@@ -920,18 +920,20 @@ export function EditView(viewProps: EditViewProps) {
     });
   }
 
-  // The rail: the Edit panel's groups, each with a dot while a tool of it is in use (read off the saved edit, so a
-  // drag adds nothing here), then Mask and Spot fixes.
+  // The rail: the Edit panel's groups, each with a dot while a tool of it is in use, then Mask and Spot fixes, with
+  // a dot while a mask changes the photo or it has a spot fix (all read off the saved edit, so a drag adds nothing here).
   const photoKind = useMemo(() => ({ isRaw: photoInfo?.isRaw === true, isMonochrome }), [photoInfo?.isRaw, isMonochrome]);
   const groupsInUse = useMemo(() => new Set(PANEL_GROUPS.filter((g) => inUseCount(toolsOf(g.id, photoKind), saved, facts) > 0).map((g) => g.id)), [photoKind, saved, facts]);
+  const isMaskRailInUse = useMemo(() => isMaskInUse(saved), [saved]);
+  const isSpotRailInUse = useMemo(() => areSpotsInUse(saved), [saved]);
   const railBlocks: EditTool[][] = [
     PANEL_GROUPS.map((group) => {
       const Icon = PANEL_VIEW_ICONS[group.id];
       return { id: group.id, label: group.title, title: groupTooltip(group.id), icon: <Icon size={16} aria-hidden />, isInUse: groupsInUse.has(group.id) };
     }),
     [
-      { id: 'mask', label: 'Mask', title: 'Mask: adjust part of the photo (M linear, ⇧M radial)', icon: <CircleDashed size={16} aria-hidden />, isDisabled: !canEdit || isBefore || isCropping },
-      { id: 'spot', label: 'Spot fixes', title: 'Spot fixes: heal or clone away dust and blemishes (H)', icon: <Stamp size={16} aria-hidden />, isDisabled: !canEdit || isBefore || isCropping },
+      { id: 'mask', label: 'Mask', title: 'Mask: adjust part of the photo (M linear, ⇧M radial)', icon: <CircleDashed size={16} aria-hidden />, isInUse: isMaskRailInUse, isDisabled: !canEdit || isBefore || isCropping },
+      { id: 'spot', label: 'Spot fixes', title: 'Spot fixes: heal or clone away dust and blemishes (H)', icon: <Stamp size={16} aria-hidden />, isInUse: isSpotRailInUse, isDisabled: !canEdit || isBefore || isCropping },
     ],
   ];
   const railActiveId = shownPanel === 'edit' ? panelView : shownPanel;

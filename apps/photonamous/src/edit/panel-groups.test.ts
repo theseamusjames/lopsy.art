@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_RECIPE } from '@lopsy/photos-core/library/recipe';
+import { DEFAULT_RECIPE, addArea, recipeFromPaths, spotValues } from '@lopsy/photos-core/library/recipe';
 import { PANEL_GROUPS, applyChanges as applyRecipeChanges } from './edit-controls';
-import { groupTooltip, inUseCount, isPanelGroupId, isToolInUse, resetAllChanges, toolResetChanges, toolsOf } from './panel-groups';
+import { areSpotsInUse, groupTooltip, inUseCount, isMaskInUse, isPanelGroupId, isToolInUse, resetAllChanges, toolResetChanges, toolsOf } from './panel-groups';
 
 const JPEG = { isRaw: false, isMonochrome: false };
 const RAW_MONO = { isRaw: true, isMonochrome: true };
@@ -55,5 +55,21 @@ describe('panel groups', () => {
     expect(isPanelGroupId('finish')).toBe(true);
     expect(isPanelGroupId('starred')).toBe(false);
     expect(isPanelGroupId(3)).toBe(false);
+  });
+
+  it('marks Mask in use while a mask changes the photo, as its row’s dot does', () => {
+    expect(isMaskInUse(DEFAULT_RECIPE)).toBe(false);
+    const added = addArea(DEFAULT_RECIPE, 'radial', 'r1');
+    if (!added) throw new Error('no mask');
+    const bare = applyRecipeChanges(DEFAULT_RECIPE, added.values);
+    // A mask whose adjustments are all at zero changes nothing.
+    expect(isMaskInUse(bare)).toBe(false);
+    expect(isMaskInUse(applyRecipeChanges(bare, { 'areas.r1.adjustments.exposure': 0.5 }))).toBe(true);
+  });
+
+  it('marks Spot fixes in use while the photo has a spot', () => {
+    expect(areSpotsInUse(DEFAULT_RECIPE)).toBe(false);
+    const spot = { mode: 'heal', shape: { kind: 'circle', cx: 0.5, cy: 0.5, r: 0.02 }, dx: 0.1, dy: 0, feather: 40, opacity: 100 } as const;
+    expect(areSpotsInUse(recipeFromPaths(spotValues('a1', spot)))).toBe(true);
   });
 });

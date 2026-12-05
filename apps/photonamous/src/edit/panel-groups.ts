@@ -5,10 +5,11 @@
  * Reset all changes. Pure: the rail and the panel draw from it.
  */
 
-import type { Recipe, RecipeValues } from '@lopsy/photos-core/library/recipe';
+import { liveAreas, liveSpots, type Recipe, type RecipeValues } from '@lopsy/photos-core/library/recipe';
 import type { PhotoFacts } from '@lopsy/photos-core/library/detail-defaults';
 import { PANEL_GROUPS, PANEL_SECTIONS, groupResetChanges, isSectionShown, type PanelGroupId, type PanelSection } from './edit-controls';
 import { PERSPECTIVE_GROUP } from './perspective-controls';
+import { isAreaInUse } from './area-edit';
 
 /** What decides which tools a photo shows (`isSectionShown`). */
 export interface PhotoKind {
@@ -76,4 +77,19 @@ export function resetAllChanges(tools: readonly PanelSection[], recipe: Recipe, 
 export function groupTooltip(id: PanelGroupId): string {
   const tools = PANEL_SECTIONS.filter((section) => section.panelGroup === id && section.shownFor !== 'monochrome').map((section) => section.title);
   return `${panelGroupOf(id).title}: ${(id === 'color' ? ['Profile', ...tools] : tools).join(', ')}`;
+}
+
+/**
+ * The rail's Mask button is in use while a mask changes the photo: the
+ * rule each mask's row in the Mask panel shows its dot by, so the two
+ * agree. A mask whose adjustments are all at zero changes nothing and
+ * has no dot; one hidden by its eye is still in the edit, and keeps it.
+ */
+export function isMaskInUse(recipe: Recipe): boolean {
+  return liveAreas(recipe).some(isAreaInUse);
+}
+
+/** The rail's Spot fixes button is in use while the photo has a spot fix, as the Spot fixes heading says. */
+export function areSpotsInUse(recipe: Recipe): boolean {
+  return liveSpots(recipe).length > 0;
 }
