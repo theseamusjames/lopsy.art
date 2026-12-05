@@ -395,6 +395,20 @@
 
 /* ---- A phone's drawers (rendered only there) ------------------------- */
 
+/* The Edit drawer's views as tabs with words, over the cards of the one shown; they scroll sideways if the phone is narrow. */
+.viewTabs {
+  flex-shrink: 0;
+  padding: var(--space-1) var(--space-2);
+  border-bottom: 1px solid var(--color-border-subtle);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.viewTabs > * {
+  min-width: max-content;
+}
+
+
 /* The left column's sections, side by side: each scrolls in its own card. */
 .cards {
   display: flex;

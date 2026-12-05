@@ -5,8 +5,8 @@
  * cannot be read is ignored: the column starts shown, on Light.
  */
 
-import type { PanelGroupId } from './edit-controls';
-import { isPanelGroupId } from './panel-groups';
+import { PANEL_GROUPS, type PanelGroupId } from './edit-controls';
+import { isPanelGroupId, panelGroupOf } from './panel-groups';
 
 const HIDDEN_KEY = 'photonamous.edit-column-hidden';
 const VIEW_KEY = 'photonamous.edit-group';
@@ -18,6 +18,14 @@ type Writes = Pick<Storage, 'setItem'> | null;
 export type PanelView = 'starred' | PanelGroupId;
 
 export const FIRST_VIEW: PanelView = 'light';
+
+/** The Edit panel's views in the rail's order: Starred, then the groups. */
+export const PANEL_VIEWS: readonly PanelView[] = ['starred', ...PANEL_GROUPS.map((g) => g.id)];
+
+/** A view's name: on a phone's tab, in its band. */
+export function panelViewTitle(view: PanelView): string {
+  return view === 'starred' ? 'Starred' : panelGroupOf(view).title;
+}
 
 function safeStorage(): Storage | null {
   try {
