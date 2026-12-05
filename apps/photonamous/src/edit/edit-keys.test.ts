@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { DEFAULT_RECIPE, recipeFromPaths, recipeHash } from '@lopsy/photos-core/library/recipe';
+import { legacyRecipeHash } from '@lopsy/photos-core/library/legacy-preview-hash';
 import { PAN_LARGE_STEP, PAN_STEP, ZOOM_STEP, isPreviewStale, isToolShortcut, neighbourId, splitAfterKey, splitSidesText, splitValueText, stageKeyAction, type KeyInfo } from './edit-keys';
 
 function key(k: string, mods: Partial<KeyInfo> = {}): KeyInfo {
@@ -14,10 +16,24 @@ describe('isToolShortcut', () => {
 });
 
 describe('isPreviewStale', () => {
+  const at = (recipeHash: string) => ({ recipeHash, pipeline: 1 });
+  const recipe = DEFAULT_RECIPE;
+  const hash = recipeHash(recipe);
+
   it('needs both previews at the edit', () => {
-    expect(isPreviewStale({ thumbHash: 'a', screenHash: 'a' }, 'a')).toBe(false);
-    expect(isPreviewStale({ thumbHash: 'a', screenHash: null }, 'a')).toBe(true);
-    expect(isPreviewStale({ thumbHash: null, screenHash: null }, 'a')).toBe(true);
+    expect(isPreviewStale({ thumb: at(hash), screen: at(hash) }, recipe, hash)).toBe(false);
+    expect(isPreviewStale({ thumb: at(hash), screen: null }, recipe, hash)).toBe(true);
+    expect(isPreviewStale({ thumb: null, screen: null }, recipe, hash)).toBe(true);
+    expect(isPreviewStale({ thumb: at('0123456789abcdef'), screen: at(hash) }, recipe, hash)).toBe(true);
+  });
+
+  it('takes previews stored under the recipe\'s legacy hash as at the edit', () => {
+    const legacy = legacyRecipeHash(recipe);
+    expect(legacy).not.toBe(hash);
+    expect(isPreviewStale({ thumb: at(legacy), screen: at(legacy) }, recipe, hash)).toBe(false);
+    expect(isPreviewStale({ thumb: at(legacy), screen: at(hash) }, recipe, hash)).toBe(false);
+    const edited = recipeFromPaths({ 'tone.exposure': 1 });
+    expect(isPreviewStale({ thumb: at(legacy), screen: at(legacy) }, edited, recipeHash(edited))).toBe(true);
   });
 });
 

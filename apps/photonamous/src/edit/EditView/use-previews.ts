@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react';
 import { loadedCameraProfiles, subscribeCameraProfiles, waitsForCameraProfile } from '../../engine/camera-profiles';
-import { recipeHash, type Recipe } from '@lopsy/photos-core/library/recipe';
+import { PIPELINE_VERSION, recipeHash, type Recipe } from '@lopsy/photos-core/library/recipe';
 import type { Asset, Version } from '@lopsy/photos-core/library/types';
 import type { EditRenderer } from '../../engine/export-renderer';
 import { isMobileNow } from '../../app/mobile';
-import { isPreviewStale } from '../edit-keys';
+import { isPreviewStale, type PreviewState } from '../edit-keys';
 
 /** How long the edit must stay unchanged before previews are rendered. */
 export const SETTLE_MS = 1200;
@@ -38,9 +38,9 @@ export function usePreviews(
   isSettled: boolean,
   onPreviewRendered: ((previews: RenderedPreviews) => void) | undefined,
 ): { refreshPreviews: (recipe: Recipe) => Promise<void> } {
-  const previewed = useRef({ thumbHash: version.thumb?.recipeHash ?? null, screenHash: version.screen?.recipeHash ?? null });
+  const previewed = useRef<PreviewState>({ thumb: version.thumb, screen: version.screen });
   useEffect(() => {
-    previewed.current = { thumbHash: version.thumb?.recipeHash ?? null, screenHash: version.screen?.recipeHash ?? null };
+    previewed.current = { thumb: version.thumb, screen: version.screen };
     // Only a switch to another version restarts what the previews are compared with.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [version.id]);
@@ -56,20 +56,23 @@ export function usePreviews(
       const callback = callbackRef.current;
       const hash = recipeHash(recipe);
       const versionId = shownVersion.current;
-      if (!renderer || !callback || !isPreviewStale(previewed.current, hash)) return Promise.resolve();
+      if (!renderer || !callback || !isPreviewStale(previewed.current, recipe, hash)) return Promise.resolve();
       // A profile the user added that is still being read: the preview waits for it (the effect below runs again then).
       if (waitsForCameraProfile(recipe.profile.id)) return Promise.resolve();
       const run = async () => {
         // Asked for while a render of the same edit was under way (the settle timer and a leave), or for a version
         // since left: the previews are already made. Rendered again, a version left would take the next one's place
         // in `previewed`, and the next photo, at the same edit, would never get its own.
-        if (shownVersion.current !== versionId || !isPreviewStale(previewed.current, hash)) return;
+        if (shownVersion.current !== versionId || !isPreviewStale(previewed.current, recipe, hash)) return;
         try {
           // A phone-sized window never loads the full size for them: they come from the working image, smaller if a crop
           // or Straighten takes it below 2048 px.
           const source = isMobileNow() ? 'held' : 'load';
           const { thumb, screen } = await renderer.renderPreviews(asset, { ...version, recipe }, NEVER, source);
-          if (shownVersion.current === versionId) previewed.current = { thumbHash: hash, screenHash: hash };
+          if (shownVersion.current === versionId) {
+            const made = { recipeHash: hash, pipeline: PIPELINE_VERSION };
+            previewed.current = { thumb: made, screen: made };
+          }
           callback({ thumb, screen, recipeHash: hash });
         } catch (err) {
           console.warn('Photonamous: previews could not be rendered', err);
