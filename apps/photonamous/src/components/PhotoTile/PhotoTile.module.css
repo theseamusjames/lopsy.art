@@ -311,6 +311,7 @@
   background: var(--color-danger-bg);
   color: var(--color-danger-text);
   font-family: var(--font-ui);
+  white-space: nowrap;
   pointer-events: auto;
   cursor: pointer;
 }

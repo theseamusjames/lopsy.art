@@ -149,7 +149,7 @@ test('a token that runs out sets background previews aside: the tiles stay out o
   await expect(page.locator('[role="gridcell"][data-preview-state="updating"]')).toHaveCount(0);
   await expect(page.locator('[role="gridcell"][data-preview-state="failed"]')).toHaveCount(0);
   const mark = tiles(page).first().getByRole('img', { name: 'Preview out of date' });
-  await expect(mark).toHaveAttribute('title', 'Out of date: Waiting for you to sign in to Google Drive again.');
+  await expect(mark).toHaveAttribute('title', 'Out of date. Waiting for you to sign in to Google Drive again.');
   await expect(page.getByRole('banner').getByRole('button', { name: 'Reconnect Google Drive' })).toBeVisible();
   await shot(page, 'grid-waiting-for-sign-in');
 

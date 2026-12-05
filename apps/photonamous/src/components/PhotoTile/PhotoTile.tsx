@@ -51,7 +51,7 @@ const PREVIEW_WORDS = { updating: 'Updating', 'out-of-date': 'Preview out of dat
 
 /** The out-of-date mark's tooltip: why it waits, or that it waits its turn. */
 function outOfDateTitle(reason: string | null): string {
-  return `Out of date: ${reason ?? 'this picture waits its turn to be updated to show its edits.'}`;
+  return `Out of date. ${reason ?? 'This picture waits its turn to be updated to show its edits.'}`;
 }
 
 function stars(n: number): string {
