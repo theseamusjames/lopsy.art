@@ -6,6 +6,9 @@
  * dispatcher like the library's, and listed in the help from there.
  */
 
+import { isPreviewHashOf } from '@lopsy/photos-core/library/pipeline';
+import type { Recipe } from '@lopsy/photos-core/library/recipe';
+import type { PreviewRef } from '@lopsy/photos-core/library/types';
 import type { CommandId } from '../shortcuts/registry';
 
 /** The shortcuts of the photo's tools: Crop, the masks, the brush and Spot fixes. */
@@ -25,14 +28,17 @@ export interface KeyInfo {
   readonly altKey: boolean;
 }
 
+/** What the Edit view knows of a stored preview: the hash it was stored under and the pipeline that rendered it. */
+export type StoredPreview = Pick<PreviewRef, 'recipeHash' | 'pipeline'>;
+
 export interface PreviewState {
-  readonly thumbHash: string | null;
-  readonly screenHash: string | null;
+  readonly thumb: StoredPreview | null;
+  readonly screen: StoredPreview | null;
 }
 
-/** Whether the stored previews are behind the edit `hash`. */
-export function isPreviewStale(stored: PreviewState, hash: string): boolean {
-  return stored.thumbHash !== hash || stored.screenHash !== hash;
+/** Whether the stored previews are behind the edit (`recipe`, whose `recipeHash` is `hash`): a preview under the recipe's legacy hash is not. */
+export function isPreviewStale(stored: PreviewState, recipe: Recipe, hash: string): boolean {
+  return !(stored.thumb && isPreviewHashOf(stored.thumb, recipe, hash)) || !(stored.screen && isPreviewHashOf(stored.screen, recipe, hash));
 }
 
 /** The ID `step` places away from `currentId` in `ids`, or null at either end. */

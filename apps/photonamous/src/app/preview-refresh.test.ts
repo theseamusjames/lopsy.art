@@ -6,6 +6,7 @@ import { openLibrary } from '@lopsy/photos-core/library/session';
 import { NoopLibraryLock } from '@lopsy/photos-core/library/lock';
 import { recipeHash, DEFAULT_RECIPE, PIPELINE_VERSION } from '@lopsy/photos-core/library/recipe';
 import { isPreviewCurrent } from '@lopsy/photos-core/library/pipeline';
+import { legacyRecipeHash } from '@lopsy/photos-core/library/legacy-preview-hash';
 import { PreviewRefresher, staleVersions, type PreviewRefresherOptions } from './preview-refresh';
 import { FakeSession } from './fake/fake-session';
 import { StorageError } from '@lopsy/photos-core/core/errors';
@@ -197,6 +198,27 @@ describe('background previews', () => {
     expect(h.reused).toEqual([second]);
     expect(h.renders).toEqual([]);
     expect(session.getView().versions.get(second)?.thumb?.fileId).toBe(session.getView().versions.get(versionId)?.thumb?.fileId);
+  });
+
+  it('leaves alone previews stored under the legacy hash, and reuses them for a new version', async () => {
+    const { session, assetId, versionId } = await library();
+    const legacy = legacyRecipeHash(DEFAULT_RECIPE);
+    const ref = (size: string): PreviewRef => ({ fileId: readId(`legacy-${size}`), recipeHash: legacy, pipeline: 1, width: 3, height: 2 });
+    session.setPreviews(versionId, { thumb: ref('thumb'), screen: ref('screen') });
+    expect(session.getView().versions.get(versionId)?.thumb?.recipeHash).toBe(legacy);
+    expect(staleVersions(session.getView())).toEqual([]);
+    const h = harness(session);
+    const second = session.createVersion(readId(assetId), 'Version 2');
+    await h.settle();
+    expect(h.renders).toEqual([]);
+    expect(h.reused).toEqual([second]);
+    expect(session.getView().versions.get(second)?.thumb?.fileId).toBe('legacy-thumb');
+    expect(staleVersions(session.getView())).toEqual([]);
+    // An edit after the preview was made renders under today's hash.
+    session.editRecipe(versionId, { 'tone.exposure': 0.5 }, 'Exposure');
+    await h.settle();
+    expect(h.stored.map((s) => s.versionId)).toEqual([versionId]);
+    expect(session.getView().versions.get(versionId)?.thumb?.recipeHash).toBe(recipeHash(session.getView().versions.get(versionId)!.recipe));
   });
 
   it('renders again a version whose previews another pipeline rendered, once', async () => {

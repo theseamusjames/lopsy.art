@@ -24,7 +24,7 @@ import { EMPTY_BOOKKEEPING, ownerMarker, type LocalStore, type SyncBookkeeping }
 import { MergeStore, stampOpId, type RecipeWrite } from './merge-store';
 import { exportSettingsFromJson, exportSettingsProblem, type ExportSettings } from '../export/settings';
 import { BUILT_IN_PREFIX, isStarterExportPreset, isStarterPreset, PresetTooLargeError, presetFits } from './presets';
-import { isNewerPipeline, NewerPipelineError } from './pipeline';
+import { isNewerPipeline, isPreviewHashOf, NewerPipelineError } from './pipeline';
 import {
   isRecipeGroupId,
   pickGroups,
@@ -836,7 +836,7 @@ class Session implements PhotosLibrarySession {
       const preview = previews[size];
       if (!preview) continue;
       // A render of an older edit, finishing after a newer one (here or on another device), is not kept.
-      if (current !== null && current !== preview.recipeHash) continue;
+      if (version && current !== null && !isPreviewHashOf(preview, version.recipe, current)) continue;
       fields[size] = {
         fileId: preview.fileId,
         recipeHash: preview.recipeHash,
