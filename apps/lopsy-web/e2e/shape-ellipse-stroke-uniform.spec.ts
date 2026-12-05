@@ -94,8 +94,8 @@ test('ellipse stroke is uniform thickness on an eccentric ellipse (#900)', async
 
   // Remove the fill via its swatch popover (the only swatch before a stroke
   // is added).
-  await expect(toolbar.locator('button[aria-label^="Color: "]')).toHaveCount(1);
-  await toolbar.locator('button[aria-label^="Color: "]').click();
+  await expect(toolbar.locator('button[aria-label^="Fill color: "]')).toHaveCount(1);
+  await toolbar.locator('button[aria-label^="Fill color: "]').click();
   await page.getByRole('button', { name: 'Remove fill' }).click();
 
   // Add a stroke — it starts black — then dismiss its popover.
