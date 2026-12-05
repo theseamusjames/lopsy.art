@@ -13,6 +13,7 @@ import { harnessSteps, openHarness, settledPreview, waitForPreview, waitForReady
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => {
     localStorage.setItem('photonamous.edit-sections', JSON.stringify(['colorCurves']));
+    localStorage.setItem('photonamous.edit-group', 'color');
   });
 });
 

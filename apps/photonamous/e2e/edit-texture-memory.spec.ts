@@ -1,4 +1,5 @@
 import { expect, test, type Page } from './test';
+import { openControl } from './edit-panel';
 import { openGeneratedImage, openHarness, waitForReady } from './harness';
 import { countEmptyTextureImages, countGpuTextures, emptyTextureImages, liveGpuTextures } from './gpu-textures';
 import { suiteRenderer } from './gpu-args';
@@ -27,10 +28,12 @@ test.beforeEach(async ({ page }) => {
   await countGpuTextures(page);
   await page.addInitScript(() => {
     localStorage.setItem('photonamous.edit-sections', JSON.stringify(['framing', 'perspective', 'tone']));
+    localStorage.setItem('photonamous.edit-group', 'framing');
   });
 });
 
 async function setValue(page: Page, label: string, value: string): Promise<void> {
+  await openControl(page, label);
   const box = page.getByLabel(`${label} value`, { exact: true });
   await box.fill(value);
   await box.press('Enter');

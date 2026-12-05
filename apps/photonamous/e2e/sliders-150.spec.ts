@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { expect, test, type Locator, type Page } from './test';
 import { imageStats, openGeneratedImage, openHarness, previewCount, settledPreview, waitForPreview, waitForReady } from './harness';
 import { maskPanel, newMask, setMaskValue } from './masks';
+import { openTool } from './edit-panel';
 
 /**
  * Sliders that run to 150 where 100 was only a cap (docs/photonamous-linear-plan.md,
@@ -27,6 +28,7 @@ function slider(page: Page, section: string, label: string): Locator {
 }
 
 async function type(page: Page, section: string, label: string, value: string): Promise<void> {
+  await openTool(page, section);
   const box = readout(page, section, label);
   await box.fill(value);
   await box.press('Enter');
@@ -134,6 +136,7 @@ test.describe('Sliders past 100', () => {
 
   test('Temperature runs to 200, warming more at each step past 100, and Tint to 200', async ({ page }) => {
     await openPicture(page, ['#606060', '#a0a0a0', '#808080']);
+    await openTool(page, 'White balance');
     const temperature = slider(page, 'White balance', 'Temperature');
     await expect(temperature).toHaveAttribute('min', '-200');
     await expect(temperature).toHaveAttribute('max', '200');
@@ -158,6 +161,7 @@ test.describe('Sliders past 100', () => {
 
   test('Saturation at 150 saturates more than at 100, and stops at −100 below', async ({ page }) => {
     await openPicture(page);
+    await openTool(page, 'Vibrance & saturation');
     const saturation = slider(page, 'Vibrance & saturation', 'Saturation');
     await expect(saturation).toHaveAttribute('min', '-100');
     await expect(saturation).toHaveAttribute('max', '150');
@@ -180,17 +184,21 @@ test.describe('Sliders past 100', () => {
       ['Denoise', 'Color denoise'],
       ['Denoise', 'Keep detail'],
     ] as const) {
+      await openTool(page, section);
       await expect(slider(page, section, label), label).toHaveAttribute('max', '100');
       await type(page, section, label, '150');
       await expect(readout(page, section, label), label).toHaveValue(/^\+?100$/);
     }
+    await openTool(page, 'Vignette');
     await expect(slider(page, 'Vignette', 'Vignette')).toHaveAttribute('min', '-100');
     await type(page, 'Vignette', 'Vignette', '-150');
     await expect(readout(page, 'Vignette', 'Vignette')).toHaveValue('−100');
     // Haze adds to −150; Grain and Large details run to 150.
     await type(page, 'Local contrast', 'Haze', '-150');
     await expect(readout(page, 'Local contrast', 'Haze')).toHaveValue('−150');
+    await openTool(page, 'Grain');
     await expect(slider(page, 'Grain', 'Grain')).toHaveAttribute('max', '150');
+    await openTool(page, 'Local contrast');
     await expect(slider(page, 'Local contrast', 'Large details')).toHaveAttribute('min', '-100');
     await expect(slider(page, 'Local contrast', 'Large details')).toHaveAttribute('max', '150');
   });
@@ -228,6 +236,7 @@ test.describe('Sliders past 100', () => {
       expect(await box.evaluate((el) => (el as HTMLInputElement).scrollWidth <= (el as HTMLInputElement).clientWidth), label).toBe(true);
     }
     // A click in a box selects the whole of a three-digit value, as it does a shorter one.
+    await openTool(page, 'Tone');
     const shadows = readout(page, 'Tone', 'Shadows');
     await shadows.click();
     await expect.poll(() => shadows.evaluate((el) => [(el as HTMLInputElement).selectionStart, (el as HTMLInputElement).selectionEnd])).toEqual([0, 4]);
@@ -262,6 +271,7 @@ test.describe('White balance presets past 100 on a RAF', () => {
     await openHarness(page, { fullSize: 'held' });
     await page.getByTestId('harness-file').setInputFiles(sample ?? '');
     await waitForReady(page, 120_000);
+    await openTool(page, 'White balance');
     const mode = page.getByLabel('White balance mode');
     await mode.selectOption({ label: 'Tungsten' });
     await expect(mode).toHaveValue('preset:tungsten');
@@ -283,6 +293,7 @@ test.describe('White balance presets past 100 on a RAF', () => {
     await openHarness(page, { fullSize: 'held' });
     await page.getByTestId('harness-file').setInputFiles(warm);
     await waitForReady(page, 120_000);
+    await openTool(page, 'White balance');
     const mode = page.getByLabel('White balance mode');
     const chosen: number[] = [];
     for (const label of ['Shade', 'Fluorescent (daylight)']) {

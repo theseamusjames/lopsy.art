@@ -4,6 +4,7 @@ import { expect, test, type Locator, type Page } from './test';
 import { axeViolations } from './axe';
 import { DCP_TAGS, hsvTable, writeDcp, type DcpValue } from './dcp-writer';
 import { harnessSteps, imageStats, openHarness, previewCount, settledPreview, waitForPreview, waitForReady, type ImageStats } from './harness';
+import { showGroup } from './edit-panel';
 
 /**
  * Camera colour on a real RAF (FEATURES.md, "Profile" and "Camera
@@ -25,6 +26,8 @@ async function openRaf(page: Page, file: string): Promise<void> {
   await page.getByTestId('harness-file').setInputFiles(file);
   await waitForReady(page, 120_000);
   await waitForPreview(page, 0, 5 * 60_000);
+  // The profile and Camera calibration are Color's.
+  await showGroup(page, 'Color');
 }
 
 const calibration = (page: Page) => page.getByRole('region', { name: 'Camera calibration', exact: true });
@@ -56,6 +59,7 @@ test.describe('Camera colour', () => {
       input.dispatchEvent(new Event('change', { bubbles: true }));
     });
     await waitForReady(page);
+    await showGroup(page, 'Color');
     await expect(page.getByRole('combobox', { name: 'Profile' })).toBeVisible();
     await expect(page.getByRole('slider', { name: 'Amount', exact: true })).toHaveCount(0);
     await expect(calibration(page)).toHaveCount(0);

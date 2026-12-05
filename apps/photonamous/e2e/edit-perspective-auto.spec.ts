@@ -29,6 +29,7 @@ interface HarnessRecipe {
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => {
     localStorage.setItem('photonamous.edit-sections', JSON.stringify(['framing', 'perspective']));
+    localStorage.setItem('photonamous.edit-group', 'framing');
   });
 });
 

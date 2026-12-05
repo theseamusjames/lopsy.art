@@ -1,4 +1,5 @@
 import { expect, test, type Page } from './test';
+import { openControl } from './edit-panel';
 import {
   fullSizeLoads,
   HOLD_WORKING_IMAGE,
@@ -122,12 +123,14 @@ async function actedWhenReady(page: Page, timeout = 120_000): Promise<ActedWhenR
 async function showStraighten(page: Page): Promise<void> {
   await page.addInitScript(() => {
     localStorage.setItem('photonamous.edit-sections', JSON.stringify(['framing']));
+    localStorage.setItem('photonamous.edit-group', 'framing');
   });
 }
 
 /** Types Straighten's angle, and answers the index of the preview recorded for that edit once it is. */
 async function straighten(page: Page, angle: string, timeout?: number): Promise<number> {
   const count = await previewCount(page);
+  await openControl(page, 'Angle');
   const box = page.getByLabel('Angle value', { exact: true });
   await box.scrollIntoViewIfNeeded();
   await box.fill(angle);

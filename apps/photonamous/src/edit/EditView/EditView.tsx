@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useMemo, useReducer, useRef, useState, useSyncExternalStore } from 'react';
-import { Bandage, Copy, History, Images, Menu as MenuIcon, Paintbrush, SlidersHorizontal, Spline, Wand2 } from 'lucide-react';
+import { Bandage, CircleDashed, Copy, History, Images, Menu as MenuIcon, Paintbrush, SlidersHorizontal, Wand2 } from 'lucide-react';
 import {
   BASE_COMPONENT,
   DEFAULT_COPY_GROUPS,
@@ -38,7 +38,10 @@ import type { EditMobileMenuItem } from '../EditMobileMenu/EditMobileMenu';
 import { RemoveProfileDialog } from '../RemoveProfileDialog/RemoveProfileDialog';
 import type { SectionHide } from '../EditSection/EditSection';
 import { historyMoveText, movesTo, ORIGINAL_STEP_ID, stepToRedo, stepToUndo } from '../history-nav';
-import { PANEL_SECTIONS, SECTIONS, beforeRecipe, isSectionShown, withoutAreas, withoutSections, withoutSpots, applyChanges } from '../edit-controls';
+import { PANEL_GROUPS, PANEL_SECTIONS, SECTIONS, beforeRecipe, isSectionShown, withoutAreas, withoutSections, withoutSpots, applyChanges } from '../edit-controls';
+import { groupTooltip, inUseCount, toolsOf } from '../panel-groups';
+import { isPanelView, loadColumnHidden, loadPanelView, saveColumnHidden, savePanelView, type PanelView } from '../right-column';
+import { Histogram } from '../Histogram/Histogram';
 import { isToolShortcut, neighbourId, type ToolShortcut } from '../edit-keys';
 import { useOpenSections } from '../open-sections';
 import { addComponentLabel, addMaskLabel, areaLabel, selectedComponentOf } from '../area-edit';
@@ -73,6 +76,7 @@ import { EditPanel } from './EditPanel';
 import { EditStage } from './EditStage';
 import { MobileDrawers } from './MobileDrawers';
 import { StageBar } from './StageBar';
+import { PANEL_VIEW_ICONS } from './panel-icons';
 import { EditSessionProvider, type EditPanelId, type EditSession, type MobileDrawerId } from './edit-context';
 import { withDefaults, type EditViewProps } from './edit-view-props';
 import { CoalescedReads } from './coalesced-reads';
@@ -471,14 +475,52 @@ export function EditView(viewProps: EditViewProps) {
     setPanelsLaidOutFor(isMobile);
     setOpenPanelState(isMobile ? null : 'edit');
   }
-  const isAreasOpen = openPanel === 'mask';
-  const isSpotsOpen = openPanel === 'spot';
+  // On a wider window the right-hand column can be hidden, the rail staying (Hide, P), and the Edit panel shows one group
+  // of its tools: both kept on the device (right-column.ts). A phone has neither: its drawers open and close from its menu.
+  const [isColumnHiddenState, setIsColumnHiddenState] = useState(loadColumnHidden);
+  const isColumnHidden = !isMobile && isColumnHiddenState;
+  const [panelView, setPanelViewState] = useState<PanelView>(loadPanelView);
+  /** The panel shown: none while the column is hidden. */
+  const shownPanel = isColumnHidden ? null : openPanel;
+  const isAreasOpen = shownPanel === 'mask';
+  const isSpotsOpen = shownPanel === 'spot';
+  const setColumnHidden = (isHidden: boolean) => {
+    setIsColumnHiddenState(isHidden);
+    saveColumnHidden(isHidden);
+  };
   // A mask's handles and a spot's circles are dragged on the photo: a tool over it gives it up to them (its button was in the Edit panel).
+  // A panel opened while the column is hidden brings the column back on it.
   const setOpenPanel = (next: EditPanelId | null | ((open: EditPanelId | null) => EditPanelId | null)) => {
-    const panel = typeof next === 'function' ? next(openPanel) : next;
+    const panel = typeof next === 'function' ? next(shownPanel) : next;
     if (panel === 'mask' || panel === 'spot') dispatchTool({ type: 'yield' });
+    if (panel !== null && isColumnHidden) setColumnHidden(false);
     setOpenPanelState(panel);
   };
+  /** A group of the Edit panel, shown (the column back if it was hidden). */
+  const showPanelView = (view: PanelView) => {
+    if (view !== panelView) {
+      setPanelViewState(view);
+      savePanelView(view);
+    }
+    setOpenPanel('edit');
+  };
+  // Hide, or Show: the button at the rail's foot, or P. Focus in what goes goes to that button, which stays where it was.
+  const columnButtonRef = useRef<HTMLButtonElement>(null);
+  const histogramBandRef = useRef<HTMLDivElement>(null);
+  const [isColumnFocusDue, setIsColumnFocusDue] = useState(false);
+  const toggleColumn = () => {
+    if (isMobile) return;
+    if (!isColumnHidden) {
+      const active = document.activeElement;
+      if (panelRef.current?.contains(active) || histogramBandRef.current?.contains(active)) setIsColumnFocusDue(true);
+    }
+    setColumnHidden(!isColumnHidden);
+  };
+  useEffect(() => {
+    if (!isColumnFocusDue) return;
+    columnButtonRef.current?.focus();
+    setIsColumnFocusDue(false);
+  }, [isColumnFocusDue]);
   // Which tools are open: on a wide window any number, kept on the device. On a phone they are cards side by side,
   // so each starts open and folds by itself, for this visit only.
   const storedSections = useOpenSections();
@@ -592,10 +634,13 @@ export function EditView(viewProps: EditViewProps) {
     setAreaFocus({ id });
   };
 
+  /** The Mask panel opened (a phone's menu closes it again). */
   const toggleAreas = () => {
-    const isOpening = !isAreasOpen;
-    setOpenPanel(isOpening ? 'mask' : null);
-    if (!isOpening) return;
+    if (isAreasOpen) {
+      setOpenPanel(null);
+      return;
+    }
+    setOpenPanel('mask');
     // On a phone what folds starts open: with no mask chosen, the first one is, so its sliders are there.
     const first = isMobile && shownAreas.every((a) => a.id !== selectedAreaId) ? shownAreas[0] : undefined;
     if (first) setSelectedAreaId(first.id);
@@ -605,9 +650,10 @@ export function EditView(viewProps: EditViewProps) {
   // ---- spot fixes -----------------------------------------------------
 
   const [selectedSpotId, setSelectedSpotId] = useState<string | null>(null);
+  /** Spot fixes opened, or closed again: back to the Edit panel on a wider window (H), the drawer closed on a phone. */
   const toggleSpots = () => {
     if (!canEdit || isBefore || isCropping) return;
-    setOpenPanel((open) => (open === 'spot' ? null : 'spot'));
+    setOpenPanel((open) => (open === 'spot' ? (isMobile ? null : 'edit') : 'spot'));
   };
   const shownSpots = liveSpots(shown);
   const spotFrame = isSpotsOpen && canEdit && !isCropping ? snap.areaFrame : null;
@@ -632,11 +678,22 @@ export function EditView(viewProps: EditViewProps) {
     announce('Every spot fix deleted');
   };
 
-  /** A toolbar button: its panel opens in place of the one that was open, or closes if it was the open one. */
+  /** A phone's menu button: its drawer opens in place of the one that was open, or closes if it was the open one. */
   const selectTool = (id: string) => {
     if (id === 'mask') toggleAreas();
     else if (id === 'spot') toggleSpots();
     else setOpenPanel((open) => (open === 'edit' ? null : 'edit'));
+  };
+
+  /** A rail button: its view in the column, which comes back if it was hidden. A press on the view shown changes nothing. */
+  const selectRailView = (id: string) => {
+    if (id === 'mask') {
+      if (!isAreasOpen) toggleAreas();
+    } else if (id === 'spot') {
+      if (!isSpotsOpen) toggleSpots();
+    } else if (isPanelView(id)) {
+      showPanelView(id);
+    }
   };
 
   // ---- adjusting on the photo ------------------------------------------
@@ -775,6 +832,11 @@ export function EditView(viewProps: EditViewProps) {
         return true;
       case 'delete-spot':
         return deleteSelectedSpot(e);
+      case 'right-column':
+        // A phone has no column to hide: its drawers open and close from its menu.
+        if (isMobile) return false;
+        toggleColumn();
+        return true;
       default:
         return false;
     }
@@ -858,17 +920,27 @@ export function EditView(viewProps: EditViewProps) {
     });
   }
 
-  const tools: EditTool[] = [
-    { id: 'edit', label: 'Edit', title: 'Edit: light, colour, detail and finish', icon: <SlidersHorizontal size={16} aria-hidden /> },
-    { id: 'mask', label: 'Mask', title: 'Mask: adjust part of the photo (M linear, ⇧M radial)', icon: <Spline size={16} aria-hidden />, isDisabled: !canEdit || isBefore || isCropping },
-    { id: 'spot', label: 'Spot fixes', title: 'Spot fixes: heal or clone away dust and blemishes (H)', icon: <Bandage size={16} aria-hidden />, isDisabled: !canEdit || isBefore || isCropping },
+  // The rail: the Edit panel's groups, each with a dot while a tool of it is in use (read off the saved edit, so a
+  // drag adds nothing here), then Mask and Spot fixes.
+  const photoKind = useMemo(() => ({ isRaw: photoInfo?.isRaw === true, isMonochrome }), [photoInfo?.isRaw, isMonochrome]);
+  const groupsInUse = useMemo(() => new Set(PANEL_GROUPS.filter((g) => inUseCount(toolsOf(g.id, photoKind), saved, facts) > 0).map((g) => g.id)), [photoKind, saved, facts]);
+  const railBlocks: EditTool[][] = [
+    PANEL_GROUPS.map((group) => {
+      const Icon = PANEL_VIEW_ICONS[group.id];
+      return { id: group.id, label: group.title, title: groupTooltip(group.id), icon: <Icon size={16} aria-hidden />, isInUse: groupsInUse.has(group.id) };
+    }),
+    [
+      { id: 'mask', label: 'Mask', title: 'Mask: adjust part of the photo (M linear, ⇧M radial)', icon: <CircleDashed size={16} aria-hidden />, isDisabled: !canEdit || isBefore || isCropping },
+      { id: 'spot', label: 'Spot fixes', title: 'Spot fixes: heal or clone away dust and blemishes (H)', icon: <Bandage size={16} aria-hidden />, isDisabled: !canEdit || isBefore || isCropping },
+    ],
   ];
+  const railActiveId = shownPanel === 'edit' ? panelView : shownPanel;
   const toolbarActions: EditToolbarAction[] = onEditInLopsy
     ? [
         {
           id: 'lopsy',
           label: 'Edit in Lopsy',
-          title: 'Edit in Lopsy, with layers, painting and text',
+          title: 'Edit in Lopsy',
           icon: <Paintbrush size={16} aria-hidden />,
           // Unavailable for this photo: focusable from the start, so the reason can be read while the photo loads.
           isDisabled: !isReady && !editInLopsyUnavailable,
@@ -903,7 +975,7 @@ export function EditView(viewProps: EditViewProps) {
   const mobileItems: EditMobileMenuItem[] = [
     ...(leftSections.length > 0 ? [{ id: 'sections', label: sectionsLabel, icon: <MenuIcon size={20} aria-hidden /> }] : []),
     { id: 'edit', label: 'Edit', text: 'Edit', icon: <SlidersHorizontal size={18} aria-hidden /> },
-    { id: 'mask', label: 'Mask', text: 'Mask', icon: <Spline size={18} aria-hidden />, isDisabled: !canEdit || isBefore || isCropping },
+    { id: 'mask', label: 'Mask', text: 'Mask', icon: <CircleDashed size={18} aria-hidden />, isDisabled: !canEdit || isBefore || isCropping },
     { id: 'spot', label: 'Spots', text: 'Spots', icon: <Bandage size={18} aria-hidden />, isDisabled: !canEdit || isBefore || isCropping },
     ...(filmstrip ? [{ id: 'filmstrip', label: 'Filmstrip', icon: <Images size={20} aria-hidden /> }] : []),
   ];
@@ -1015,7 +1087,7 @@ export function EditView(viewProps: EditViewProps) {
     crop: { rect: cropDraft, start: startCrop, finish: finishCrop, change: changeCrop, setRoom: setCropRoom },
     setGuidesRoom,
     compare: { view: compare, toggle: toggleCompare },
-    panel: { open: openPanel },
+    panel: { open: shownPanel, view: panelView, showView: showPanelView },
     masks: {
       isOpen: isAreasOpen,
       selectedId: selectedAreaId,
@@ -1086,14 +1158,26 @@ export function EditView(viewProps: EditViewProps) {
             </p>
             <EditNews news={announcer.news} />
           </main>
-          {/* One landmark for the toolbar and the panel it opens. */}
-          <aside className={styles.side} aria-label="Edits">
+          {/* One landmark for the column: the histogram across it, the panel and the rail that picks what the panel shows. */}
+          <aside className={styles.side} aria-label="Edits" data-column={isColumnHidden ? 'hidden' : 'shown'}>
             {isMobile ? (
               <MobileDrawers />
             ) : (
               <>
-                <EditPanel />
-                <EditToolbar tools={tools} activeId={openPanel} onSelect={selectTool} actions={toolbarActions} />
+                {/* Hidden, its place stays, empty, so the rail's buttons do not move. */}
+                <div ref={histogramBandRef} className={styles.histogramBand}>
+                  {!isColumnHidden && <Histogram bins={histogram?.bins ?? null} hdrWhiteBin={histogram?.hdrWhiteBin ?? null} />}
+                </div>
+                <div className={styles.sideRow}>
+                  <EditPanel />
+                  <EditToolbar
+                    blocks={railBlocks}
+                    activeId={railActiveId}
+                    onSelect={selectRailView}
+                    actions={toolbarActions}
+                    column={{ isHidden: isColumnHidden, onToggle: toggleColumn, ref: columnButtonRef }}
+                  />
+                </div>
               </>
             )}
           </aside>

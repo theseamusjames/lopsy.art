@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { expect, test } from './test';
 import type { Page } from './test';
 import { harnessSteps, openHarness, temperatureKelvin, waitForReady } from './harness';
+import { showGroup } from './edit-panel';
 
 /**
  * White balance on DNGs on the RAW path: Kelvin measured from the file's
@@ -45,6 +46,7 @@ test.describe('White balance on a DNG', () => {
       await openHarness(page, { fullSize: 'held' });
       await page.getByTestId('harness-file').setInputFiles(dng.path ?? '');
       await waitForReady(page, 150_000);
+      await showGroup(page, 'Color');
 
       // As shot reads the file's own Kelvin, to the readout's 50 K.
       const temperature = page.getByLabel('Temperature value');
@@ -94,6 +96,7 @@ test.describe('White balance on a DNG', () => {
     await openHarness(page, { fullSize: 'held' });
     await page.getByTestId('harness-file').setInputFiles(mosaic?.path ?? '');
     await waitForReady(page, 150_000);
+    await showGroup(page, 'Color');
     const temperature = page.getByLabel('Temperature value');
     await temperature.fill('50000');
     await temperature.press('Enter');

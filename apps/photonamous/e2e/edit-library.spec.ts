@@ -1,8 +1,10 @@
 import { expect, test, type Page } from './test';
+import { openControl, showGroup } from './edit-panel';
 import { harnessSteps, imageStats, openFlatImage, openGeneratedImage, openGeneratedImages, openHarness, settledPreview, waitForPreview, waitForReady } from './harness';
 
 /** Types a value into a slider's readout: one history step. */
 async function setValue(page: Page, label: string, value: string): Promise<void> {
+  await openControl(page, label);
   const readout = page.getByLabel(`${label} value`, { exact: true });
   await readout.fill(value);
   await readout.press('Enter');
@@ -20,16 +22,19 @@ test.describe('History, versions and the filmstrip', () => {
     const history = page.getByTestId('history-list');
     await expect(history.getByRole('button')).toHaveText(['Vibrance +30', 'Contrast +20', 'Exposure +1.00', 'Original']);
     await history.getByRole('button', { name: 'Exposure +1.00' }).click();
+    await expect(page.getByLabel('Vibrance value', { exact: true })).toHaveValue('0');
+    await showGroup(page, 'Light');
     await expect(page.getByLabel('Exposure value', { exact: true })).toHaveValue('+1.00');
     await expect(page.getByLabel('Contrast value', { exact: true })).toHaveValue('0');
-    await expect(page.getByLabel('Vibrance value', { exact: true })).toHaveValue('0');
     // Nothing was deleted: the later steps are still listed, as undone.
     await expect(history.getByRole('button')).toHaveCount(4);
     await expect(history.getByRole('button', { name: 'Exposure +1.00' })).toHaveAttribute('aria-current', 'step');
 
     await history.getByRole('button', { name: 'Vibrance +30' }).click();
-    await expect(page.getByLabel('Vibrance value', { exact: true })).toHaveValue('+30');
     await expect(page.getByLabel('Contrast value', { exact: true })).toHaveValue('+20');
+    await showGroup(page, 'Color');
+    await expect(page.getByLabel('Vibrance value', { exact: true })).toHaveValue('+30');
+    await showGroup(page, 'Light');
 
     await history.getByRole('button', { name: 'Original' }).click();
     await expect(page.getByLabel('Exposure value', { exact: true })).toHaveValue('0.00');

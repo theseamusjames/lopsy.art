@@ -18,6 +18,7 @@ import {
   waitForReady,
   type ImageStats,
 } from './harness';
+import { showGroup } from './edit-panel';
 import { importStrip, toast } from './library';
 import { chooseExportDestination, exportTab, startExport } from './export-dialog';
 
@@ -64,6 +65,7 @@ async function previewAfter(page: Page, edit: () => Promise<void>): Promise<Imag
 }
 
 async function setExposure(page: Page, value: string): Promise<void> {
+  await showGroup(page, 'Light');
   const readout = page.getByLabel('Exposure value');
   await readout.fill(value);
   await readout.press('Enter');
@@ -97,6 +99,7 @@ test.describe('Edit view on a Sony ARW', () => {
     await openHarness(page);
     await page.getByTestId('harness-file').setInputFiles(sample ?? '');
     await waitForReady(page, 120_000);
+    await showGroup(page, 'Color');
 
     // The A7 IV's colour is measured, so the decoder sends no note and the Profile menu has none.
     await expect(page.getByTestId('color-note')).toHaveCount(0);
@@ -146,6 +149,7 @@ test.describe('Edit view on a Sony ARW', () => {
 
     await page.keyboard.press('Enter');
     await waitForReady(page, 120_000);
+    await showGroup(page, 'Color');
     await expect(page.getByTestId('color-note')).toHaveCount(0);
     await raiseExposure(page, 10);
     await expect(page.getByLabel('Exposure value')).toHaveValue('+1.00');
@@ -209,6 +213,7 @@ test.describe('Every ARW sample opens on the RAW path, at the size the baked dec
       await openHarness(page, { fullSize: 'held' });
       await page.getByTestId('harness-file').setInputFiles(path ?? '');
       await waitForReady(page, 150_000);
+      await showGroup(page, 'Color');
       const temperature = page.getByLabel('Temperature value');
       const mode = page.getByLabel('White balance mode');
       const note = page.getByTestId('color-note');
@@ -263,6 +268,7 @@ test.describe('Every ARW sample opens on the RAW path, at the size the baked dec
     await expect(page.getByTestId('harness-file')).toBeAttached();
     await page.getByTestId('harness-file').setInputFiles(path ?? '');
     await waitForReady(page, 150_000);
+    await showGroup(page, 'Color');
     await expect(page.getByRole('combobox', { name: 'Profile' }).locator('option')).toHaveText(['Standard', 'Monochrome']);
     await expect(page.getByLabel('Temperature value')).toHaveValue('0');
     await expect(page.getByLabel('White balance mode').locator('option')).toHaveText(['As shot', 'Custom']);

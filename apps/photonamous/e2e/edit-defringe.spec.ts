@@ -1,4 +1,5 @@
 import { expect, test, type Page } from './test';
+import { openTool } from './edit-panel';
 import { harnessSteps, waitForReady } from './harness';
 import { clickPhoto, openPictures, photoBox } from './mask-probe';
 import type { ScreenHook } from './layer-resample';
@@ -23,10 +24,9 @@ function edits(page: Page) {
   return page.getByRole('complementary', { name: 'Edits' });
 }
 
+/** Shows the tool's group on the rail and opens the tool (edit-panel.ts). */
 async function openSection(page: Page, title: string): Promise<void> {
-  const button = edits(page).getByRole('button', { name: title, exact: true });
-  if ((await button.getAttribute('aria-expanded')) !== 'true') await button.click();
-  await expect(button).toHaveAttribute('aria-expanded', 'true');
+  await openTool(page, title);
 }
 
 async function setValue(page: Page, label: string, value: string): Promise<void> {

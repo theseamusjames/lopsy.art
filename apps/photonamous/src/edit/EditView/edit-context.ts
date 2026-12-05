@@ -37,6 +37,7 @@ import type { ToolSettingsStore } from './tool-settings';
 import type { RangePickerState } from './use-range-picker';
 import type { TargetedSection } from './use-targeted-adjust';
 import type { EditViewInputs } from './edit-view-props';
+import type { PanelView } from '../right-column';
 
 /** The panel open beside the toolbar (a drawer on a phone). */
 export type EditPanelId = 'edit' | 'mask' | 'spot';
@@ -155,7 +156,11 @@ export interface EditSession {
   };
 
   readonly panel: {
+    /** The panel shown: none while the column is hidden (or, on a phone, no drawer is open). */
     readonly open: EditPanelId | null;
+    /** The group of the Edit panel it shows (right-column.ts), kept while another panel is open. */
+    readonly view: PanelView;
+    readonly showView: (view: PanelView) => void;
   };
   readonly masks: {
     readonly isOpen: boolean;

@@ -498,10 +498,14 @@ drawn over it and its gestures, `use-stage-gestures.ts`), `StageBar`
 (zoom, Before, Split), `EditPanel` and, on a phone, `MobileDrawers`. The
 stage and the zoom field follow the engine's view themselves
 (`stage-view.ts`), so a pan redraws them and not the panels. What the view
-says goes through `announce.tsx`. The panel's sections are one table,
-`PANEL_SECTIONS` in `edit/edit-controls.ts`: the eyes (`SECTIONS`) and a
-mask's adjustments (`areaExtras`) are read off it, so a new section is one
-entry there and, if it needs one, a case in `EditPanel`.
+says goes through `announce.tsx`. The panel's tools are one table,
+`PANEL_SECTIONS` in `edit/edit-controls.ts`, each in one of the six groups
+of `PANEL_GROUPS` (the rail's buttons, `EditToolbar`): the eyes
+(`SECTIONS`), a mask's adjustments (`areaExtras`) and what a group shows,
+counts in use and resets (`edit/panel-groups.ts`) are read off it, so a
+new tool is one entry there and, if it needs one, a case in `EditPanel`.
+What the column remembers on the device (hidden or not, the group shown)
+is `edit/right-column.ts`; which tools are open, `edit/open-sections.ts`.
 
 ## Rules
 

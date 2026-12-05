@@ -1,4 +1,5 @@
 import { expect, test, type Page } from './test';
+import { showGroup } from './edit-panel';
 import { settledPreview, fullSizeLoads, imageStats, isAtFullSize, openGeneratedImage, openHarness, previewCount, raiseExposure, waitForFullSize, waitForPreview, waitForReady } from './harness';
 
 test.describe('Edit view on a JPEG', () => {
@@ -53,6 +54,7 @@ test.describe('Edit view on a JPEG', () => {
   });
 
   test('a group reset puts its sliders back', async ({ page }) => {
+    await showGroup(page, 'Color');
     const readout = page.getByLabel('Vibrance value');
     await readout.fill('40');
     await readout.press('Enter');
@@ -252,6 +254,7 @@ test.describe('Edit view on a JPEG', () => {
   test('Temperature warms the render', async ({ page }) => {
     await waitForPreview(page, 0);
     const before = await imageStats(page, { kind: 'preview', index: 0, which: 'screen' });
+    await showGroup(page, 'Color');
     const readout = page.getByLabel('Temperature value');
     await readout.fill('60');
     await readout.press('Enter');
@@ -307,6 +310,7 @@ test.describe('Histogram, Auto and Profile on a JPEG', () => {
     await openHarness(page);
     await openGeneratedImage(page);
     await waitForReady(page);
+    await showGroup(page, 'Color');
     const profile = page.getByRole('combobox', { name: 'Profile' });
     await expect(profile.locator('option')).toHaveText(['Standard', 'Monochrome']);
     await expect(page.getByRole('button', { name: 'Auto White balance' })).toHaveCount(0);
@@ -394,6 +398,7 @@ test.describe('Colour controls', () => {
 
   test('desaturating the orange band takes the colour out of orange tones', async ({ page }) => {
     const before = await imageStats(page, { kind: 'preview', index: 0, which: 'screen' });
+    await showGroup(page, 'Color');
     const group = page.getByRole('region', { name: 'Color by hue' });
     await group.getByRole('tab', { name: 'Saturation' }).click();
     for (const band of ['Red', 'Orange']) {
@@ -409,6 +414,7 @@ test.describe('Colour controls', () => {
 
   test('a global colour grade tints the image', async ({ page }) => {
     const before = await imageStats(page, { kind: 'preview', index: 0, which: 'screen' });
+    await showGroup(page, 'Color');
     const group = page.getByRole('region', { name: 'Color Grading' });
     await group.getByRole('tab', { name: 'Global' }).click();
     const hue = group.getByLabel('Hue value');
@@ -425,6 +431,7 @@ test.describe('Colour controls', () => {
 
   test('the colour field sets hue and saturation together, and is enlarged for finer control', async ({ page }) => {
     const before = await imageStats(page, { kind: 'preview', index: 0, which: 'screen' });
+    await showGroup(page, 'Color');
     const group = page.getByRole('region', { name: 'Color Grading' });
     await group.getByRole('tab', { name: 'Global' }).click();
     const field = group.getByRole('slider', { name: 'Global color', exact: true });

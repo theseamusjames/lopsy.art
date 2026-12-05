@@ -7,6 +7,7 @@
  */
 import { expect, test, type Page } from './test';
 import { harnessSteps, imageStats, openHarness, previewCount, waitForPreview, waitForReady } from './harness';
+import { showGroup } from './edit-panel';
 
 /** The light's gains on linear sRGB: warm (red up, blue down) and a little green. */
 const CAST: readonly [number, number, number] = [1.0, 0.86, 0.6];
@@ -67,6 +68,7 @@ test.describe('Auto white balance on a photo that is not RAW', () => {
     await openHarness(page, { fullSize: 'held' });
     await openCastPhoto(page);
     await waitForReady(page);
+    await showGroup(page, 'Color');
     await waitForPreview(page, 0);
     const before = await cardCast(page, 0);
     // The card is warm: red over blue by a good deal.
@@ -107,6 +109,7 @@ test.describe('Auto white balance on a photo that is not RAW', () => {
     await openHarness(page, { fullSize: 'held' });
     await openCastPhoto(page);
     await waitForReady(page);
+    await showGroup(page, 'Color');
     const mode = page.getByLabel('White balance mode');
     await expect(mode.locator('option[value="auto"]')).toBeAttached({ timeout: 30_000 });
     await mode.selectOption('auto');

@@ -14,6 +14,7 @@ import {
   waitForReady,
   type ImageStats,
 } from './harness';
+import { showGroup } from './edit-panel';
 import type { Page } from './test';
 
 /** Makes an edit and measures the screen preview rendered for it, once the edit has settled. */
@@ -65,6 +66,7 @@ test.describe('Edit view on a RAF', () => {
 
     // The working image (spec 6.10): the binned frame, editable without a full-size decode.
     await waitForReady(page, 60_000);
+    await showGroup(page, 'Color');
     const readyMs = Date.now() - started;
     test.info().annotations.push({ type: 'timing', description: `working image ready after ${readyMs} ms` });
     console.log(`RAF working image ready after ${readyMs} ms`);
@@ -115,6 +117,7 @@ test.describe('Edit view on a RAF', () => {
     expect(bright.mean).toBeGreaterThan(balanced.mean + 10);
 
     // An engine profile changes the develop settings: Monochrome drops the colour.
+    await showGroup(page, 'Color');
     const mono = await previewAfter(page, async () => {
       await page.getByRole('combobox', { name: 'Profile' }).selectOption('monochrome');
       await expect.poll(() => page.evaluate(() => window.__photosHarness?.steps.at(-1))).toBe('Profile: Monochrome');
@@ -168,6 +171,7 @@ test.describe('Edit view on a RAF', () => {
     await openHarness(page, { fullSize: 'held' });
     await page.getByTestId('harness-file').setInputFiles([sample ?? '', second ?? '']);
     await waitForReady(page, 60_000);
+    await showGroup(page, 'Color');
     await waitForPreview(page, 0, 5 * 60_000);
     const heading = page.getByTestId('edit-view').getByRole('heading').first();
     const first = await heading.textContent();
@@ -188,6 +192,7 @@ test.describe('Edit view on a RAF', () => {
     // The load ended with the photo: no badge for it, and the next photo opens on a working image of its own.
     await expect(page.getByTestId('loading-badge').filter({ hasText: 'Loading full resolution…' })).toHaveCount(0, { timeout: 2000 });
     await waitForReady(page, 60_000);
+    await showGroup(page, 'Color');
     // Longer than the load takes: it never replaces anything.
     await page.waitForTimeout(4000);
     expect(await fullSizeLoads(page)).toEqual({ started: 1, loaded: 0 });

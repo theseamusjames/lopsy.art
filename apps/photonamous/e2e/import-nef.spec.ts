@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { expect, test } from './test';
 import type { Page } from './test';
 import { openHarness, waitForReady } from './harness';
+import { showGroup } from './edit-panel';
 import { importStrip, tiles, toast } from './library';
 
 /**
@@ -116,6 +117,7 @@ test.describe('Nikon NEF', () => {
     await tile.hover();
     await tile.getByRole('button', { name: /^Edit / }).click();
     await waitForReady(page, 150_000);
+    await showGroup(page, 'Color');
     const edit = page.getByTestId('edit-view');
     await expect(edit.getByRole('alert')).toHaveCount(0);
     await expect(edit.getByRole('combobox', { name: 'Profile' })).toBeVisible();
@@ -154,6 +156,7 @@ test.describe('Nikon NEF', () => {
     await openHarness(page, { fullSize: 'held' });
     await page.getByTestId('harness-file').setInputFiles(samplePath(D850) ?? '');
     await waitForReady(page, 150_000);
+    await showGroup(page, 'Color');
     await expect(page.getByRole('combobox', { name: 'Profile' })).toBeVisible();
     await expect(note).toHaveCount(0);
     // The D3 has none: its white balance only, and the note says so, under Profile and read with it.
@@ -162,6 +165,7 @@ test.describe('Nikon NEF', () => {
     await openHarness(page, { fullSize: 'held' });
     await page.getByTestId('harness-file').setInputFiles(d3);
     await waitForReady(page, 150_000);
+    await showGroup(page, 'Color');
     await expect(note).toHaveText(COLOR_NOTE);
     await expect(page.getByRole('combobox', { name: 'Profile' })).toHaveAccessibleDescription(COLOR_NOTE);
   });
@@ -173,6 +177,7 @@ test.describe('Nikon NEF', () => {
     await openHarness(page, { fullSize: 'held' });
     await page.getByTestId('harness-file').setInputFiles(lossy ?? '');
     await waitForReady(page, 150_000);
+    await showGroup(page, 'Color');
     await expect(page.getByRole('alert')).toHaveCount(0);
     // The Z 7II has no matrix of the engine's own: the note says so.
     await expect(page.getByTestId('color-note')).toHaveText(COLOR_NOTE);

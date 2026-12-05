@@ -2,7 +2,7 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { EditToolbar, type EditToolbarAction } from './EditToolbar';
+import { EditToolbar, type EditTool, type EditToolbarAction } from './EditToolbar';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -12,7 +12,7 @@ function mountAction(action: EditToolbarAction): HTMLButtonElement {
   const host = document.createElement('div');
   document.body.append(host);
   root = createRoot(host);
-  act(() => root?.render(<EditToolbar tools={[]} activeId={null} onSelect={() => undefined} actions={[action]} />));
+  act(() => root?.render(<EditToolbar blocks={[]} activeId={null} onSelect={() => undefined} actions={[action]} />));
   const button = host.querySelector('button');
   if (!button) throw new Error('no button');
   return button;
@@ -65,5 +65,45 @@ describe('EditToolbar actions', () => {
     act(() => button.click());
     expect(onUnavailablePress).toHaveBeenCalledTimes(1);
     expect(onClick).not.toHaveBeenCalled();
+  });
+});
+
+function mountRail(blocks: readonly (readonly EditTool[])[], activeId: string | null, onSelect = vi.fn(), isHidden = false, onToggle = vi.fn()): HTMLElement {
+  const host = document.createElement('div');
+  document.body.append(host);
+  root = createRoot(host);
+  act(() => root?.render(<EditToolbar blocks={blocks} activeId={activeId} onSelect={onSelect} column={{ isHidden, onToggle }} />));
+  return host;
+}
+
+const light: EditTool = { id: 'light', label: 'Light', title: 'Light: Tone, Curves, Local contrast', icon: null };
+const finish: EditTool = { id: 'finish', label: 'Finish', title: 'Finish: Vignette, Grain', icon: null, isInUse: true };
+const mask: EditTool = { id: 'mask', label: 'Mask', icon: null };
+
+describe('EditToolbar, the rail', () => {
+  it('names each button, its view pressed while shown, and one in use says so with a dot', () => {
+    const onSelect = vi.fn();
+    const host = mountRail([[light, finish], [mask]], 'light', onSelect);
+    const buttons = [...host.querySelectorAll<HTMLButtonElement>('button[data-tool]')];
+    expect(buttons.map((b) => b.getAttribute('aria-label'))).toEqual(['Light', 'Finish, in use', 'Mask', 'Hide the right column']);
+    expect(buttons.map((b) => b.getAttribute('aria-pressed'))).toEqual(['true', 'false', 'false', null]);
+    expect(buttons[0]?.title).toBe('Light: Tone, Curves, Local contrast');
+    expect(buttons[1]?.querySelector('[aria-hidden="true"]:not(svg)')).not.toBeNull();
+    expect(buttons.every((b) => b.textContent === '')).toBe(true);
+    // A rule between the blocks.
+    expect(host.querySelectorAll('[role="toolbar"] > div')).toHaveLength(2);
+    act(() => buttons[1]?.click());
+    expect(onSelect).toHaveBeenCalledWith('finish');
+  });
+
+  it('has Hide at its foot, and Show once the column is hidden, with nothing pressed', () => {
+    const onToggle = vi.fn();
+    const host = mountRail([[light]], null, vi.fn(), true, onToggle);
+    const show = host.querySelector<HTMLButtonElement>('button[data-tool="column"]');
+    expect(show?.getAttribute('aria-label')).toBe('Show the right column');
+    expect(show?.title).toBe('Show the histogram and tools (P)');
+    expect(host.querySelector('[aria-pressed="true"]')).toBeNull();
+    act(() => show?.click());
+    expect(onToggle).toHaveBeenCalledTimes(1);
   });
 });

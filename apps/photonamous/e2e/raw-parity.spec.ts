@@ -2,6 +2,7 @@ import { existsSync, readdirSync, readFileSync, writeFileSync, mkdirSync } from 
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test } from './test';
+import { openControl, showGroup } from './edit-panel';
 import type { Page } from './test';
 import { isChromium } from './gpu-args';
 import { HOLD_WORKING_IMAGE, previewCount, settledPreview, waitForPreview, waitForReady } from './harness';
@@ -237,6 +238,7 @@ async function settledFingerprint(page: Page): Promise<Fingerprint> {
 }
 
 async function setValue(page: Page, label: string, value: string): Promise<void> {
+  await openControl(page, label);
   // The first of its name: Saturation is also a tab of Color by hue, further down.
   const readout = page.getByLabel(`${label} value`, { exact: true }).first();
   await readout.fill(value);
@@ -261,6 +263,7 @@ async function edit(page: Page, steps: () => Promise<void>): Promise<void> {
  */
 async function otherProfile(page: Page, stored: string | null): Promise<string> {
   if (stored) return stored;
+  await showGroup(page, 'Color');
   const values = await page.getByRole('combobox', { name: 'Profile' }).locator('option').evaluateAll((options) => options.map((o) => (o as HTMLOptionElement).value));
   const film = values.find((v) => !['standard', 'camera', 'neutral', 'monochrome'].includes(v));
   return film ?? (values.includes('neutral') ? 'neutral' : 'monochrome');
@@ -298,6 +301,7 @@ function lensSwitch(page: Page) {
 
 /** Whether the page offers the photo's lens corrections: the switch's note is known, and the switch is not unavailable. */
 async function offersLens(page: Page): Promise<boolean> {
+  await showGroup(page, 'Lens');
   const toggle = lensSwitch(page);
   await expect(toggle).toHaveAttribute('aria-describedby', /./);
   return (await toggle.getAttribute('aria-disabled')) !== 'true';
@@ -305,16 +309,19 @@ async function offersLens(page: Page): Promise<boolean> {
 
 /** How the Lens switch reads: all of the photo's lens data in use, part of it (mixed) or none. */
 async function lensSwitchState(page: Page): Promise<'on' | 'part' | 'off'> {
+  await showGroup(page, 'Lens');
   return lensSwitch(page).evaluate((box: HTMLInputElement) => (box.indeterminate ? 'part' : box.checked ? 'on' : 'off'));
 }
 
 /** Presses Reset Lens, which puts the switch back as the photo opened, and waits for the render. */
 async function resetLens(page: Page): Promise<void> {
+  await showGroup(page, 'Lens');
   await edit(page, () => page.getByRole('complementary', { name: 'Edits' }).getByRole('button', { name: 'Reset Lens corrections' }).click());
 }
 
 /** Turns the Lens switch to `isOn` and waits for the render, as a recipe's edit does. */
 async function setLensSwitch(page: Page, isOn: boolean): Promise<void> {
+  await showGroup(page, 'Lens');
   const toggle = lensSwitch(page);
   await expect(toggle).toBeChecked({ checked: !isOn });
   await edit(page, () => toggle.click());
@@ -340,11 +347,13 @@ const RECIPES: readonly { readonly name: string; readonly apply: (page: Page, st
     apply: async (page, storedProfile) => {
       const profile = await otherProfile(page, storedProfile);
       await edit(page, async () => {
+        await showGroup(page, 'Color');
         const temperature = page.getByLabel('Temperature value', { exact: true });
         const isKelvin = (await temperature.inputValue()).endsWith(' K');
         await setValue(page, 'Temperature', isKelvin ? '6500' : '40');
         await setValue(page, 'Tint', '-15');
         await setValue(page, 'Exposure', '0.7');
+        await showGroup(page, 'Color');
         await page.getByRole('combobox', { name: 'Profile' }).selectOption(profile);
       });
       return profile;
@@ -473,6 +482,7 @@ async function checkSample(page: Page, name: string, path: string, queries: read
       if (!checksLensOff) continue;
       if (opens !== 'on') {
         // Mixed or off, a press turns all of the data on; the next turns it off.
+        await showGroup(page, 'Lens');
         await edit(page, () => lensSwitch(page).click());
         expect(await lensSwitchState(page)).toBe('on');
         check(`${recipe.name}${LENS_ON}`, await settledFingerprint(page), profile, isUpdate);

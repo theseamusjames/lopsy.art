@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test, type Page } from './test';
+import { openControl } from './edit-panel';
 import { imageStats, openGeneratedImage, openHarness, settledPreview, waitForPreview, waitForReady } from './harness';
 
 /**
@@ -103,6 +104,7 @@ async function cellMeans(page: Page, source: Source, cols: number, rows: number)
 }
 
 async function setTone(page: Page, label: string, value: string): Promise<void> {
+  await openControl(page, label);
   const readout = page.getByTestId('edit-panel').getByRole('region', { name: label === 'Saturation' ? 'Vibrance & saturation' : 'Tone', exact: true }).getByLabel(`${label} value`, { exact: true });
   await readout.fill(value);
   await readout.press('Enter');

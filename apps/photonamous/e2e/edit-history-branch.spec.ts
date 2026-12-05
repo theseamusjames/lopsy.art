@@ -1,4 +1,5 @@
 import { expect, test, type Page } from './test';
+import { openControl, showGroup } from './edit-panel';
 import { waitForReady } from './harness';
 import { generatedJpeg, importFiles, tiles } from './library';
 
@@ -8,6 +9,7 @@ import { generatedJpeg, importFiles, tiles } from './library';
  * not steps to go to, and clicking a later step lands on that step.
  */
 async function setValue(page: Page, label: string, value: string): Promise<void> {
+  await openControl(page, label);
   const readout = page.getByTestId('edit-view').getByLabel(`${label} value`, { exact: true });
   await readout.fill(value);
   await readout.press('Enter');
@@ -34,6 +36,7 @@ test('History: after going back and editing again, a click lands on the step cli
   await setValue(page, 'Contrast', '20');
   await setValue(page, 'Vibrance', '30');
   await step('Exposure +1.00').click();
+  await showGroup(page, 'Light');
   await expect(value('Contrast')).toHaveValue('0');
 
   // Three new steps replace them.
@@ -49,7 +52,9 @@ test('History: after going back and editing again, a click lands on the step cli
   await expect(value('Highlights')).toHaveValue('0');
   await expect(value('Whites')).toHaveValue('0');
   await expect(value('Contrast')).toHaveValue('0');
+  await showGroup(page, 'Color');
   await expect(value('Vibrance')).toHaveValue('0');
+  await showGroup(page, 'Light');
 
   // The steps just undone can be gone to again; redo stops at the one clicked.
   await step(/^Highlights/).click();

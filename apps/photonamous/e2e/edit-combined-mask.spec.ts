@@ -1,4 +1,5 @@
 import { expect, test, type Page } from './test';
+import { openControl } from './edit-panel';
 import { harnessSteps as steps, waitForPreview, waitForReady } from './harness';
 import { maskHeading, maskPanel, newMask, setMaskValue } from './masks';
 import {
@@ -471,7 +472,7 @@ test.describe('Combined masks', () => {
     await expect.poll(() => page.evaluate(() => (window.__photosHarness?.recipe as { framing: { flipH: boolean } }).framing.flipH)).toBe(true);
     await expectFramedMask(page, size, 'flipped');
 
-    await page.getByRole('toolbar', { name: 'Tools' }).getByRole('button', { name: 'Edit', exact: true }).click();
+    await openControl(page, 'Angle');
     const angle = page.getByLabel('Angle value', { exact: true });
     await angle.fill('4');
     await angle.press('Enter');

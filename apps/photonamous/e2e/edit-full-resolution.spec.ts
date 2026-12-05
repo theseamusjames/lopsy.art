@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test, type Download, type Page } from './test';
+import { openControl } from './edit-panel';
 import { fullSizeLoads, openHarness, waitForReady } from './harness';
 import { generatedJpeg, importFiles, tiles } from './library';
 import { setMaskValue } from './masks';
@@ -24,6 +25,7 @@ const WIDTH = 3000;
 const HEIGHT = 2000;
 
 async function setValue(page: Page, label: string, value: string): Promise<void> {
+  await openControl(page, label);
   const readout = page.getByTestId('edit-view').getByLabel(`${label} value`, { exact: true });
   await readout.fill(value);
   await readout.press('Enter');
@@ -34,8 +36,7 @@ async function setValue(page: Page, label: string, value: string): Promise<void>
 async function makeEdits(page: Page): Promise<void> {
   await page.keyboard.press('m');
   await setMaskValue(page, 'Mask 1', 'Exposure', '-1.5');
-  // The mask has its own panel: back to the Edit panel for sharpening.
-  await page.getByRole('toolbar', { name: 'Tools' }).getByRole('button', { name: 'Edit', exact: true }).click();
+  // The mask has its own panel: back to the Edit panel's Detail for sharpening (setValue shows it).
   await setValue(page, 'Sharpen', '150');
   await setValue(page, 'Radius', '3');
   await expect(page.getByTestId('edit-view').getByTestId('history-list').getByRole('button', { name: /^Sharpen radius/ })).toBeVisible();

@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { expect, test } from './test';
 import type { Page } from './test';
 import { lastExportSize, waitForFullSize, waitForReady } from './harness';
+import { showGroup } from './edit-panel';
 
 /**
  * Real DNGs in the Edit view on the RAW path: the engine prepares the file
@@ -94,6 +95,7 @@ test.describe('DNG on the RAW path', () => {
       test.skip(!dng.path, 'Set LOPSY_DNG_ADOBE_SAMPLES and LOPSY_DNG_SAMPLES to the DNG samples to run this test');
       await open(page, dng.path ?? '');
       await waitForReady(page, 150_000);
+      await showGroup(page, 'Color');
 
       // A RAW photo: the RAW profiles, and Temperature in Kelvin (the file's calibration measures it).
       const profiles = await page.getByRole('combobox', { name: 'Profile' }).locator('option').allTextContents();
@@ -120,6 +122,7 @@ test.describe('DNG on the RAW path', () => {
       test.skip(!proraw.path, 'Set LOPSY_DNG_SAMPLES to the ProRAW samples to run this test');
       await open(page, proraw.path ?? '');
       await waitForReady(page, 150_000);
+      await showGroup(page, 'Color');
       const profile = page.getByRole('combobox', { name: 'Profile' });
       await expect(profile).toHaveValue('standard');
       await expect(profile.locator('option:checked')).toHaveText('Camera');
@@ -136,6 +139,7 @@ test.describe('DNG on the RAW path', () => {
 
       // The user's Exposure adds to the profile's, counted once.
       await profile.selectOption({ label: 'Standard' });
+      await showGroup(page, 'Light');
       const readout = page.getByLabel('Exposure value');
       await readout.fill('0.5');
       await readout.press('Enter');
@@ -159,6 +163,7 @@ test.describe('DNG on the RAW path', () => {
     });
     await open(page, mosaic?.path ?? '');
     await waitForReady(page, 150_000);
+    await showGroup(page, 'Color');
     await waitForFullSize(page);
     const seen = await page.evaluate(() => (window as unknown as { __loadingProgress: string[] }).__loadingProgress);
     // Sliding while the file is prepared again, then a fraction that only grows as the bands arrive.
@@ -176,6 +181,7 @@ test.describe('DNG on the RAW path', () => {
       if (!dng?.path) continue;
       await open(page, dng.path, '?develop=no-float');
       await waitForReady(page, 150_000);
+      await showGroup(page, 'Color');
       // An ordinary photo's controls: Standard and Monochrome, a relative Temperature, no presets or Auto.
       await expect(page.getByRole('combobox', { name: 'Profile' }).locator('option')).toHaveText(['Standard', 'Monochrome']);
       await expect(page.getByLabel('Temperature value')).toHaveValue('0');

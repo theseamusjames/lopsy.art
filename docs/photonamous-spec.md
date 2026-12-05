@@ -302,6 +302,15 @@ can be switched off, to see what it does, and reset.
 | Masks | Brush, Gradient, Circle, Brightness range and Color range, which can be combined and inverted. Each mask has its own Tone, White balance, Color, Local contrast and Sharpness & noise sliders. | Phase 4. Subject and sky selection by an on-device model is later (open question 6) |
 | Spot fixes | Heal or Clone a circle or a brushed shape. The source is chosen automatically and can be moved. | Phase 4 |
 
+The Edit view lays these out as tools in six groups, picked on the rail
+at its right edge (one group at a time): Light (Tone, Curves, Local
+contrast), Color (Profile, White balance, Vibrance & saturation, Color
+by hue or the black & white mix, Color curves, Color Grading, Camera
+calibration), Detail (Sharpening, Denoise), Lens (Lens corrections, Edge
+Fringing), Framing (Straighten, Perspective; Crop, Rotate and Flip are in
+the top bar) and Finish (Vignette, Grain). The recipe's groups above are
+unchanged by it (`apps/photonamous/FEATURES.md`, Edit view).
+
 **Sliders.**
 - Drag, type a number, or scrub the label.
 - Double-click resets.
@@ -1716,7 +1725,7 @@ feature: `apps/photonamous/FEATURES.md`. How the library database works:
   (photos that are not RAW with none): the four sliders are unset in the
   recipe until moved, and unset means the photo's own default
   (`packages/photos-core/src/library/detail-defaults.ts`). The default
-  sharpening is the Sharpness & noise section's, on rendered data, not a
+  sharpening is the Sharpening tool's, on rendered data, not a
   capture sharpening on the RAW data as 6.10 has it.
 - **Noise reduction** (Phase 4's "better noise reduction") is built for
   the photo as a whole: an edge-avoiding wavelet filter on scene-linear
