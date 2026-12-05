@@ -296,13 +296,16 @@
 }
 
 /* With the masks open the column does not scroll as a whole: the histogram stays, the masks scroll under it, and the Mask panel's bar stays at the foot. */
-.panel[data-panel='mask'] {
+/* Mask and Spot fixes: each fills the column under the histogram, its list scrolling in its own room. */
+.panel[data-panel='mask'],
+.panel[data-panel='spot'] {
   display: flex;
   flex-direction: column;
   overflow: hidden;
 }
 
-.panel[data-panel='mask'] > .lead > * {
+.panel[data-panel='mask'] > .lead > *,
+.panel[data-panel='spot'] > .lead > * {
   flex-shrink: 0;
 }
 
@@ -518,7 +521,8 @@
   }
 
   /* The masks: the histogram's card, then the masks' own, which keeps its bar at the foot. */
-  .side .panel[data-panel='mask'] > section {
+  .side .panel[data-panel='mask'] > section,
+  .side .panel[data-panel='spot'] > section {
     display: flex;
     flex: 1 0 min(300px, 84vw);
     overflow: hidden;
@@ -551,6 +555,7 @@
   .side .panel > *,
   .side .panel > .lead,
   .side .panel[data-panel='mask'] > section,
+  .side .panel[data-panel='spot'] > section,
   .card {
     flex: 0 0 auto;
     overflow: visible;

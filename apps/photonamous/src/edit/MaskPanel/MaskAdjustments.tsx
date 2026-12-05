@@ -7,6 +7,7 @@ import { ControlSlider } from '../ControlSlider/ControlSlider';
 import { TabbedControls } from '../TabbedControls/TabbedControls';
 import type { MaskEdits } from './mask-panel-types';
 import styles from './MaskPanel.module.css';
+import icon from '../icon-button.module.css';
 
 /** One of a mask's sliders. A mask's own sliders have no photo default: its sharpening and noise reduction start at none. */
 export function MaskSlider({ control, recipe, isOff, edits }: { readonly control: ControlDef; readonly recipe: Recipe; readonly isOff: boolean; readonly edits: MaskEdits }) {
@@ -33,7 +34,7 @@ export function MaskExtra({ area, label, extra, recipe, isOff, edits, onRemove }
         <h3 className={styles.extraTitle}>{extra.label}</h3>
         <button
           type="button"
-          className={styles.icon}
+          className={icon.icon}
           aria-label={`Remove ${extra.label}`}
           title={`Remove ${extra.label} from this mask`}
           disabled={isOff}

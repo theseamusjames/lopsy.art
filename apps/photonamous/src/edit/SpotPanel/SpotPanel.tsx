@@ -1,9 +1,9 @@
 import { useState, type KeyboardEvent } from 'react';
-import { ChevronDown, ChevronRight, Eye, EyeOff, Trash2 } from 'lucide-react';
+import { Eye, EyeOff, Trash2 } from 'lucide-react';
 import { SectionReset } from '../SectionReset/SectionReset';
 import { handleRadioKeys, radioTabIndex } from '@lopsy/ui/a11y/radio-keys';
 import { MAX_SPOTS, SPOT_MODES, liveSpots, type Recipe, type Spot, type SpotFields, type SpotMode } from '@lopsy/photos-core/library/recipe';
-import type { SectionHide } from '../EditSection/EditSection';
+import { EditSection, type SectionHide } from '../EditSection/EditSection';
 import { EditSlider, type SliderReadout } from '../EditSlider/EditSlider';
 import {
   DEFAULT_SPOT_SETTINGS,
@@ -17,6 +17,7 @@ import {
   type SpotRange,
   type SpotToolSettings,
 } from '../spot-edit';
+import icon from '../icon-button.module.css';
 import styles from './SpotPanel.module.css';
 
 export interface SpotPanelProps {
@@ -61,9 +62,9 @@ function kindText(spot: Spot): string {
 const NONE: ReadonlySet<string> = new Set();
 
 /**
- * Spot fixes: one list of the photo's spots, as Lopsy lists its layers. A
- * click on the photo adds a spot, the last row, selected; a row unfolds
- * to its spot's form (Heal or Clone, Size, Feather, Opacity; the spot and
+ * Spot fixes: one list of the photo's spots, a row a spot, each built as a
+ * mask's row is (an `EditSection`). A click on the photo adds a spot, the
+ * last row, selected and filled; a row unfolds to its spot's form (Heal or Clone, Size, Feather, Opacity; the spot and
  * its source are moved by dragging them on the photo), and its trash
  * takes it away. The photo shows the selected spot's outlines
  * (`SpotHandles`). A change to a spot's mode, size, feather or opacity is
@@ -88,6 +89,7 @@ export function SpotPanel({
   const isOff = isDisabled || hide.isHidden;
   const isFull = spots.length >= MAX_SPOTS;
 
+  /** Unfolding a row selects its spot, so the photo shows it; folding the selected one selects none, as folding a mask does. */
   const toggleFold = (spot: Spot) => {
     const isOpening = !unfolded.has(spot.id);
     setUnfolded((prev) => {
@@ -95,11 +97,13 @@ export function SpotPanel({
       if (!next.delete(spot.id)) next.add(spot.id);
       return next;
     });
-    // Unfolding a row selects its spot, so the photo shows it.
     if (isOpening && spot.id !== selectedId) onSelect(spot.id);
+    else if (!isOpening && spot.id === selectedId) onSelect(null);
   };
 
+  /** Delete and Escape on a row's heading (not in its form's fields). */
   const handleRowKey = (e: KeyboardEvent<HTMLElement>, spot: Spot) => {
+    if (!(e.target instanceof HTMLElement) || !e.target.matches('[data-spot-id]')) return;
     if ((e.key === 'Delete' || e.key === 'Backspace') && !isOff) {
       e.preventDefault();
       e.stopPropagation();
@@ -167,7 +171,7 @@ export function SpotPanel({
   };
 
   return (
-    <div className={styles.panel} data-testid="spot-panel">
+    <section className={styles.panel} aria-label="Spot fixes" data-testid="spot-panel">
       <header className={styles.header}>
         <h2 className={styles.title}>
           Spot fixes
@@ -179,7 +183,7 @@ export function SpotPanel({
           <SectionReset title="Spot removal" label="Delete every spot fix" isDisabled={isDisabled || spots.length === 0} onReset={onDeleteAll} />
           <button
             type="button"
-            className={styles.eye}
+            className={icon.icon}
             aria-label="Hide Spot fixes"
             aria-pressed={hide.isHidden}
             title={hide.isHidden ? 'Show Spot fixes again' : 'Hide Spot fixes: see the photo without them'}
@@ -190,53 +194,40 @@ export function SpotPanel({
           </button>
         </div>
       </header>
-      <div className={styles.body}>
+      <div className={styles.body} data-empty={spots.length === 0 || undefined}>
         {spots.length === 0 ? (
           <p className={styles.empty}>{isTouch ? 'Tap the photo to add a spot.' : 'Click the photo to add a spot.'}</p>
         ) : (
           <ol className={styles.list} aria-label="Spots">
             {spots.map((spot, i) => {
               const name = spotLabel(i);
-              const isOpen = unfolded.has(spot.id);
-              const isSelected = spot.id === selectedId;
               return (
-                <li key={spot.id} className={styles.row} data-selected={isSelected || undefined} data-spot-row={spot.id}>
-                  <div className={styles.rowHead}>
-                    <button
-                      type="button"
-                      className={styles.fold}
-                      aria-label={`${isOpen ? 'Fold' : 'Unfold'} ${name}`}
-                      aria-expanded={isOpen}
-                      disabled={isDisabled}
-                      onClick={() => toggleFold(spot)}
-                    >
-                      {isOpen ? <ChevronDown size={12} aria-hidden /> : <ChevronRight size={12} aria-hidden />}
-                    </button>
-                    <button
-                      type="button"
-                      className={styles.item}
-                      aria-pressed={isSelected}
-                      title={isTouch ? undefined : `${name}: Delete removes it, Escape selects none`}
-                      data-spot-id={spot.id}
-                      disabled={isDisabled}
-                      onClick={() => onSelect(isSelected ? null : spot.id)}
-                      onKeyDown={(e) => handleRowKey(e, spot)}
-                    >
-                      <span>{name}</span>
-                      <span className={styles.kind}>{kindText(spot)}</span>
-                    </button>
-                    <button
-                      type="button"
-                      className={styles.trash}
-                      aria-label={`Delete ${name}`}
-                      title={isTouch ? `Delete ${name}` : `Delete ${name} (Delete, with the spot selected)`}
-                      disabled={isOff}
-                      onClick={() => onDelete(spot.id)}
-                    >
-                      <Trash2 size={14} aria-hidden />
-                    </button>
-                  </div>
-                  {isOpen && form(spot, i)}
+                <li key={spot.id} data-spot-row={spot.id} onKeyDown={(e) => handleRowKey(e, spot)}>
+                  <EditSection
+                    title={name}
+                    isOpen={unfolded.has(spot.id)}
+                    onToggle={() => toggleFold(spot)}
+                    isChanged={false}
+                    isSelected={spot.id === selectedId}
+                    toggleData={{ 'data-spot-id': spot.id }}
+                    actions={
+                      <>
+                        <span className={styles.kind}>{kindText(spot)}</span>
+                        <button
+                          type="button"
+                          className={icon.icon}
+                          aria-label={`Delete ${name}`}
+                          title={isTouch ? `Delete ${name}` : `Delete ${name} (Delete, with its row focused)`}
+                          disabled={isOff}
+                          onClick={() => onDelete(spot.id)}
+                        >
+                          <Trash2 size={14} aria-hidden />
+                        </button>
+                      </>
+                    }
+                  >
+                    {form(spot, i)}
+                  </EditSection>
                 </li>
               );
             })}
@@ -248,6 +239,6 @@ export function SpotPanel({
           {spots.length} spot fixes: the most a photo holds. Delete one to add another.
         </p>
       )}
-    </div>
+    </section>
   );
 }

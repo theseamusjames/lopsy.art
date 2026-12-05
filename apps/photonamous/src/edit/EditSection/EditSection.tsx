@@ -36,6 +36,8 @@ export interface EditSectionProps {
   readonly titleAction?: ReactNode;
   /** In place of the heading's button while the name is being typed. */
   readonly titleEditor?: ReactNode;
+  /** One row of a list that is the selected one (a spot in Spot fixes): its heading filled, and said so. */
+  readonly isSelected?: boolean;
   /** Data attributes for the heading's button, so its owner can find it to focus. */
   readonly toggleData?: Readonly<Record<`data-${string}`, string>> | undefined;
   readonly children: ReactNode;
@@ -51,7 +53,7 @@ export type ToolHeading = Pick<EditSectionProps, 'star' | 'unavailable' | 'isLea
  * at once (`open-sections.ts`). Its eye shows the photo without the section, as an
  * effect's eye does in Lopsy; the heading says so while it is hidden.
  */
-export function EditSection({ title, isOpen: isOpenAsked, onToggle, isChanged, actions, hide, star, unavailable, isLeaving = false, titleAction, titleEditor, toggleData, children }: EditSectionProps) {
+export function EditSection({ title, isOpen: isOpenAsked, onToggle, isChanged, actions, hide, star, unavailable, isLeaving = false, isSelected = false, titleAction, titleEditor, toggleData, children }: EditSectionProps) {
   const bodyId = useId();
   const isHidden = hide?.isHidden ?? false;
   const isUnavailable = unavailable !== null && unavailable !== undefined;
@@ -65,6 +67,7 @@ export function EditSection({ title, isOpen: isOpenAsked, onToggle, isChanged, a
       data-hidden={isHidden}
       data-unavailable={isUnavailable || undefined}
       data-leaving={isLeaving || undefined}
+      data-selected={isSelected || undefined}
     >
       <header className={styles.header} data-beside={titleAction && !titleEditor ? true : undefined}>
         <h2 className={styles.heading}>
@@ -86,6 +89,7 @@ export function EditSection({ title, isOpen: isOpenAsked, onToggle, isChanged, a
           {/* Said with the heading, outside the button, whose name stays the section's. */}
           {isChanged && !isUnavailable && <span className="sr-only">, in use</span>}
           {isHidden && <span className="sr-only">, hidden</span>}
+          {isSelected && <span className="sr-only">, selected</span>}
         </h2>
         {/* Beside the heading, not in it: the heading's name stays the section's. */}
         {!titleEditor && titleAction}

@@ -5,6 +5,7 @@ import { KINDS, KIND_DETAILS, KIND_ICONS, OPS, OP_DETAILS } from './mask-kinds';
 import type { ComponentEditing, FocusTarget } from './mask-panel-types';
 import { MenuButton, type MenuChoice } from './MenuButton';
 import styles from './MaskPanel.module.css';
+import icon from '../icon-button.module.css';
 
 export interface ComponentListProps {
   readonly area: Area;
@@ -89,7 +90,7 @@ export function ComponentList({ area, label, recipe, selected, isDisabled, isOff
                 )}
                 <button
                   type="button"
-                  className={styles.icon}
+                  className={icon.icon}
                   aria-label={`Remove ${name} from ${label}`}
                   title={`Remove ${name}`}
                   disabled={isOff}

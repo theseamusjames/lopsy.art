@@ -90,31 +90,6 @@
   cursor: default;
 }
 
-.icon {
-  display: inline-flex;
-  flex-shrink: 0;
-  align-items: center;
-  justify-content: center;
-  width: 24px;
-  height: 24px;
-  padding: 0;
-  background: transparent;
-  border: none;
-  border-radius: var(--radius-sm);
-  color: var(--color-text-secondary);
-  cursor: pointer;
-}
-
-.icon:hover:not(:disabled) {
-  background: var(--color-bg-hover);
-  color: var(--color-text-primary);
-}
-
-.icon:disabled {
-  color: var(--color-text-disabled);
-  cursor: default;
-}
-
 .rename {
   display: flex;
   flex: 1;
@@ -296,7 +271,6 @@
 
 .button:focus-visible,
 .addMask:focus-visible,
-.icon:focus-visible,
 .input:focus-visible,
 .footButton:focus-visible {
   outline: 2px solid var(--ph-focus-ring);
