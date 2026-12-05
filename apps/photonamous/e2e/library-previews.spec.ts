@@ -41,11 +41,13 @@ test('a preset from the grid and a new version get their own thumbnails', async 
 
   // ...and its own after a preset from the grid, rendered in the background.
   await applyPreset(page, first, 'Punchy');
-  // While it is being made the tile says so, and stops saying so when the picture has caught up.
-  await expect(first).toHaveAttribute('data-updating', 'true');
-  await expect(first.getByRole('img', { name: 'Updating' })).toBeVisible();
+  // From the moment the edit lands the tile says its picture is behind (out of date, then updating while it renders),
+  // and stops saying so when the picture has caught up.
+  await expect(first).toHaveAttribute('data-preview-state', /^(out-of-date|updating)$/);
+  await expect(first.getByRole('img', { name: /^(Updating|Preview out of date)$/ })).toBeVisible();
   await expect(first).not.toHaveAttribute('data-preview-hash', imported, { timeout: 60_000 });
-  await expect(first).toHaveAttribute('data-updating', 'false');
+  await expect(first).toHaveAttribute('data-preview-state', 'current');
+  await expect(first.getByRole('img', { name: /^(Updating|Preview out of date)$/ })).toHaveCount(0);
   const firstHash = (await first.getAttribute('data-preview-hash')) ?? '';
   expect(firstHash).not.toBe('');
   await expect.poll(() => shownImage(first), { timeout: 30_000 }).toBe(true);

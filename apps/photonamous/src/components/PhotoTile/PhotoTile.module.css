@@ -288,3 +288,41 @@
   background: var(--color-primary-bg);
   color: var(--color-primary-text);
 }
+
+/*
+ * The picture is behind its edits and waits (its turn in the background,
+ * sign-in, or to be stored): a quiet clock-back mark among the badges, in
+ * the muted text colour, so a grid of them after a large preset stays calm.
+ * Its name and tooltip say what it is and why it waits.
+ */
+.stale {
+  padding: 0 3px;
+  color: var(--ph-text-muted);
+}
+
+/*
+ * The picture could not be updated: a mark with a word, in the colours of a
+ * problem. A button, so the reason is reachable from the keyboard: pressing
+ * it says why in a message as well as in its name and tooltip.
+ */
+.failed {
+  position: relative;
+  border: none;
+  background: var(--color-danger-bg);
+  color: var(--color-danger-text);
+  font-family: var(--font-ui);
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+/* The pill stays small; what it takes a press on is 24 px tall. */
+.failed::after {
+  content: '';
+  position: absolute;
+  inset: -4px -2px;
+}
+
+.failed:focus-visible {
+  outline: 2px solid var(--ph-focus-ring);
+  outline-offset: 2px;
+}

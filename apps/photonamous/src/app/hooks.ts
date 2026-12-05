@@ -1,11 +1,11 @@
 /** React hooks onto the open library. */
 
-import { useDeferredValue, useEffect, useState, useSyncExternalStore } from 'react';
+import { useCallback, useDeferredValue, useEffect, useState, useSyncExternalStore } from 'react';
 import type { Asset, AssetId, LibrarySession, LibraryView, PreviewRef, SyncStatus, Version } from '@lopsy/photos-core/library/types';
 import type { ImportItemState, ImportJob, ImportProgress } from '@lopsy/photos-core/import/types';
 import type { ExportJob, ExportProgress, Library } from './backend';
 import type { DownloadProgress, OriginalsDownload } from '@lopsy/photos-core/cache/keep-originals';
-import { awaitsPreviews, type PreviewRefresher, type PreviewRefreshProgress } from './preview-refresh';
+import { awaitsPreviews, previewTileState, type PreviewRefresher, type PreviewRefreshProgress, type PreviewTileState } from './preview-refresh';
 import { useUi } from './store';
 import { listExportPresets, listPresets } from '../library/presets-list';
 import type { ExportPreset, Preset } from '@lopsy/photos-core/library/types';
@@ -297,26 +297,28 @@ export function usePreviewRefresh(refresher: PreviewRefresher | null): PreviewRe
 }
 
 /**
- * Whether the picture a tile shows is behind the version's edits and a new
- * one is on its way: after a paste or a preset from the grid, a new
- * version, a change from another device. It is known from the library
- * itself the moment the edit lands, before the background render has even
- * been queued, so the tile says so at once. False where nothing redraws
- * previews (the fake library), and once a render has failed.
+ * What a tile says about its picture (`PreviewTileState`), with why for a
+ * failed or waiting one. Whether the picture is behind the version's
+ * edits (a paste or a preset from the grid, a new version, a change from
+ * another device) is known from the library the moment the edit lands, so
+ * the tile is out of date at once; it says it is updating only while its
+ * version renders or is next in line. Current where nothing redraws
+ * previews (the fake library). Each read is a primitive, so a change in
+ * the refresher re-renders only the tiles whose state it changed.
  */
-export function useAwaitsPreviews(version: Version | undefined): boolean {
+export function usePreviewState(version: Version | undefined): { readonly state: PreviewTileState; readonly reason: string | null } {
   const library = useUi((s) => s.connection?.library ?? null);
   const awaits = useLibrarySelector((view) => version !== undefined && awaitsPreviews(view, version));
   const refresher = library ? library.previews.refresher() : null;
-  const failed = useSyncExternalStore(
-    refresher ? (l) => refresher.subscribe(l) : noSubscribe,
-    () => (refresher && version ? refresher.hasFailed(version.id) : false),
-  );
-  const shown = refresher !== null && awaits && !failed;
-  // A tile on screen asks for its render: it goes ahead of the background's budget (review 2.6).
   const versionId = version?.id;
-  useEffect(() => (shown && refresher && versionId !== undefined ? refresher.want(versionId) : undefined), [shown, refresher, versionId]);
-  return shown;
+  const subscribe = useCallback((l: () => void) => (refresher ? refresher.subscribe(l) : () => {}), [refresher]);
+  const work = useSyncExternalStore(subscribe, () => (refresher && versionId !== undefined ? refresher.stateOf(versionId) : null));
+  const reason = useSyncExternalStore(subscribe, () => (refresher && versionId !== undefined ? refresher.reasonOf(versionId) : null));
+  const state = refresher === null ? 'current' : previewTileState(awaits, work);
+  // A tile on screen asks for its render: it goes ahead of the background's budget (review 2.6).
+  const asks = refresher !== null && awaits && work !== 'failed';
+  useEffect(() => (asks && refresher && versionId !== undefined ? refresher.want(versionId) : undefined), [asks, refresher, versionId]);
+  return { state, reason };
 }
 
 /** The All download's progress (Keep originals), or null when it is not running for this library. */
