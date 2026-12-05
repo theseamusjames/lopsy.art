@@ -110,8 +110,15 @@ interface SessionExtras {
   readonly moves: FileMoves;
   /** Rendered previews waiting for storage to answer (preview-uploads.ts). */
   readonly uploads: PreviewUploads;
-  /** Stops retrying the waiting uploads when the network comes back. */
+  /** Stops retrying the waiting uploads when the network comes back, or sign-in does. */
   readonly stopOnline: () => void;
+  /**
+   * The storage for work nobody waits for: a call refused for sign-in fails
+   * at once instead of waiting for Reconnect (sign-in-adapter.ts). The
+   * background preview renders read originals through it, and the preview
+   * uploads store through it, so neither holds its queue behind a sign-in.
+   */
+  readonly failFastAdapter: StorageAdapter;
   /** Versions this page changed the recipe of lately: the background previews take them first, and leave others' to them. */
   readonly editedHere: EditedHere;
   /** Exports, background previews and Edit in Lopsy render on this engine, which reads this library's originals. */
@@ -238,7 +245,8 @@ export class RealBackend implements PhotosBackend {
     return createEngineExportRenderer({
       loadOriginal: (asset, signal) => {
         if (!this.extras.has(session)) return Promise.reject(new Error('The library is closed'));
-        return this.loadOriginal(session, asset, { signal });
+        // A background preview's read does not wait for sign-in: refused, the refresher sets the version aside.
+        return this.loadOriginal(session, asset, { signal, ...(signal && this.backgroundRenders.has(signal) ? { waitForSignIn: false } : {}) });
       },
       // A photo meant for tiles made at the held size instead, or made without its sharpening: said once the Export dialog, which shows the result, has closed.
       onNote: (note, reduced) => {
@@ -291,6 +299,8 @@ export class RealBackend implements PhotosBackend {
 
   /** Background previews for edits made outside the Edit view, per open library. */
   private readonly refreshers = new Map<LibrarySession, { refresher: PreviewRefresher; stop: () => void }>();
+  /** The signals of the background preview renders: their reads of originals do not wait for sign-in. */
+  private readonly backgroundRenders = new WeakSet<AbortSignal>();
 
   /** The page's side: messages, downloads, whether the Edit view is open (review 10.8: the backend imports no UI). */
   constructor(private readonly host: BackendHost) {}
@@ -300,9 +310,13 @@ export class RealBackend implements PhotosBackend {
   }
 
   private startPreviewRefresh(session: LibrarySession): void {
+    const tokens = this.extras.get(session)?.tokenSource ?? null;
     const refresher = new PreviewRefresher({
       source: session,
-      render: (asset, version, signal) => this.rendererOf(session).renderPreviews(asset, version, signal),
+      render: (asset, version, signal) => {
+        this.backgroundRenders.add(signal);
+        return this.rendererOf(session).renderPreviews(asset, version, signal);
+      },
       store: (versionId, previews) => this.storeEditPreviews(session, versionId, previews),
       isWaiting: (versionId, hash) => this.extras.get(session)?.uploads.isWaiting(versionId, hash) === true,
       // An original that could not be read for now (offline, a busy storage) is tried again later.
@@ -311,6 +325,7 @@ export class RealBackend implements PhotosBackend {
       // The Edit view owns the GPU while it is open.
       isPaused: () => this.host.isEditing(),
       editedHere: (versionId) => this.extras.get(session)?.editedHere.has(versionId) === true,
+      ...(tokens ? { signIn: { isNeeded: () => tokens.signInState() === 'needed', subscribe: (listener: () => void) => tokens.subscribeSignIn(listener) } } : {}),
     });
     const unsubscribeUi = this.host.onEditingChange(() => refresher.refresh());
     refresher.start();
@@ -357,6 +372,9 @@ export class RealBackend implements PhotosBackend {
       signInAdapter(opened.adapter, opened.tokenSource, () => writeRefusal(plain)),
       opened.tokenSource,
     );
+    const failFastAdapter = signInAdapter(opened.adapter, opened.tokenSource, () => writeRefusal(plain), { waitForSignIn: false });
+    // The library as the preview uploads see it: refused for sign-in, an upload is kept on the device (preview-uploads.ts), never waited on.
+    const uploadLibrary = withStorage(plain, failFastAdapter, null);
     const editedHere = new EditedHere();
     const session = guardSession(recordEdits(library, editedHere), (message) => this.host.notify({ message, tone: 'error' }));
     const rootId = kind === 'local-folder' ? await opened.adapter.getRoot().then((r) => r.id, () => null) : null;
@@ -369,7 +387,7 @@ export class RealBackend implements PhotosBackend {
     const stopRenewing = opened.tokenSource ? renewOnClicks(opened.tokenSource) : null;
     const moves = this.startFileMoves(library);
     const uploads = new PreviewUploads({
-      store: (versionId, previews) => storeEditPreviews(library, versionId, previews, caches?.previews ?? null),
+      store: (versionId, previews) => storeEditPreviews(uploadLibrary, versionId, previews, caches?.previews ?? null),
       isCurrent: (versionId, hash) => {
         const version = library.getView().versions.get(versionId);
         return version !== undefined && !version.deleted && cachedRecipeHash(version.recipe) === hash;
@@ -377,7 +395,19 @@ export class RealBackend implements PhotosBackend {
     });
     const onOnline = () => void uploads.retryNow();
     window.addEventListener('online', onOnline);
-    const stopOnline = () => window.removeEventListener('online', onOnline);
+    // Signed in again: the uploads kept for it go at once, not at their next timer.
+    const tokenSource = opened.tokenSource;
+    let signInNeeded = tokenSource?.signInState() === 'needed';
+    const stopSignIn =
+      tokenSource?.subscribeSignIn(() => {
+        const needed = tokenSource.signInState() === 'needed';
+        if (signInNeeded && !needed && uploads.size > 0) void uploads.retryNow();
+        signInNeeded = needed;
+      }) ?? (() => {});
+    const stopOnline = () => {
+      window.removeEventListener('online', onOnline);
+      stopSignIn();
+    };
     this.extras.set(session, {
       kind,
       raw: library,
@@ -391,6 +421,7 @@ export class RealBackend implements PhotosBackend {
       moves,
       uploads,
       stopOnline,
+      failFastAdapter,
       editedHere,
       renderer: this.makeRenderer(session),
       jobs: new Set(),
@@ -755,11 +786,24 @@ export class RealBackend implements PhotosBackend {
     // render, which the originals cache verifies against, so it is read from storage each time.
     if (asset.kind === 'document') {
       const { signal, onProgress } = options;
-      return session.adapter.readContent(developSource(asset).fileId, { ...(signal ? { signal } : {}), ...(onProgress ? { onProgress } : {}) });
+      return this.adapterFor(session, options).readContent(developSource(asset).fileId, { ...(signal ? { signal } : {}), ...(onProgress ? { onProgress } : {}) });
     }
-    const caches = this.extras.get(session)?.caches;
-    if (caches) return caches.originals.readOriginal(session.adapter, asset, options);
-    return session.adapter.readContent(asset.fileId, options.signal ? { signal: options.signal } : {});
+    const extras = this.extras.get(session);
+    const caches = extras?.caches;
+    if (caches) {
+      // One download serves every reader of the original at once, so it never waits for sign-in itself: refused, it
+      // ends for all of them, and each reader that waits does so here and reads again (from the parts already kept),
+      // while a background render's read fails at once. A wait inside the download would hold the background render
+      // with it; a failure inside it, without this, would fail the Edit view that joined it.
+      const read = () => caches.originals.readOriginal(extras.failFastAdapter, asset, options);
+      return options.waitForSignIn === false ? read() : this.withSignIn(session, read, options.signal);
+    }
+    return this.adapterFor(session, options).readContent(asset.fileId, options.signal ? { signal: options.signal } : {});
+  }
+
+  /** The session's storage, or with `waitForSignIn: false` the one that does not wait for sign-in. */
+  private adapterFor(session: LibrarySession, options: LoadOriginalOptions): StorageAdapter {
+    return options.waitForSignIn === false ? (this.extras.get(session)?.failFastAdapter ?? session.adapter) : session.adapter;
   }
 
   pinOriginal(session: LibrarySession, asset: Asset): () => void {

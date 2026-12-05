@@ -573,7 +573,14 @@ entry there and, if it needs one, a case in `EditPanel`.
   (`SignInPrompt`, `useSignInState`), and refuses a write at once while
   the library may not change (`writeRefusal`). A new storage path goes
   through `session.adapter` and needs nothing more; only the library's own
-  sync keeps the plain adapter (it pauses instead). A control
+  sync keeps the plain adapter (it pauses instead), and work nobody is
+  waiting for (the background preview renders, the preview uploads) goes
+  through a second proxy made with `waitForSignIn: false`
+  (`failFastAdapter` in `real-backend.ts`): refused for sign-in it fails
+  at once and is set aside until a token comes (`preview-refresh.ts`),
+  so it never holds its queue behind Reconnect. The originals cache's
+  one shared download goes through that proxy too, and each reader that
+  waits does so around it (`loadOriginal`). A control
   that opens a popup, a file dialog or writes to the clipboard *after
   waiting for something* would lose its click to that, so it sits inside
   a menu or a dialog (both are left alone) or carries

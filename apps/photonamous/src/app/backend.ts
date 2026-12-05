@@ -187,6 +187,8 @@ export function libraryLabel(kind: StorageChoice, label: string): string {
 export interface LoadOriginalOptions {
   readonly signal?: AbortSignal;
   readonly onProgress?: (loadedBytes: number, totalBytes: number | null) => void;
+  /** False: refused for sign-in, the read fails at once instead of waiting for Reconnect (work nobody waits for). */
+  readonly waitForSignIn?: boolean;
 }
 
 /** What the Edit view renders when edits settle. */
