@@ -88,7 +88,7 @@ export function isGroupDefault(recipe: Recipe, group: RecipeGroupId): boolean {
 const ADDED_PATHS: ReadonlySet<string> = new Set(LEAVES.filter((e) => e.leaf.added).map((e) => e.path));
 
 /** Whether `path` (the photo's, or one of an area's own effects) is an added setting at its default. */
-function isUnsetAddedSetting(path: string, value: RecipeLeaf | undefined): boolean {
+export function isUnsetAddedSetting(path: string, value: RecipeLeaf | undefined): boolean {
   if (ADDED_PATHS.size === 0) return false;
   const effect = path.startsWith('areas.') ? AREA_PATH.exec(path)?.[2] : undefined;
   const setting = effect === undefined ? path : effect.startsWith(AREA_FX) ? effect.slice(AREA_FX.length) : null;
@@ -119,8 +119,13 @@ export function recipeHash(recipe: Recipe): string {
 
 function hashRecipe(recipe: Recipe): string {
   const paths = recipeToPaths(recipe);
+  return hashLeaves(paths, (k) => !isUnsetAddedSetting(k, paths[k]));
+}
+
+/** FNV-1a (two lanes) over `paths`' kept leaves, sorted, as `path=json` lines: the hash's one text and arithmetic. */
+export function hashLeaves(paths: Readonly<Record<string, RecipeLeaf>>, keep: (path: string) => boolean): string {
   const text = Object.keys(paths)
-    .filter((k) => !isUnsetAddedSetting(k, paths[k]))
+    .filter(keep)
     .sort()
     .map((k) => `${k}=${JSON.stringify(paths[k])}`)
     .join('\n');

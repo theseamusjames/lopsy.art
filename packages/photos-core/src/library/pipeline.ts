@@ -8,6 +8,7 @@
  */
 
 import { PIPELINE_VERSION, recipeHash, type Recipe } from './recipe';
+import { LEGACY_HASH_PIPELINE, legacyRecipeHash } from './legacy-preview-hash';
 import type { PreviewRef, Version } from './types';
 import { LibraryError } from '../core/errors';
 
@@ -50,8 +51,26 @@ export class NewerPipelineError extends LibraryError {
 export function isPreviewCurrent(preview: PreviewRef | null, version: Version, hash: string = recipeHash(version.recipe)): boolean {
   return (
     preview !== null &&
-    preview.recipeHash === hash &&
     preview.pipeline === PIPELINE_VERSION &&
-    version.recipe.pipeline <= PIPELINE_VERSION
+    version.recipe.pipeline <= PIPELINE_VERSION &&
+    isPreviewHashOf(preview, version.recipe, hash)
   );
+}
+
+/**
+ * Whether a preview stored under `preview.recipeHash` was rendered from
+ * `recipe`: its hash is today's (`hash`, the recipe's `recipeHash`), or,
+ * for a preview rendered by pipeline 1, the hash the recipe had before
+ * 3 Dec 2026 (LEGACY, `legacy-preview-hash.ts`: that change of the hash
+ * changed no pixel). The legacy hash is worked out only when today's does
+ * not match, and once per recipe object. Every reader of a stored
+ * preview's hash asks this, never `===` on its own.
+ */
+export function isPreviewHashOf(
+  preview: Pick<PreviewRef, 'recipeHash' | 'pipeline'>,
+  recipe: Recipe,
+  hash: string = recipeHash(recipe),
+): boolean {
+  if (preview.recipeHash === hash) return true;
+  return preview.pipeline === LEGACY_HASH_PIPELINE && preview.recipeHash === legacyRecipeHash(recipe);
 }
