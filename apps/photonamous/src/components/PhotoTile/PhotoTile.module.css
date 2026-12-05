@@ -8,6 +8,16 @@
   cursor: default;
   user-select: none;
   outline: none;
+  /*
+   * Each tile is a compositing layer of its own, so a change to one (its new
+   * thumbnail, a mark, a tile mounting as the grid scrolls) is rastered as
+   * that tile alone. Without it the grid is one layer, and every change
+   * re-rasters a large stretch of thumbnails on the GPU's one thread, which
+   * the background previews' renders also need: while they catch up, frames
+   * were lost (40 to 100 ms) scrolling. A few MB of GPU memory for a screen
+   * of tiles.
+   */
+  will-change: transform;
 }
 
 .tile:hover {
