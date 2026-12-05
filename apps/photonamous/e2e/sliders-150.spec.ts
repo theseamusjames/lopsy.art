@@ -158,39 +158,39 @@ test.describe('Sliders past 100', () => {
 
   test('Saturation at 150 saturates more than at 100, and stops at −100 below', async ({ page }) => {
     await openPicture(page);
-    const saturation = slider(page, 'Color', 'Saturation');
+    const saturation = slider(page, 'Vibrance & saturation', 'Saturation');
     await expect(saturation).toHaveAttribute('min', '-100');
     await expect(saturation).toHaveAttribute('max', '150');
-    const at100 = await previewChroma(page, await settleAt(page, 'Color', 'Saturation', '100'));
-    const at150 = await previewChroma(page, await settleAt(page, 'Color', 'Saturation', '150'));
+    const at100 = await previewChroma(page, await settleAt(page, 'Vibrance & saturation', 'Saturation', '100'));
+    const at150 = await previewChroma(page, await settleAt(page, 'Vibrance & saturation', 'Saturation', '150'));
     console.log(`Saturation: chroma ${at100.toFixed(2)} at 100, ${at150.toFixed(2)} at 150`);
     expect(at150).toBeGreaterThan(at100 + 2);
-    await type(page, 'Color', 'Saturation', '-150');
-    await expect(readout(page, 'Color', 'Saturation')).toHaveValue('−100');
+    await type(page, 'Vibrance & saturation', 'Saturation', '-150');
+    await expect(readout(page, 'Vibrance & saturation', 'Saturation')).toHaveValue('−100');
     expect(await recipeValue(page, 'color.saturation')).toBe(-100);
   });
 
   test('sliders whose end is a real one still stop at 100', async ({ page }) => {
     await openPicture(page);
     for (const [section, label] of [
-      ['Finish', 'Vignette'],
-      ['Finish', 'Feather'],
-      ['Finish', 'Roughness'],
+      ['Vignette', 'Vignette'],
+      ['Vignette', 'Feather'],
+      ['Grain', 'Roughness'],
       ['Local contrast', 'Haze'],
-      ['Sharpness & noise', 'Color denoise'],
-      ['Sharpness & noise', 'Keep detail'],
+      ['Denoise', 'Color denoise'],
+      ['Denoise', 'Keep detail'],
     ] as const) {
       await expect(slider(page, section, label), label).toHaveAttribute('max', '100');
       await type(page, section, label, '150');
       await expect(readout(page, section, label), label).toHaveValue(/^\+?100$/);
     }
-    await expect(slider(page, 'Finish', 'Vignette')).toHaveAttribute('min', '-100');
-    await type(page, 'Finish', 'Vignette', '-150');
-    await expect(readout(page, 'Finish', 'Vignette')).toHaveValue('−100');
+    await expect(slider(page, 'Vignette', 'Vignette')).toHaveAttribute('min', '-100');
+    await type(page, 'Vignette', 'Vignette', '-150');
+    await expect(readout(page, 'Vignette', 'Vignette')).toHaveValue('−100');
     // Haze adds to −150; Grain and Large details run to 150.
     await type(page, 'Local contrast', 'Haze', '-150');
     await expect(readout(page, 'Local contrast', 'Haze')).toHaveValue('−150');
-    await expect(slider(page, 'Finish', 'Grain')).toHaveAttribute('max', '150');
+    await expect(slider(page, 'Grain', 'Grain')).toHaveAttribute('max', '150');
     await expect(slider(page, 'Local contrast', 'Large details')).toHaveAttribute('min', '-100');
     await expect(slider(page, 'Local contrast', 'Large details')).toHaveAttribute('max', '150');
   });
@@ -220,7 +220,7 @@ test.describe('Sliders past 100', () => {
     for (const [section, label] of [
       ['Tone', 'Shadows'],
       ['White balance', 'Tint'],
-      ['Color', 'Vibrance'],
+      ['Vibrance & saturation', 'Vibrance'],
     ] as const) {
       await type(page, section, label, '-150');
       const box = readout(page, section, label);

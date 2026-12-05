@@ -67,12 +67,12 @@ const DRIVE_SPECS = /\.drive\.spec\.ts$/;
 const OWN_CONFIG_SPECS = [/site\.spec\.ts$/, /roundtrip\.spec\.ts$/, /offline\.spec\.ts$/];
 
 /**
- * The Edit panel's sections start folded, and which ones are open is kept
- * in the browser. The tests run as a user who has opened them all, so a
+ * The Edit panel's tools start folded, and which ones are open is kept
+ * in the browser. The tests run as a user who has opened most of them, so a
  * test of one slider need not unfold its section first; the tests of the
  * folding itself start from empty storage.
  */
-export const EDIT_SECTIONS = ['framing', 'whiteBalance', 'tone', 'curves', 'color', 'colorByHue', 'bwMix', 'colorGrading', 'localContrast', 'detail', 'finish'];
+export const EDIT_SECTIONS = ['framing', 'whiteBalance', 'tone', 'curves', 'vibrance', 'colorByHue', 'bwMix', 'colorGrading', 'localContrast', 'sharpening', 'denoise', 'vignette', 'grain'];
 export function withEditSectionsOpen(...origins: string[]) {
   return {
     cookies: [],

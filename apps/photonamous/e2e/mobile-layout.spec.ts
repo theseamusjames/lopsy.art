@@ -498,13 +498,13 @@ for (const size of PHONES) {
       // Its sections are all open, side by side in a row that scrolls (one column on a phone on its side).
       const panel = edit.getByTestId('edit-panel');
       const tone = panel.getByRole('region', { name: 'Tone', exact: true });
-      const color = panel.getByRole('region', { name: 'Color', exact: true });
+      const color = panel.getByRole('region', { name: 'Vibrance & saturation', exact: true });
       await expect(tone.getByRole('slider', { name: 'Exposure' })).toBeAttached();
       await expect(color.getByRole('slider', { name: 'Saturation' })).toBeAttached();
       // Each is an accordion that starts open, whatever was open last on a wide window.
       const toneHeading = panel.getByRole('button', { name: 'Tone', exact: true });
       await expect(toneHeading).toHaveAttribute('aria-expanded', 'true');
-      await expect(panel.getByRole('button', { name: 'Color', exact: true })).toHaveAttribute('aria-expanded', 'true');
+      await expect(panel.getByRole('button', { name: 'Vibrance & saturation', exact: true })).toHaveAttribute('aria-expanded', 'true');
       const scroll = await panel.evaluate((el) => ({ wide: el.scrollWidth - el.clientWidth, tall: el.scrollHeight - el.clientHeight }));
       if (isUpright) {
         expect(scroll.wide).toBeGreaterThan(300);
@@ -547,7 +547,7 @@ for (const size of PHONES) {
       // A section folds by itself, to its heading, and opens again; the others stay as they are.
       await toneHeading.click();
       await expect(toneHeading).toHaveAttribute('aria-expanded', 'false');
-      await expect(panel.getByRole('button', { name: 'Color', exact: true })).toHaveAttribute('aria-expanded', 'true');
+      await expect(panel.getByRole('button', { name: 'Vibrance & saturation', exact: true })).toHaveAttribute('aria-expanded', 'true');
       await toneHeading.click();
       await expect(toneHeading).toHaveAttribute('aria-expanded', 'true');
 

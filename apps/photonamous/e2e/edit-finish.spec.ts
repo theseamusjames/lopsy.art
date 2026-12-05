@@ -1,14 +1,17 @@
 import { expect, test, type Page } from './test';
 import { imageStats, openGeneratedImage, openHarness, waitForReady } from './harness';
+import { openTool } from './edit-panel';
+
+const VIGNETTE_SLIDERS = ['Vignette', 'Midpoint', 'Roundness', 'Feather'];
 
 /**
- * Finish group (spec 5.4): vignette shape and grain. Grain is seeded per
+ * The Finish group (spec 5.4): Vignette, its shape, and Grain. Grain is seeded per
  * photo, so two exports of the same photo have exactly the same grain.
  */
 
 async function setValue(page: Page, label: string, value: string): Promise<void> {
+  await openTool(page, VIGNETTE_SLIDERS.includes(label) ? 'Vignette' : 'Grain');
   const readout = page.getByLabel(`${label} value`);
-  if (!(await readout.isVisible())) await page.getByRole('button', { name: 'Finish', exact: true }).click();
   await readout.fill(value);
   await readout.press('Enter');
 }
