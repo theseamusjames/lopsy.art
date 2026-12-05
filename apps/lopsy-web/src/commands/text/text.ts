@@ -130,7 +130,7 @@ const boxSpec = {
 export const textAdd = defineCommand({
   id: 'text.add',
   summary:
-    'Adds a text layer as the Text tool does: a click at (x, y) for point text, or a drag for box text, then `text` typed (\\n starts a new line, as Enter does) and committed, as Tab does. It uses the current Text options, font and foreground colour (tool.set, text.set-font, color.set). Two history steps ("Add Text Layer", "Text"); the layer is named after its text. Refused while text is being edited and where a click at (x, y) would edit an existing text layer instead (use text.edit). Returns the new layer\'s id and name, and fontLoaded. ' + FONT_WAIT_NOTE + gestureNote('the Text tool'),
+    'Adds a text layer as the Text tool does: a click at (x, y) for point text, or a drag for box text, then `text` typed (\\n starts a new line, as Enter does) and committed, as Tab does. It uses the current Text options, font and foreground colour (tool.set, text.set-font, color.set). One history step ("Add Text Layer"); the layer is named after its text. Refused while text is being edited and where a click at (x, y) would edit an existing text layer instead (use text.edit). Returns the new layer\'s id and name, and fontLoaded. ' + FONT_WAIT_NOTE + gestureNote('the Text tool'),
   surface: 'document',
   params: {
     x: coordinateSpec('Document x of the click, (0,0) at the top-left: the text\'s anchor.'),

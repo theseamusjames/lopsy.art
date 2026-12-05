@@ -46,6 +46,11 @@ export interface HistorySlice {
    */
   pushHistory: (label?: string, before?: LayerHistoryBefore) => void;
   pushPrebuiltSnapshot: (snapshot: HistorySnapshot) => void;
+  /**
+   * Record the deferred entry (a new text layer's "Add Text Layer") as the
+   * edit's only row, with no row of its own after it (#1971).
+   */
+  recordDeferredHistory: () => void;
   pushHistoryMetadata: (label: string) => void;
   /**
    * Build the entry `pushHistoryMetadata(label)` would push now, without
@@ -706,6 +711,11 @@ export const createHistorySlice: SliceCreator<HistorySlice> = (set, get) => ({
       isDirty: true,
       renderVersion: state.renderVersion + 1,
     });
+  },
+
+  recordDeferredHistory: () => {
+    recordDeferredEntry(set, get);
+    set({ renderVersion: get().renderVersion + 1 });
   },
 
   pushHistoryMetadata: (label: string) => {

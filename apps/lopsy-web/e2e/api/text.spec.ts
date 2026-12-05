@@ -149,7 +149,7 @@ test.describe('the text commands against the Text tool', () => {
     expect(results).toEqual([{ id: expect.any(String), name: 'Hello', fontLoaded: true }]);
     expect(props[1]).toEqual(props[0]);
     expect(props[1]?.[0]).toMatchObject({ name: 'Hello', text: 'Hello', width: null });
-    expect(after.history.undo).toEqual(['New Document', 'Add Text Layer', 'Text']);
+    expect(after.history.undo).toEqual(['New Document', 'Add Text Layer']);
   });
 
   test('text.add with a line break matches Enter between typed lines', async ({ page }) => {
@@ -224,7 +224,7 @@ test.describe('the text commands against the Text tool', () => {
     expect(props[1]).toEqual(props[0]);
     expect(props[1]?.[0]).toMatchObject({ fontFamily: 'Montserrat, sans-serif', fontWeight: 700, fontSize: 40 });
     expect(renders[1]).toBe(renders[0]);
-    expect(after.history.undo).toEqual(['New Document', 'Add Text Layer', 'Text']);
+    expect(after.history.undo).toEqual(['New Document', 'Add Text Layer']);
   });
 
   test('text.edit matches a click inside the text, Cmd+A, typing and Tab', async ({ page }) => {
@@ -250,7 +250,7 @@ test.describe('the text commands against the Text tool', () => {
     });
     expect(props[1]).toEqual(props[0]);
     expect(props[1]?.[0]).toMatchObject({ name: 'Goodbye', text: 'Goodbye' });
-    expect(after.history.undo).toEqual(['New Document', 'Add Text Layer', 'Text', 'Text']);
+    expect(after.history.undo).toEqual(['New Document', 'Add Text Layer', 'Text']);
   });
 
   test('text.style matches the options bar Size and Align with the text layer active', async ({ page }) => {
@@ -276,7 +276,7 @@ test.describe('the text commands against the Text tool', () => {
     });
     expect(props[1]).toEqual(props[0]);
     expect(props[1]?.[0]).toMatchObject({ fontSize: 48, textAlign: 'center' });
-    expect(after.history.undo).toEqual(['New Document', 'Add Text Layer', 'Text', 'Text', 'Text']);
+    expect(after.history.undo).toEqual(['New Document', 'Add Text Layer', 'Text', 'Text']);
   });
 });
 
@@ -343,7 +343,7 @@ test.describe('the Text panel and the text colour control, and text.style and te
     });
     expect(extras[1]).toEqual(extras[0]);
     expect(extras[1]?.[0]).toMatchObject({ lineHeight: 2.2, letterSpacing: 6.5, paragraphSpacing: 12 });
-    expect(api.history.undo).toEqual(['New Document', 'Add Text Layer', 'Text', 'Text', 'Text', 'Text']);
+    expect(api.history.undo).toEqual(['New Document', 'Add Text Layer', 'Text', 'Text', 'Text']);
   });
 
   test('text.set-color matches a hex typed into the options bar\'s Text color picker, and leaves the foreground alone', async ({ page }) => {
@@ -374,7 +374,7 @@ test.describe('the Text panel and the text colour control, and text.style and te
     expect(extras[1]).toEqual(extras[0]);
     expect(extras[1]?.[0]?.color).toEqual({ r: 42, g: 157, b: 143, a: 1 });
     expect(api.editor.foreground).toEqual({ r: 0, g: 0, b: 0, a: 1 });
-    expect(api.history.undo).toEqual(['New Document', 'Add Text Layer', 'Text', 'Text']);
+    expect(api.history.undo).toEqual(['New Document', 'Add Text Layer', 'Text']);
   });
 });
 
@@ -466,6 +466,6 @@ test.describe('the text commands on their own', () => {
     expect((await runError(page, { op: 'text.style', layer: 'Hello', options: { fontSize: 30 } })).code).toBe('refused');
     expect(await runError(page, { op: 'text.set-color', layer: 'Hello', color: '#ff0000' })).toEqual({ code: 'refused', message: 'Text is being edited: commit it first (for example with tool.select).' });
     await page.keyboard.press('Escape');
-    expect(await historyLabels(page)).toEqual(['New Document', 'Add Text Layer', 'Text']);
+    expect(await historyLabels(page)).toEqual(['New Document', 'Add Text Layer']);
   });
 });

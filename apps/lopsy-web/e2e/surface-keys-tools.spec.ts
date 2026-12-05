@@ -818,7 +818,7 @@ test.describe('Unmodified keys and zoom (characterization)', () => {
       expect(s.orderNames).toEqual(['Background', 'Layer 1', 'Hi', 'Project']);
       expect(layerByName(s, 'Hi').type).toBe('text');
       expect((await layerExtras(page, text)).text).toBe('Hi');
-      expect(await historyLabels(page)).toEqual(['New Document', 'Add Text Layer', 'Text']);
+      expect(await historyLabels(page)).toEqual(['New Document', 'Add Text Layer']);
       expect(await toasts(page)).toEqual([]);
     });
   }

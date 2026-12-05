@@ -78,9 +78,7 @@ test('undo after text commit removes the text layer', async ({ page }) => {
 
   await page.screenshot({ path: 'e2e/screenshots/text-undo-01-committed.png' });
 
-  // Undo twice: once for "Text" commit, once for "Add Text Layer"
-  await undo(page);
-  await page.waitForTimeout(300);
+  // One undo for the whole new text layer (#1971).
   await undo(page);
   await page.waitForTimeout(300);
 

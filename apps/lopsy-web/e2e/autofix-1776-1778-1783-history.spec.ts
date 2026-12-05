@@ -101,17 +101,16 @@ test.describe('#1783 — an empty text session leaves no history', () => {
     });
   }
 
-  test('a committed new text still records Add Text Layer and Text', async ({ page }) => {
+  test('a committed new text records one Add Text Layer step', async ({ page }) => {
     const before = await stacks(page);
     await clickText(page, [400, 150]);
     await page.keyboard.type('Hi');
     await page.keyboard.press('Tab');
     await page.waitForTimeout(300);
     const after = await stacks(page);
-    expect(after.undo.slice(before.undo.length)).toEqual(['Add Text Layer', 'Text']);
+    expect(after.undo.slice(before.undo.length)).toEqual(['Add Text Layer']);
     expect(after.redo).toBe(0);
 
-    await page.keyboard.press('Control+z');
     await page.keyboard.press('Control+z');
     await page.waitForTimeout(300);
     expect((await stacks(page)).layers.some((l) => l.type === 'text')).toBe(false);
