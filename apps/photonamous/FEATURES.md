@@ -199,15 +199,31 @@ is `docs/photonamous-spec.md`; running and setup are in
   rendered here). A photo just imported is kept in the originals cache,
   so an import with a preset renders without downloading it back. The
   **Saving and storage** panel shows "N previews to update", counting
-  those rendering, waiting their turn and left to another device. A new
+  those rendering, waiting their turn and left to another device, and
+  beside it how many are to be tried again, made and waiting to be
+  stored, or could not be updated. A new
   version with the same edit as another shows that one's preview at once.
-  Until a tile's picture has caught up with its edits a turning ring sits
-  in the middle of it (named "Updating"), from the moment the edit lands.
+  From the moment the edit lands, a tile whose picture is behind its
+  edits says so: a turning ring in the middle (named "Updating") while
+  its photo is rendering or is next in line, and otherwise its old
+  picture with a quiet clock-back mark among its badges (named "Preview
+  out of date", its tooltip saying why it waits). A render that failed
+  shows a "Not updated" mark, a button whose name and tooltip say why
+  and which says it again in a message when pressed.
   Offline, or while the storage cannot be reached, rendered previews
   (the Edit view's and these) wait on the device and are stored when it
-  answers again (when the browser is back online, and on a timer that
-  backs off), at most 200 versions' worth; a render that could not read
-  its original for now is tried again later, not marked failed.
+  answers again (when the browser is back online, when Google Drive is
+  signed in again, and on a timer that backs off), at most 200 versions'
+  worth; a render that could not read its original for now is tried
+  again later (after 30 seconds, 2 minutes, then every 10 minutes), its
+  tile marked "Not updated" meanwhile. Once Google's sign-in has run
+  out, background renders and uploads do not wait for Reconnect: each
+  one that needs Google Drive is set aside at once (its tile out of
+  date), the rest go on (a photo whose original is on this device, one
+  that can show another version's preview), the panel says first how
+  many previews wait for Google Drive sign-in, and one Reconnect sets
+  them all going again. What you open yourself (a photo in Edit, an
+  export) still waits for Reconnect and then carries on.
 - **Stacks.** With **Group bursts** on, shots taken in quick succession
   show as one tile; its badge shows or folds the rest. Lopsy documents
   made from a photo are stacked behind it the same way, behind a
