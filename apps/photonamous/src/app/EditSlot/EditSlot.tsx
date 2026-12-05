@@ -230,6 +230,8 @@ export function EditSlot({ assetId, versionId, onClose }: EditSlotProps) {
         onGoTo={onGoTo}
         writeRefusal={writeRefusal}
         onClose={onClose}
+        closeLabel="Library"
+        closeDescription="Back to the library"
         isUnderAppHeader
         onEditInLopsy={() => openInLopsy(library, assetId, versionId)}
         editInLopsyUnavailable={lopsyRefusalHere(asset)}

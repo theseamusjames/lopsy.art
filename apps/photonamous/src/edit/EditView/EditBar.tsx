@@ -30,7 +30,14 @@ export function EditBar() {
   const Bar = isUnderAppHeader ? 'section' : 'header';
   const hasLeftColumn = left.sections.length > 0 && !session.isMobile;
   const backButton = (
-    <button type="button" className={styles.toolButton} onClick={() => void session.close()} aria-disabled={isBusy || undefined}>
+    <button
+      type="button"
+      className={styles.toolButton}
+      aria-label={props.closeDescription}
+      title={props.closeDescription ? `${props.closeDescription} (Esc)` : undefined}
+      onClick={() => void session.close()}
+      aria-disabled={isBusy || undefined}
+    >
       <ArrowLeft size={16} aria-hidden />
       <span>{closeLabel}</span>
     </button>

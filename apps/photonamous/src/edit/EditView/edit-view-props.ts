@@ -94,6 +94,8 @@ export interface EditViewProps {
   readonly onDone?: (renderPng16: () => Promise<ArrayBuffer>, recipe: Recipe) => void;
   /** The leave button's words; 'Back' by default. */
   readonly closeLabel?: string;
+  /** Where the leave button goes, in full, as its name and tooltip ("Back to the library"); its words otherwise. */
+  readonly closeDescription?: string;
   /**
    * The app's own header is on screen above this view (the library's Edit
    * view). This view's bar of tools is then a named region of the page,
