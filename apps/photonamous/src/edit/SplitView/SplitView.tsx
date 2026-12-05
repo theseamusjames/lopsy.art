@@ -25,6 +25,11 @@ export interface SplitViewProps {
   readonly isSwapped: boolean;
   /** Double-clicking the divider, or Enter on it, asks for the sides to swap. */
   readonly onSwap: () => void;
+  /**
+   * Not drawn for a moment (a peek at Before, held `\`): kept in the page,
+   * so the divider has focus back when it shows again.
+   */
+  readonly isHidden?: boolean;
 }
 
 /**
@@ -32,7 +37,7 @@ export interface SplitViewProps {
  * image (the right, swapped), split by a divider that drags, or moves with
  * the arrow keys. Double-clicking the divider, or Enter, swaps the sides.
  */
-export function SplitView({ imageBox, beforeSrc, at, onChange, isSwapped, onSwap }: SplitViewProps) {
+export function SplitView({ imageBox, beforeSrc, at, onChange, isSwapped, onSwap, isHidden = false }: SplitViewProps) {
   const descriptionId = useId();
 
   // A press on the divider, a drag once it has moved past the slop; the stage's place is read at the press.
@@ -73,12 +78,12 @@ export function SplitView({ imageBox, beforeSrc, at, onChange, isSwapped, onSwap
   return (
     <>
       {beforeSrc && (
-        <img className={styles.before} style={vars} src={beforeSrc} alt="" data-testid="split-before" data-side={beforeSide} draggable={false} />
+        <img className={styles.before} style={vars} src={beforeSrc} alt="" data-testid="split-before" data-side={beforeSide} draggable={false} hidden={isHidden} />
       )}
-      <span className={styles.labelLeft} style={vars} data-testid="split-label-left">
+      <span className={styles.labelLeft} style={vars} data-testid="split-label-left" hidden={isHidden}>
         {isSwapped ? 'After' : 'Before'}
       </span>
-      <span className={styles.labelRight} style={vars} data-testid="split-label-right">
+      <span className={styles.labelRight} style={vars} data-testid="split-label-right" hidden={isHidden}>
         {isSwapped ? 'Before' : 'After'}
       </span>
       <span id={descriptionId} className="sr-only">
@@ -98,6 +103,7 @@ export function SplitView({ imageBox, beforeSrc, at, onChange, isSwapped, onSwap
         title={`${SWAP_HINT} before and after`}
         data-testid="split-divider"
         data-before-side={beforeSide}
+        hidden={isHidden}
         onPointerDown={handlePointerDown}
         {...press.handlers}
         onDoubleClick={() => onSwap()}

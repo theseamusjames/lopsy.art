@@ -1,4 +1,4 @@
-import { expect, test } from './test';
+import { expect, test, type Page } from './test';
 import { settledPreview, fullSizeLoads, imageStats, isAtFullSize, openGeneratedImage, openHarness, previewCount, raiseExposure, waitForFullSize, waitForPreview, waitForReady } from './harness';
 
 test.describe('Edit view on a JPEG', () => {
@@ -74,6 +74,54 @@ test.describe('Edit view on a JPEG', () => {
     await expect(page.getByRole('slider', { name: 'Exposure' })).toBeDisabled();
     await before.click();
     await expect(before).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  test('Before and Split are one or the other, never both', async ({ page }) => {
+    await expectBeforeOrSplit(page);
+  });
+
+  test('holding \\ peeks at Before over Split, and Split is back when it is let go', async ({ page }) => {
+    const bar = page.getByRole('group', { name: 'View' });
+    const before = bar.getByRole('button', { name: 'Before', exact: true });
+    const split = bar.getByRole('button', { name: 'Split', exact: true });
+    const canvas = page.getByTestId('edit-canvas');
+    const divider = page.getByTestId('split-divider');
+    const exposure = page.getByRole('slider', { name: 'Exposure' });
+
+    await split.click();
+    await expect(divider).toBeVisible();
+    // The divider has focus as the peek starts: it has it back after.
+    await divider.focus();
+    await page.keyboard.down('\\');
+    await expect(canvas).toHaveAttribute('aria-label', /without its edits \(Before\)$/);
+    await expect(divider).toBeHidden();
+    await expect(page.getByTestId('split-before')).toBeHidden();
+    await expect(exposure).toBeDisabled();
+    // A peek switches nothing: Split stays on, Before off.
+    await expect(split).toHaveAttribute('aria-pressed', 'true');
+    await expect(before).toHaveAttribute('aria-pressed', 'false');
+    await page.keyboard.up('\\');
+    await expect(divider).toBeVisible();
+    await expect(divider).toBeFocused();
+    await expect(canvas).toHaveAttribute('aria-label', /before and after side by side$/);
+    await expect(exposure).toBeEnabled();
+    await expect(split).toHaveAttribute('aria-pressed', 'true');
+
+    // With Before on, a peek leaves it on; with neither on, it leaves neither.
+    await before.click();
+    await expect(split).toHaveAttribute('aria-pressed', 'false');
+    await page.keyboard.down('\\');
+    await page.keyboard.up('\\');
+    await expect(before).toHaveAttribute('aria-pressed', 'true');
+    await expect(divider).toHaveCount(0);
+    await before.click();
+    await page.keyboard.down('\\');
+    await expect(exposure).toBeDisabled();
+    await expect(divider).toHaveCount(0);
+    await page.keyboard.up('\\');
+    await expect(exposure).toBeEnabled();
+    await expect(before).toHaveAttribute('aria-pressed', 'false');
+    await expect(split).toHaveAttribute('aria-pressed', 'false');
   });
 
   test('the bar under the photo: a zoom level to type in, Fit and Full', async ({ page }) => {
@@ -574,5 +622,74 @@ test.describe('Edit view on a photo larger than its working image', () => {
     const scale = 400 / 45;
     expect(Math.abs(full.panX - -300 * scale)).toBeLessThan(2);
     expect(Math.abs(full.panY - -200 * scale)).toBeLessThan(2);
+  });
+});
+
+/**
+ * Before and Split from the bar under the photo: switching one on switches
+ * the other off, and each switches off alone. `hasPanel`: the Edit panel's
+ * sliders are on the page (not on a phone, whose panel is a closed drawer),
+ * and are checked to follow Before.
+ */
+async function expectBeforeOrSplit(page: Page, hasPanel = true): Promise<void> {
+  const bar = page.getByRole('group', { name: 'View' });
+  const before = bar.getByRole('button', { name: 'Before', exact: true });
+  const split = bar.getByRole('button', { name: 'Split', exact: true });
+  const canvas = page.getByTestId('edit-canvas');
+  const divider = page.getByTestId('split-divider');
+  const slider = page.getByRole('slider', { name: 'Exposure' });
+  const exposure = {
+    toBeEnabled: async () => (hasPanel ? expect(slider).toBeEnabled() : undefined),
+    toBeDisabled: async () => (hasPanel ? expect(slider).toBeDisabled() : undefined),
+  };
+  const pressed = async () => [await before.getAttribute('aria-pressed'), await split.getAttribute('aria-pressed')];
+
+  // Before on, then Split: only Split.
+  await before.click();
+  await expect(canvas).toHaveAttribute('aria-label', /without its edits \(Before\)$/);
+  await split.click();
+  await expect(split).toHaveAttribute('aria-pressed', 'true');
+  expect(await pressed()).toEqual(['false', 'true']);
+  await expect(divider).toBeVisible();
+  await expect(canvas).toHaveAttribute('aria-label', /before and after side by side$/);
+  // The photo is the edit beside the before side, not Before: the edit's controls are back.
+  await exposure.toBeEnabled();
+
+  // Split on, then Before: only Before.
+  await before.click();
+  await expect(before).toHaveAttribute('aria-pressed', 'true');
+  expect(await pressed()).toEqual(['true', 'false']);
+  await expect(divider).toHaveCount(0);
+  await expect(canvas).toHaveAttribute('aria-label', /without its edits \(Before\)$/);
+  await exposure.toBeDisabled();
+
+  // Each still switches off alone, to neither.
+  await before.click();
+  await expect(before).toHaveAttribute('aria-pressed', 'false');
+  expect(await pressed()).toEqual(['false', 'false']);
+  await exposure.toBeEnabled();
+  await split.click();
+  await expect(divider).toBeVisible();
+  expect(await pressed()).toEqual(['false', 'true']);
+  await split.click();
+  await expect(split).toHaveAttribute('aria-pressed', 'false');
+  expect(await pressed()).toEqual(['false', 'false']);
+  await expect(divider).toHaveCount(0);
+  await expect(canvas).not.toHaveAttribute('aria-label', /Before|side by side/);
+}
+
+test.describe('Before and Split in a phone-sized window', () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+
+  test('are one or the other there too', async ({ page }) => {
+    await openHarness(page);
+    await openGeneratedImage(page);
+    await waitForReady(page);
+    // The bar under the photo is there, Before and Split in it, on the screen.
+    await expect(page.getByRole('group', { name: 'View' }).getByRole('button', { name: 'Split', exact: true })).toBeInViewport();
+    await expectBeforeOrSplit(page, false);
+    await page.getByRole('group', { name: 'View' }).getByRole('button', { name: 'Split', exact: true }).click();
+    await expect(page.getByTestId('split-divider')).toBeVisible();
+    await page.screenshot({ path: test.info().outputPath('phone-split.png') });
   });
 });

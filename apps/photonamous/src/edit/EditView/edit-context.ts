@@ -24,6 +24,7 @@ import type { PhotoLoadStatus } from '../LoadStatus/photo-load-status';
 import type { SliderReadout } from '../EditSlider/EditSlider';
 import type { HueField } from '../targeted-adjust';
 import type { PhotoTool, PhotoToolEvent } from '../photo-tool';
+import type { CompareMode, CompareView } from '../compare-view';
 import type { DocumentSize } from '../stage-point';
 import type { StillCurrent } from '../use-photo-task';
 import type { PhotoStateUpdate } from '../use-photo-state';
@@ -147,7 +148,11 @@ export interface EditSession {
     readonly setRoom: (px: number) => void;
   };
   readonly setGuidesRoom: (px: number) => void;
-  readonly isSplit: boolean;
+  /** Before and Split, one or the other (compare-view.ts), and their buttons. */
+  readonly compare: {
+    readonly view: CompareView;
+    readonly toggle: (mode: Exclude<CompareMode, 'none'>) => void;
+  };
 
   readonly panel: {
     readonly open: EditPanelId | null;

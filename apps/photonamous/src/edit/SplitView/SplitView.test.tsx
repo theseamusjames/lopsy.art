@@ -178,4 +178,18 @@ describe('SplitView', () => {
     expect(sides(host)).toEqual(['Before', 'After', 'left']);
     expect(divider.getAttribute('aria-valuenow')).toBe('48');
   });
+
+  it('hidden for a peek at Before, keeps its elements and its place', () => {
+    const view = (isHidden: boolean) => (
+      <SplitView imageBox={{ left: 0, top: 0, width: 200, height: 100 }} beforeSrc="before.jpg" at={0.3} onChange={() => {}} isSwapped={false} onSwap={() => {}} isHidden={isHidden} />
+    );
+    const host = mount(view(true));
+    const divider = get(host, 'split-divider');
+    for (const id of ['split-divider', 'split-before', 'split-label-left', 'split-label-right']) expect(get(host, id).hidden).toBe(true);
+    act(() => root?.render(view(false)));
+    // The same element, so focus it had before the peek can come back to it.
+    expect(get(host, 'split-divider')).toBe(divider);
+    for (const id of ['split-divider', 'split-before', 'split-label-left', 'split-label-right']) expect(get(host, id).hidden).toBe(false);
+    expect(divider.getAttribute('aria-valuenow')).toBe('30');
+  });
 });
