@@ -31,8 +31,12 @@ const BAND_COLOURS: Readonly<Record<HueBand, string>> = {
 
 const NEUTRAL_COLOUR = '#8a8a8a';
 
-/** A share smaller than this is left off the bar and its words: a sliver nobody could see. */
-const LEAST_SHARE = 0.005;
+/**
+ * A share smaller than this is left off the bar and its words: a few stray
+ * pixels. Anything above it is drawn at least 3 px tall (HueBar), so a
+ * small but real share, the red of a sign in a street, shows.
+ */
+const LEAST_SHARE = 0.0005;
 
 /**
  * The bar's segments from the engine's nine shares (the eight bands, red to
@@ -49,9 +53,10 @@ export function hueBarSegments(shares: ArrayLike<number> | null): readonly HueBa
   return all.filter((s) => s.share >= LEAST_SHARE);
 }
 
-/** A segment's share as it is said: whole percent, at least 1. */
+/** A segment's share as it is said: whole percent, or "under 1 %" for less than half of one. */
 function percent(share: number): string {
-  return `${Math.max(1, Math.round(share * 100))} %`;
+  const whole = Math.round(share * 100);
+  return whole < 1 ? 'under 1 %' : `${whole} %`;
 }
 
 /** What the bar says, a segment a line ("Orange 31 %"), for its tooltip and its description. */

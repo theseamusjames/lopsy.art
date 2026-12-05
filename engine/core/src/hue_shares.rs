@@ -83,4 +83,20 @@ mod tests {
         assert!((s[LEN - 1] - 1.0 / 3.0).abs() < 1e-5);
         assert_eq!(hue_shares_from_rgba8(&[]), [0.0; LEN]);
     }
+
+    #[test]
+    fn red_and_magenta_either_side_of_the_wrap_are_their_own_bands() {
+        // Red (index 0) sits just above 0°, magenta (7) just below 360°: neither falls into a neighbour or nowhere.
+        assert!(hue_shares_from_rgba8(&pixels(&[[255, 0, 0, 255]]))[0] > 0.9);
+        assert!(hue_shares_from_rgba8(&pixels(&[[180, 40, 40, 255]]))[0] > 0.9);
+        assert!(hue_shares_from_rgba8(&pixels(&[[255, 0, 255, 255]]))[7] > 0.9);
+        assert!(hue_shares_from_rgba8(&pixels(&[[128, 0, 128, 255]]))[7] > 0.9);
+        // A pink between them is split across the wrap, red and magenta, and nothing else.
+        let pink = hue_shares_from_rgba8(&pixels(&[[255, 0, 128, 255]]));
+        assert!(pink[0] > 0.3 && pink[7] > 0.3, "{pink:?}");
+        assert!((pink[0] + pink[7] - 1.0).abs() < 1e-5, "{pink:?}");
+        // A mix: half red, a quarter magenta, a quarter grey.
+        let mix = hue_shares_from_rgba8(&pixels(&[[255, 0, 0, 255], [255, 0, 0, 255], [255, 0, 255, 255], [128, 128, 128, 255]]));
+        assert!(mix[0] > 0.45 && mix[7] > 0.24 && (mix[LEN - 1] - 0.25).abs() < 1e-5, "{mix:?}");
+    }
 }

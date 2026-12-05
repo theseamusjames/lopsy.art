@@ -1,4 +1,4 @@
-/* The histogram's place on the hidden column's rail: a 31 × 113 px bar inside the 47 × 129 px band. */
+/* The histogram's place on the hidden column's rail: a 31 × 133 px bar inside the 47 × 149 px band. */
 .hueBar {
   display: flex;
   width: 100%;
@@ -29,9 +29,10 @@
   background: var(--color-bg-primary);
 }
 
+/* By its share, but never thinner than 3 px: a band that is there can be seen. */
 .segment {
   flex: var(--share) 1 0;
-  min-height: 1px;
+  min-height: 3px;
   background: var(--colour);
 }
 
