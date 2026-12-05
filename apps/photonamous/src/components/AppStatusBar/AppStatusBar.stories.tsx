@@ -1,5 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { StatusBarContent } from './AppStatusBar';
+import { ExportStatusNote } from '../ExportStatus/ExportStatus';
+import { exportStatusWords } from '../ExportStatus/export-status-text';
 
 const meta: Meta<typeof StatusBarContent> = {
   component: StatusBarContent,
@@ -42,5 +44,34 @@ export const Hdr: Story = {
     isEditing: true,
     editSizes: { photo: { width: 6240, height: 4160 }, working: { width: 3072, height: 2045 } },
     status: { renderer: 'wgpu', isEightBit: false, display: { isDisplayP3: true, isHdr: true }, isScreenHdr: true, isHdrView: true },
+  },
+};
+
+/** An export under way with its dialog closed, first at the right; a press opens the dialog on it. */
+export const Exporting: Story = {
+  args: {
+    selectedCount: 50,
+    exportNote: (
+      <ExportStatusNote
+        words={exportStatusWords({ total: 50, done: 11, failures: [], stopped: 0, finished: false }, 'library')}
+        onOpen={() => {}}
+        onDismiss={() => {}}
+      />
+    ),
+  },
+};
+
+/** How a stopped export ended, until the dialog has shown it or it is dismissed; in the Edit view too. */
+export const ExportStopped: Story = {
+  args: {
+    isEditing: true,
+    editSizes: { photo: { width: 6240, height: 4160 }, working: { width: 3072, height: 2045 } },
+    exportNote: (
+      <ExportStatusNote
+        words={exportStatusWords({ total: 50, done: 6, failures: [], stopped: 44, finished: true }, 'library')}
+        onOpen={() => {}}
+        onDismiss={() => {}}
+      />
+    ),
   },
 };

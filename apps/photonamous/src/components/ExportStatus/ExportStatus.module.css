@@ -1,0 +1,92 @@
+/* No box of its own: the note is an item of the bar (or the header) it sits in. */
+.frame {
+  display: contents;
+}
+
+.note {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  flex: none;
+}
+
+.note[hidden] {
+  display: none;
+}
+
+/* Reads as one of the bar's items, and is a button: the hover and the focus ring say so. */
+.open {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: 24px;
+  padding: 0 var(--space-1);
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text-secondary);
+  font-family: var(--font-ui);
+  font-size: var(--font-size-xs);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.open:hover {
+  background: var(--color-bg-hover);
+  color: var(--color-text-primary);
+}
+
+.open:focus-visible {
+  outline: 2px solid var(--ph-focus-ring);
+  outline-offset: -2px;
+}
+
+/* How far it got: a short track that fills from the left. Drawn again only when a photo is done. */
+.track {
+  position: relative;
+  width: 32px;
+  height: 4px;
+  border-radius: var(--radius-round);
+  background: var(--color-border-strong);
+  overflow: hidden;
+}
+
+.fill {
+  position: absolute;
+  inset: 0;
+  background: var(--color-accent);
+  transform-origin: left;
+}
+
+.icon {
+  display: inline-flex;
+}
+
+/* An export that ended with failures: the icon carries the colour, the words stay readable. */
+.note[data-kind='failed'] .icon {
+  color: var(--color-error);
+}
+
+.note[data-kind='failed'] .open,
+.note[data-kind='stopped'] .open {
+  color: var(--color-text-primary);
+}
+
+.note[data-kind='done'] .icon {
+  color: var(--color-success);
+}
+
+/* The widest count and the words shown share one cell: the room never changes as the count goes up. */
+.words {
+  display: inline-grid;
+  font-variant-numeric: tabular-nums;
+}
+
+.room,
+.shown {
+  grid-area: 1 / 1;
+}
+
+.room {
+  visibility: hidden;
+}

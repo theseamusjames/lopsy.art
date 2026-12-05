@@ -14,6 +14,7 @@ import { ImportButton } from '../ImportButton/ImportButton';
 import { HeaderMenu } from '../HeaderMenu/HeaderMenu';
 import { Popover } from '../Popover/Popover';
 import { SyncPanel } from '../SyncPanel/SyncPanel';
+import { ExportStatus, useIsExportNoteShown } from '../ExportStatus/ExportStatus';
 import { ShortcutHelp } from '../ShortcutHelp/ShortcutHelp';
 import { Wordmark } from '../Wordmark/Wordmark';
 import { describeSync } from '../SyncPanel/sync-words';
@@ -37,6 +38,8 @@ export function Header() {
   const syncButton = useRef<HTMLButtonElement>(null);
   const helpAnchor = useRef<HTMLDivElement>(null);
   const isMobile = useIsMobile();
+  // On a phone the export's note takes the room of the saving state's words.
+  const isExportNoted = useIsExportNoteShown();
 
   // A phone has no shortcut list: one left open as the window became a phone's closes.
   useEffect(() => {
@@ -127,12 +130,14 @@ export function Header() {
   // A phone: the wordmark, the saving state, and one button for everything else. The header stays one line, since the Edit view is laid under it.
   if (isMobile) {
     return (
-      <header className={styles.header} data-mobile data-crowded={isLockLost || needsReconnect || undefined}>
+      <header className={styles.header} data-mobile data-crowded={isLockLost || needsReconnect || isExportNoted || undefined}>
         <div className={styles.identity}>
           <Wordmark size="header" />
         </div>
 
         <div className={styles.actions}>
+          {/* A phone has no status bar: an export going on with its dialog closed is said here. */}
+          <ExportStatus variant="header" />
           {syncControl}
           {isLockLost && (
             <span className={styles.lost} role="alert">
