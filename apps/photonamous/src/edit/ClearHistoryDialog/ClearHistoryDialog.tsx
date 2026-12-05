@@ -1,5 +1,6 @@
 import { Button } from '@lopsy/ui/Button';
 import { Modal } from '../../components/Modal/Modal';
+import styles from './ClearHistoryDialog.module.css';
 
 /** The History menu's two actions, each asked about first. */
 export type ClearHistoryAction = 'revert' | 'reset';
@@ -58,7 +59,7 @@ export function ClearHistoryDialog({ action, onConfirm, onClose }: ClearHistoryD
       }
     >
       <p>{does}</p>
-      <p>Other versions of this photo are not changed. This cannot be undone.</p>
+      <p className={styles.final}>Other versions of this photo are not changed. This cannot be undone.</p>
     </Modal>
   );
 }
