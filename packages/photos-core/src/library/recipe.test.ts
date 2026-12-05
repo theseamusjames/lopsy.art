@@ -133,7 +133,11 @@ describe('recipeHash', () => {
     const b = recipeFromPaths({ 'color.saturation': -20, 'tone.exposure': 1 });
     expect(recipeHash(a)).toBe(recipeHash(b));
     expect(recipeHash(a)).toMatch(/^[0-9a-f]{16}$/);
-    // Pinned so a change to the hash (which invalidates every stored preview) is deliberate.
+    // Pinned so a change to the hash (which invalidates every stored preview) is deliberate. A change to how
+    // existing recipes hash ships with a reader for the previous hash (as legacy-preview-hash.ts is for the
+    // change of 3 Dec 2026, pinned in its test), or with a recorded decision that every preview is to be
+    // rendered again and what that costs a real library: each one rendered again from its original, downloaded
+    // in full (one library in Dec 2026: 1,823 photos, about 155 GB, at about two a minute). README, "Recipe leaves and hashing".
     expect(recipeHash(DEFAULT_RECIPE)).toBe('17459676559fc372');
   });
 

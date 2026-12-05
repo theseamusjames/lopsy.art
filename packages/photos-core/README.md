@@ -105,6 +105,12 @@ Photonamous/                 role library
     `isPreviewCurrent` (`library/pipeline.ts`) says so: the version's
     recipe hash, rendered by this build's pipeline. A stale one is
     rendered again in the background (the app's `preview-refresh.ts`).
+    Every reader of a stored preview's `recipeHash` asks
+    `isPreviewHashOf` there, never `===`: it also takes a pipeline-1
+    preview under the hash the recipe had before 3 Dec 2026
+    (`library/legacy-preview-hash.ts`, LEGACY, to delete once no library
+    holds such a preview). A preview is always written under today's hash,
+    and nothing rewrites a stored one.
 - **Segments**:
   - Segments are written only by their own device, and never rewritten.
     Only the roll-up (`rollup.ts`) merges a device's own small segments.
@@ -241,6 +247,14 @@ library (`lock.ts`) allows one writer per device.
     existing hashes are kept; otherwise every stored preview goes stale.
     None is marked: every setting known at launch (2 Dec 2026) counts
     always.
+  - **A change to how existing recipes hash** ships with a reader for the
+    previous hash (as `legacy-preview-hash.ts` is for the change of
+    3 Dec 2026), or with a recorded decision that every stored preview is
+    to be rendered again, saying what that costs a real library: each
+    preview is rendered again from its original, downloaded in full (in
+    Dec 2026, 1,823 photos and about 155 GB for one library, at about two
+    a minute). The pinned hashes in `recipe.test.ts` and
+    `legacy-preview-hash.test.ts` stop such a change going in unnoticed.
 - **Newer pipelines are never written** (`library/pipeline.ts`). A
   version whose `recipe.pipeline` is newer than this build's
   `PIPELINE_VERSION` was edited on a newer build; this build reads only
