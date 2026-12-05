@@ -210,20 +210,18 @@ export function SpotPanel({
                     isChanged={false}
                     isSelected={spot.id === selectedId}
                     toggleData={{ 'data-spot-id': spot.id }}
+                    detail={kindText(spot)}
                     actions={
-                      <>
-                        <span className={styles.kind}>{kindText(spot)}</span>
-                        <button
-                          type="button"
-                          className={icon.icon}
-                          aria-label={`Delete ${name}`}
-                          title={isTouch ? `Delete ${name}` : `Delete ${name} (Delete, with its row focused)`}
-                          disabled={isOff}
-                          onClick={() => onDelete(spot.id)}
-                        >
-                          <Trash2 size={14} aria-hidden />
-                        </button>
-                      </>
+                      <button
+                        type="button"
+                        className={icon.icon}
+                        aria-label={`Delete ${name}`}
+                        title={isTouch ? `Delete ${name}` : `Delete ${name} (Delete, with its row focused)`}
+                        disabled={isOff}
+                        onClick={() => onDelete(spot.id)}
+                      >
+                        <Trash2 size={14} aria-hidden />
+                      </button>
                     }
                   >
                     {form(spot, i)}

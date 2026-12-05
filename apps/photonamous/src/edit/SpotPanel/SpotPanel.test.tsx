@@ -64,7 +64,9 @@ describe('SpotPanel', () => {
     const host = mount({ recipe: withSpots('a1', 'b2'), selectedId: 'a1', onDelete, onSelect });
     const rows = [...host.querySelectorAll<HTMLElement>('[data-spot-row]')];
     expect(rows.map((r) => r.querySelector('section')?.getAttribute('aria-label'))).toEqual(['Spot 1', 'Spot 2']);
-    expect(rows.map((r) => r.querySelector('header')?.textContent)).toEqual(['Spot 1, selectedHeal', 'Spot 2Clone']);
+    // The kind follows the name, as words of the heading's button, not a control: "Spot 1, Heal".
+    expect(rows.map((r) => r.querySelector('[data-spot-id]')?.getAttribute('aria-label'))).toEqual(['Spot 1, Heal', 'Spot 2, Clone']);
+    expect(rows.map((r) => r.querySelector('header')?.textContent)).toEqual(['Spot 1Heal, selected', 'Spot 2Clone']);
     expect(rows[0]?.querySelector('section')?.hasAttribute('data-selected')).toBe(true);
     expect(rows[1]?.querySelector('section')?.hasAttribute('data-selected')).toBe(false);
     expect(host.querySelector('[role="radio"]')).toBeNull();

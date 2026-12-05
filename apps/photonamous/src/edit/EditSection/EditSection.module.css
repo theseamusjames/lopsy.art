@@ -65,6 +65,15 @@
   margin-left: auto;
 }
 
+/* What the row is, after its name: muted words, not a control. */
+.detail {
+  margin-left: var(--space-1);
+  color: var(--ph-text-muted);
+  font-size: var(--font-size-xs);
+  font-weight: 400;
+  white-space: nowrap;
+}
+
 /* In use: a dot after the name. */
 .changed {
   flex-shrink: 0;

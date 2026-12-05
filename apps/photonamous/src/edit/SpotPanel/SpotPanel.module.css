@@ -74,13 +74,6 @@
   list-style: none;
 }
 
-/* Its kind, before its trash. */
-.kind {
-  color: var(--ph-text-muted);
-  font-size: var(--font-size-xs);
-  white-space: nowrap;
-}
-
 /* A spot's form, the body of its row while the row is unfolded. */
 .form {
   display: flex;
