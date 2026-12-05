@@ -14,6 +14,7 @@ import type {
   AssetMarks,
   ExportPreset,
   ExportPresetId,
+  HistoryStart,
   HistoryStep,
   LibraryHistory,
   Json,
@@ -128,6 +129,9 @@ export class FakeSession implements LibrarySession {
   private presets = new Map<PresetId, Preset>();
   private exportPresets = new Map<ExportPresetId, ExportPreset>();
   private steps = new Map<VersionId, RecipeStep[]>();
+  /** Each edited version's recipe before its first step, and where its history starts. */
+  private originals = new Map<VersionId, Recipe>();
+  private starts = new Map<VersionId, HistoryStart['from']>();
   private view: LibraryView | null = null;
   private listeners = new Set<() => void>();
   private syncListeners = new Set<() => void>();
@@ -409,6 +413,7 @@ export class FakeSession implements LibrarySession {
   setRecipe(versionId: VersionId, recipe: Recipe, label: string): void {
     const v = this.versions.get(versionId);
     if (!v) return;
+    if (!this.originals.has(versionId)) this.originals.set(versionId, v.recipe);
     const kept = (this.steps.get(versionId) ?? []).filter((s) => s.active);
     kept.push({ id: fakeId('step'), label, hlc: new Date().toISOString(), active: true, before: v.recipe, after: recipe });
     this.steps.set(versionId, kept);
@@ -455,6 +460,31 @@ export class FakeSession implements LibrarySession {
       while (this.history(versionId).some((s, i) => i > index && s.active) && this.undo(versionId)) moved = true;
     }
     return moved;
+  }
+
+  historyStart(versionId: VersionId): HistoryStart {
+    const recipe = this.versions.get(versionId)?.recipe;
+    const original = this.originals.get(versionId) ?? recipe;
+    return { from: this.starts.get(versionId) ?? 'original', isOriginal: !recipe || !original || recipeHash(original) === recipeHash(recipe) };
+  }
+
+  revertToOriginal(versionId: VersionId): boolean {
+    const original = this.originals.get(versionId);
+    const hasSteps = (this.steps.get(versionId)?.length ?? 0) > 0;
+    if (!hasSteps && this.historyStart(versionId).isOriginal) return false;
+    this.steps.set(versionId, []);
+    this.starts.set(versionId, 'original');
+    if (original) this.patchVersion(versionId, (v) => ({ ...v, recipe: original }));
+    else this.changed();
+    return true;
+  }
+
+  resetHistory(versionId: VersionId): boolean {
+    if ((this.steps.get(versionId)?.length ?? 0) === 0) return false;
+    this.steps.set(versionId, []);
+    this.starts.set(versionId, 'kept');
+    this.changed();
+    return true;
   }
 
   createAlbum(name: string): AlbumId {

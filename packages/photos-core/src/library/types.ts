@@ -374,6 +374,19 @@ export interface HistoryStep {
   readonly redoSteps?: number;
 }
 
+/**
+ * Where a version's history starts (the History list's first row), and
+ * whether its recipe is its original. History starts at the original
+ * until Revert to original or Reset to current values clears it; after
+ * Reset it starts at the values that kept.
+ */
+export interface HistoryStart {
+  /** 'original': the version's original; 'kept': the values Reset to current values kept. */
+  readonly from: 'original' | 'kept';
+  /** The recipe is the version's original, so Revert to original would only clear the history. */
+  readonly isOriginal: boolean;
+}
+
 /** A new asset: its facts plus optional starting marks. */
 export type NewAsset = AssetFacts & NewAssetExtras;
 
@@ -450,6 +463,21 @@ export interface LibrarySession {
    * False when nothing moved.
    */
   goTo(versionId: VersionId, stepId: string | null): boolean;
+  /** Where the version's history starts, and whether its recipe is its original. */
+  historyStart(versionId: VersionId): HistoryStart;
+  /**
+   * Puts back the version's original recipe (as it was made: imported, or
+   * copied by New version), every device's edits since left out, and
+   * starts its history there: nothing to undo or redo, on any device.
+   * Cannot be undone. False when there was nothing to change.
+   */
+  revertToOriginal(versionId: VersionId): boolean;
+  /**
+   * Starts the version's history at its recipe as it is now, which is not
+   * changed: nothing to undo or redo, on any device. Cannot be undone.
+   * False when the history was already empty.
+   */
+  resetHistory(versionId: VersionId): boolean;
 
   createAlbum(name: string): AlbumId;
   renameAlbum(albumId: AlbumId, name: string): void;

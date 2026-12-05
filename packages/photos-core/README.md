@@ -321,6 +321,18 @@ history ([spec 6.6](../../docs/photonamous-spec.md#66-the-library-database)).
     device's write, or this device's later step that has not been undone.
   - A write that leaves the value unchanged does not count as touching the
     field.
+  - **Where history starts** (`historyStart`, `revertToOriginal`,
+    `resetHistory`). The version field `historyStart` (`{ id, from }`,
+    last-writer-wins like any field) marks it: steps whose first write
+    sorts before that write's stamp are no longer steps, on every device
+    that has it (not listed, not undone, not redone), while their writes
+    stay in the log for the values before later steps. Reset to current
+    values writes only the field, so the recipe and its previews are
+    unchanged. Revert to original writes the original recipe (the
+    version's writes outside any step, over the folded base and the
+    defaults) as a step, then the field, which leaves that step out.
+    Neither can be undone. A step another device made before the start,
+    arriving later, stays out of the history while its values apply.
 - **Library undo** works per session and per device (`undoLibrary`,
   `redoLibrary`, `libraryHistory`).
   - It covers marks, keywords, album membership, delete and restore,
