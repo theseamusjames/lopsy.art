@@ -904,6 +904,28 @@ pub fn read_develop_histogram(engine: &mut EngineInner) -> Read<Vec<u32>> {
         .map(|thumb| develop_stats::histogram_from_rgba8(thumb.get(8..).unwrap_or(&[])))
 }
 
+/// What the rendered picture is made of, by hue: the share of its pixels
+/// in each of Color by hue's eight bands, red to magenta, then the share
+/// that is neutral (`lopsy_core::hue_shares`), nine floats adding up to 1.
+/// Read from the image `read_develop_histogram` bins, box-downscaled the
+/// same way. Draws the frame first if it is stale. Fails without the
+/// working space. Changes nothing in the document.
+pub fn read_develop_hue_shares(engine: &mut EngineInner) -> Read<Vec<f32>> {
+    if engine.develop.working_space.is_none() {
+        return Read::failed("The document has no working space".to_string());
+    }
+    compositor::want_rendered(engine);
+    if engine.needs_recomposite {
+        compositor::render(engine);
+    }
+    let Some(image) = compositor::statistics_image(engine, None) else {
+        return Read::failed("No frame has been rendered in the working space".to_string());
+    };
+    let (w, h) = (engine.doc_width, engine.doc_height);
+    thumbnail_gpu::read_box_thumbnail(&*engine, image, w, h, HISTOGRAM_MAX_EDGE, thumbnail_gpu::COLOUR)
+        .map(|thumb| lopsy_core::hue_shares::hue_shares_from_rgba8(thumb.get(8..).unwrap_or(&[])).to_vec())
+}
+
 /// The histogram of the HDR rendering, for the region right of white: the
 /// last live frame's rendered image through the HDR output for the HDR
 /// canvas in sRGB primaries with highlights up to `peak` (units of SDR
