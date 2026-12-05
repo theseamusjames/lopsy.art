@@ -12,7 +12,7 @@
 .chart {
   display: block;
   width: 100%;
-  height: 84px;
+  height: 104px;
   background: var(--color-bg-primary);
   border: 1px solid var(--color-border-subtle);
   border-radius: var(--radius-sm);
@@ -152,4 +152,11 @@
   color: var(--color-text-primary);
   background: var(--color-bg-primary);
   pointer-events: none;
+}
+
+/* A phone's drawer is short: its histogram card keeps the chart at 84 px. */
+@media (max-width: 760px), (max-height: 500px) {
+  .chart {
+    height: 84px;
+  }
 }

@@ -216,7 +216,7 @@
 
 .histogramBand {
   flex-shrink: 0;
-  height: var(--histogram-band-height, 129px);
+  height: var(--histogram-band-height, 149px);
   background: var(--color-bg-secondary);
   border-left: 1px solid var(--color-border-subtle);
   border-bottom: 1px solid var(--color-border-subtle);
