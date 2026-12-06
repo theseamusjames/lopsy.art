@@ -37,7 +37,9 @@ async function setValue(page: Page, label: string, value: string): Promise<void>
   const box = page.getByLabel(`${label} value`, { exact: true });
   await box.fill(value);
   await box.press('Enter');
-  await expect.poll(() => isScreenCurrent(page)).toBe(true);
+  // The first Vertical step makes the warped 3000 x 2000 picture for the first time: about 7 s on this Mac's
+  // software WebGL and several times that on a CI runner, past the 30 s an expect waits by default.
+  await expect.poll(() => isScreenCurrent(page), { timeout: 120_000 }).toBe(true);
 }
 
 for (const [label, valueAt] of [
