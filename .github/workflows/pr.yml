@@ -332,27 +332,25 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      pull-requests: read
     outputs:
       any: ${{ steps.select.outputs.any }}
       shards: ${{ steps.shard.outputs.matrix }}
       apps: ${{ steps.shard.outputs.apps }}
     steps:
+      # A pull_request run checks out the PR merged into its base branch: its
+      # first parent is the base branch's tip, so that commit and its parents
+      # are all the history the diff needs.
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      # From GitHub's API: the checkout is shallow, so git cannot diff it
-      # against the base. A renamed file counts under both names.
-      - name: List the PR's changed files
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: >-
-          gh api --paginate "repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}/files"
-          --jq '.[] | .filename, (.previous_filename // empty)' > "$RUNNER_TEMP/changed.txt"
-      # Plain Node, no install.
+      # Plain Node, no install. The PR's changes are the merge against its base
+      # (a rename counts under both names); with both versions of each file,
+      # a change only to comments runs nothing.
       - id: select
-        run: node scripts/e2e-select.mjs --files-from "$RUNNER_TEMP/changed.txt" --github-output
+        run: node scripts/e2e-select.mjs --base HEAD^1 --github-output
       # Each app's specs split into up to three Playwright shards (--shard),
       # one job each, never more shards than specs. Playwright splits by test
       # count, not time. An entry the selector has already split (it carries

@@ -524,8 +524,8 @@ export function changedSince(root, { base, head = 'HEAD', workingTree = false })
   const from = git(root, ['merge-base', base, head]).trim();
   const lines = (text) => text.split('\n').map((p) => p.trim()).filter(Boolean);
   const changed = workingTree
-    ? [...new Set([...lines(git(root, ['diff', '--name-only', from])), ...lines(git(root, ['ls-files', '--others', '--exclude-standard']))])]
-    : lines(git(root, ['diff', '--name-only', from, head]));
+    ? [...new Set([...lines(git(root, ['diff', '--name-only', '--no-renames', from])), ...lines(git(root, ['ls-files', '--others', '--exclude-standard']))])]
+    : lines(git(root, ['diff', '--name-only', '--no-renames', from, head]));
   const commentOnly = changed.filter((path) => {
     const before = fileAt(root, from, path);
     let after = null;
