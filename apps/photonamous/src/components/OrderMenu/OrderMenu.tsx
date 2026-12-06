@@ -3,7 +3,7 @@ import { ArrowDownWideNarrow, ArrowUpNarrowWide } from 'lucide-react';
 import { IconButton } from '@lopsy/ui/IconButton';
 import { useMenuKeys } from '@lopsy/ui/a11y/use-menu-keys';
 import { Menu } from '@lopsy/ui/Menu';
-import { useClippedMenuSide } from '../PickerButton/use-clipped-menu-side';
+import { useMenuSide } from '@lopsy/ui/menu-side';
 import { useUi } from '../../app/store';
 import { SORT_SHORT_LABELS, sortDirectionLabel } from '../../library/asset-query';
 import { OrderChoices } from '../OrderChoices/OrderChoices';
@@ -22,7 +22,7 @@ export function OrderMenu() {
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuId = useId();
   const keys = useMenuKeys({ isOpen, onClose: close, onOpen: () => setIsOpen(true), triggerRef });
-  const side = useClippedMenuSide(triggerRef, isOpen, MENU_WIDTH);
+  const side = useMenuSide(triggerRef, isOpen, MENU_WIDTH);
   return (
     <span className={styles.order}>
       <div className={styles.anchor}>

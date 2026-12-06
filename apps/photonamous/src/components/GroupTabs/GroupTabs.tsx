@@ -193,7 +193,7 @@ function TabStrip({ shown }: { readonly shown: GridShown }) {
             </Button>
             {isMenuOpen && (
               // The button is always at the strip's right end, so its menu lines up with its right edge and opens over the
-              // strip, never past the column that clips it (useMenuSide measures the window, which is wider than the column).
+              // strip, never past the column that clips it.
               <Menu keys={keys} label="More groups" id={menuId} className={styles.menu} placement={{ opens: 'down', side: 'end' }}>
                 {hidden.map((g) => (
                   <MenuItem
