@@ -13,7 +13,7 @@ import styles from './FilterPanel.module.css';
  * The desktop filter panel, in two panes: the six kinds as a vertical tab
  * list, each with its value text when set, and the picked kind's choices
  * beside them. It opens on the first kind that is set. Ticking keeps it
- * open. The foot says how many photos the filters leave, and `Clear N`
+ * open. The foot says how many photos the filters leave, and `Clear all`
  * clears every filter, keeping the panel open.
  */
 export function FilterPanel() {
@@ -52,10 +52,10 @@ export function FilterPanel() {
           size="sm"
           variant="link"
           aria-disabled={setCount === 0}
-          aria-label={setCount === 0 ? 'Clear filters' : `Clear ${setCount} ${setCount === 1 ? 'filter' : 'filters'}`}
+          aria-label="Clear all filters"
           onClick={() => setFacets(NO_FACETS)}
         >
-          {setCount === 0 ? 'Clear' : `Clear ${setCount}`}
+          Clear all
         </Button>
       </div>
     </div>

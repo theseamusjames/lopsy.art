@@ -102,7 +102,7 @@ export function filterValueSpoken(f: FacetFilter, kind: FilterKind): string | nu
   return filterValueText(f, kind);
 }
 
-/** How many kinds are set: the `N` of `N filters` and of the panel's `Clear N`. */
+/** How many kinds are set: the `N` of `N filters`; none set turns the panel's `Clear all` off. */
 export function filterKindsSet(f: FacetFilter): number {
   return FILTER_KINDS.filter((kind) => isFilterKindSet(f, kind)).length;
 }

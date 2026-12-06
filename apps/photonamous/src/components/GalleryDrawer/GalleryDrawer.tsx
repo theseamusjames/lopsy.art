@@ -145,10 +145,10 @@ export function GalleryDrawer({ tab, onTab, onClose }: GalleryDrawerProps) {
             variant="ghost"
             className={styles.clear}
             aria-disabled={setCount === 0}
-            aria-label={setCount === 0 ? 'Clear filters' : `Clear ${setCount} ${setCount === 1 ? 'filter' : 'filters'}`}
+            aria-label="Clear all filters"
             onClick={() => setFacets(NO_FACETS)}
           >
-            {setCount === 0 ? 'Clear' : `Clear ${setCount}`}
+            Clear all
           </Button>
         )}
         <Button variant="primary" size="lg" className={styles.show} onClick={onClose}>
