@@ -1,11 +1,15 @@
 name: PR Checks
 
+# Once per push to a PR: a push to a branch with a PR used to start a second
+# run on `push` as well, with every job but e2e. A branch with no PR gets no
+# run until its PR opens; run one by hand with
+# `gh workflow run "PR Checks" --ref <branch>` (no e2e: it has no base).
 on:
   pull_request:
-  push:
-    branches-ignore: [main]
+  workflow_dispatch:
 
-# Cancel in-progress runs for the same ref when a new push arrives.
+# Cancel in-progress runs for the same ref when a new push arrives: a PR's
+# runs share refs/pull/<n>/merge.
 concurrency:
   group: pr-${{ github.ref }}
   cancel-in-progress: true
@@ -280,8 +284,8 @@ jobs:
   # The Playwright specs this PR's changes can affect, chosen by
   # scripts/e2e-select.mjs from scripts/e2e-map.mjs; its log says why each
   # one runs. Every PR, stacked ones too: the files are the PR's own diff
-  # against its base branch, whichever branch that is. Not on plain pushes,
-  # which have no base to diff against.
+  # against its base branch, whichever branch that is. Not on a run started
+  # by hand, which has no base to diff against.
   e2e-select:
     name: E2E (choose specs)
     if: github.event_name == 'pull_request'
