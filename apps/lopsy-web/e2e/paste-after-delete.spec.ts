@@ -19,18 +19,21 @@ import {
   docToScreen,
   addLayer,
   setActiveLayer,
+  pasteAndWait,
+  gestureSettled,
+  settled,
 } from './helpers';
 
 async function selectRect(page: Page, docX: number, docY: number, docW: number, docH: number): Promise<void> {
   await selectTool(page, 'marquee-rect');
-  await page.waitForTimeout(100);
+  await settled(page);
   const start = await docToScreen(page, docX, docY);
   const end = await docToScreen(page, docX + docW, docY + docH);
   await page.mouse.move(start.x, start.y);
   await page.mouse.down();
   await page.mouse.move(end.x, end.y, { steps: 10 });
   await page.mouse.up();
-  await page.waitForTimeout(100);
+  await gestureSettled(page);
 }
 
 async function fillSelection(page: Page, r: number, g: number, b: number): Promise<void> {
@@ -39,7 +42,7 @@ async function fillSelection(page: Page, r: number, g: number, b: number): Promi
   const box = await page.locator('[data-testid="canvas-container"]').boundingBox();
   if (!box) throw new Error('canvas container not found');
   await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
-  await page.waitForTimeout(100);
+  await gestureSettled(page);
 }
 
 interface Snapshot {
@@ -86,7 +89,7 @@ test.beforeEach(async ({ page, isMobile, browserName }) => {
 
 test('paste after a Delete on another layer still lands at the copied offset, not 0,0', async ({ page }) => {
   await createDocument(page, 800, 600, true);
-  await page.waitForTimeout(300);
+  await settled(page);
 
   const initial = await getSnapshot(page);
   const layer1Id = initial.document.activeLayerId;
@@ -95,12 +98,12 @@ test('paste after a Delete on another layer still lands at the copied offset, no
   await selectRect(page, 300, 200, 120, 90);
   await fillSelection(page, 0, 0, 0);
   await page.keyboard.press(`${mod}+KeyD`);
-  await page.waitForTimeout(100);
+  await settled(page);
 
   // 2. Marquee a slightly larger region covering the fill and copy it.
   await selectRect(page, 280, 180, 160, 130);
   await page.keyboard.press(`${mod}+KeyC`);
-  await page.waitForTimeout(200);
+  await settled(page);
 
   const afterCopy = await getSnapshot(page);
   expect(afterCopy.clipboard).not.toBeNull();
@@ -114,7 +117,7 @@ test('paste after a Delete on another layer still lands at the copied offset, no
   expect(offsetY).toBeLessThanOrEqual(185);
 
   await page.keyboard.press(`${mod}+KeyD`);
-  await page.waitForTimeout(100);
+  await settled(page);
 
   // 3. Add a second layer, marquee an unrelated area, and Delete/clear it.
   //    This is the step that must NOT disturb the internal clipboard.
@@ -124,9 +127,9 @@ test('paste after a Delete on another layer still lands at the copied offset, no
 
   await selectRect(page, 480, 280, 80, 50);
   await page.keyboard.press('Delete');
-  await page.waitForTimeout(200);
+  await settled(page);
   await page.keyboard.press(`${mod}+KeyD`);
-  await page.waitForTimeout(100);
+  await settled(page);
 
   // Clipboard record must be untouched by the Delete.
   const afterDelete = await getSnapshot(page);
@@ -138,8 +141,7 @@ test('paste after a Delete on another layer still lands at the copied offset, no
 
   // 4. Select layer 1 again and paste — must land in place, not at 0,0.
   await setActiveLayer(page, layer1Id);
-  await page.keyboard.press(`${mod}+KeyV`);
-  await page.waitForTimeout(500);
+  await pasteAndWait(page, `${mod}+KeyV`);
 
   await page.screenshot({ path: 'e2e/screenshots/paste-after-delete-after-paste.png' });
 
@@ -157,7 +159,7 @@ test('paste after a Delete on another layer still lands at the copied offset, no
 
 test('a Delete on the source layer itself also leaves the pending copy pasteable in place', async ({ page }) => {
   await createDocument(page, 800, 600, true);
-  await page.waitForTimeout(300);
+  await settled(page);
 
   const initial = await getSnapshot(page);
   const layer1Id = initial.document.activeLayerId;
@@ -165,30 +167,29 @@ test('a Delete on the source layer itself also leaves the pending copy pasteable
   await selectRect(page, 300, 200, 120, 90);
   await fillSelection(page, 0, 0, 0);
   await page.keyboard.press(`${mod}+KeyD`);
-  await page.waitForTimeout(100);
+  await settled(page);
 
   await selectRect(page, 280, 180, 160, 130);
   await page.keyboard.press(`${mod}+KeyC`);
-  await page.waitForTimeout(200);
+  await settled(page);
 
   const afterCopy = await getSnapshot(page);
   const offsetX = afterCopy.clipboard!.offsetX;
   const offsetY = afterCopy.clipboard!.offsetY;
 
   await page.keyboard.press(`${mod}+KeyD`);
-  await page.waitForTimeout(100);
+  await settled(page);
 
   // Punch a hole inside the just-copied region, on the SAME layer the copy
   // came from, then deselect and paste.
   await setActiveLayer(page, layer1Id);
   await selectRect(page, 320, 220, 30, 30);
   await page.keyboard.press('Delete');
-  await page.waitForTimeout(200);
+  await settled(page);
   await page.keyboard.press(`${mod}+KeyD`);
-  await page.waitForTimeout(100);
+  await settled(page);
 
-  await page.keyboard.press(`${mod}+KeyV`);
-  await page.waitForTimeout(500);
+  await pasteAndWait(page, `${mod}+KeyV`);
 
   const afterPaste = await getSnapshot(page);
   const pastedLayer = afterPaste.document.layers.find((l) => l.name === 'Pasted Layer');

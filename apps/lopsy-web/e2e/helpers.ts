@@ -132,6 +132,28 @@ export async function waitForTextInput(page: Page): Promise<void> {
   });
 }
 
+/**
+ * Press a paste key (`key`, e.g. `Control+KeyV`) and wait for the paste to
+ * land: it reads the system clipboard asynchronously and then adds the
+ * pasted layer.
+ */
+export async function pasteAndWait(page: Page, key: string): Promise<void> {
+  const before = await page.evaluate(() => {
+    const store = (window as unknown as Record<string, unknown>).__editorStore as {
+      getState: () => { document: { layers: unknown[] } };
+    };
+    return store.getState().document.layers.length;
+  });
+  await page.keyboard.press(key);
+  await waitForCondition(page, `${key} to paste a new layer`, (count) => {
+    const store = (window as unknown as Record<string, unknown>).__editorStore as {
+      getState: () => { document: { layers: unknown[] } };
+    };
+    return store.getState().document.layers.length > count;
+  }, before);
+  await settled(page);
+}
+
 /** After committing a text edit (Shift+Enter, Escape, a tool key): the box closed, then drawn. */
 export async function waitForTextCommitted(page: Page): Promise<void> {
   await waitForCondition(page, 'the text edit to commit (uiStore.textEditing back to null)', () => {

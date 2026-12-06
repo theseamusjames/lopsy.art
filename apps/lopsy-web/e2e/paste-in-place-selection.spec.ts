@@ -6,6 +6,8 @@ import {
   setForegroundColor,
   selectTool,
   addLayer,
+  gestureSettled,
+  settled,
 } from './helpers';
 
 // A paste of content copied inside Lopsy (⌘C / ⌘X, then ⌘V) used to leave no
@@ -23,7 +25,7 @@ async function drag(page: Page, x0: number, y0: number, x1: number, y1: number):
   await page.mouse.down();
   await page.mouse.move(b.x, b.y, { steps: 12 });
   await page.mouse.up();
-  await page.waitForTimeout(250);
+  await gestureSettled(page);
 }
 
 async function marqueeFill(page: Page, x0: number, y0: number, x1: number, y1: number): Promise<void> {
@@ -31,7 +33,7 @@ async function marqueeFill(page: Page, x0: number, y0: number, x1: number, y1: n
   await drag(page, x0, y0, x1, y1);
   await page.getByRole('button', { name: /^Edit$/ }).click();
   await page.getByRole('menuitem', { name: /^Fill$/ }).click();
-  await page.waitForTimeout(150);
+  await settled(page);
 }
 
 interface Box { x0: number; y0: number; x1: number; y1: number; count: number }
@@ -97,12 +99,12 @@ async function setUp(page: Page): Promise<string> {
   await waitForStore(page);
   await createDocument(page, 600, 400, true);
   await page.waitForSelector('[data-testid="canvas-container"]');
-  await page.waitForTimeout(300);
+  await settled(page);
   const sourceId = await addLayer(page);
   await setForegroundColor(page, 255, 0, 0);
   await marqueeFill(page, RED.x, RED.y, RED.x + RED.w, RED.y + RED.h);
   await page.keyboard.press('Control+d');
-  await page.waitForTimeout(150);
+  await settled(page);
   return sourceId;
 }
 
@@ -126,7 +128,7 @@ test.describe('paste in place selects the pasted pixels', () => {
     await selectTool(page, 'marquee-rect');
     await drag(page, 60, 60, 260, 230);
     await page.keyboard.press('Control+c');
-    await page.waitForTimeout(150);
+    await settled(page);
 
     const pasted = await pasteAndWait(page, sourceId);
     expect(pasted.activeName).toMatch(/Paste/i);
@@ -138,7 +140,7 @@ test.describe('paste in place selects the pasted pixels', () => {
     // Straight away, pull the bottom-right handle 60 px right and 40 px down.
     await drag(page, RED.x + RED.w, RED.y + RED.h, RED.x + RED.w + 60, RED.y + RED.h + 40);
     await page.keyboard.press('Control+d');
-    await page.waitForTimeout(300);
+    await settled(page);
     await page.screenshot({ path: 'e2e/screenshots/paste-in-place-selection-scaled.png' });
 
     // The paste grew from its top-left corner: 100×80 → 160×120.
@@ -160,7 +162,7 @@ test.describe('paste in place selects the pasted pixels', () => {
     const sourceId = await setUp(page);
 
     await page.keyboard.press('Control+c');
-    await page.waitForTimeout(150);
+    await settled(page);
 
     const pasted = await pasteAndWait(page, sourceId);
     expect(pasted.selection).toEqual({ x: RED.x, y: RED.y, width: RED.w, height: RED.h });
@@ -169,7 +171,7 @@ test.describe('paste in place selects the pasted pixels', () => {
     // Pull the top-left handle 50 px up and left; the bottom-right corner stays.
     await drag(page, RED.x, RED.y, RED.x - 50, RED.y - 50);
     await page.keyboard.press('Control+d');
-    await page.waitForTimeout(300);
+    await settled(page);
 
     const scaled = await opaqueBox(page, pasted.activeLayerId);
     expect(scaled.x0).toBeLessThanOrEqual(RED.x - 45);
@@ -184,12 +186,12 @@ test.describe('paste in place selects the pasted pixels', () => {
     const sourceId = await setUp(page);
 
     await page.keyboard.press('Control+c');
-    await page.waitForTimeout(150);
+    await settled(page);
     const pasted = await pasteAndWait(page, sourceId);
     expect(pasted.layerCount).toBeGreaterThan(0);
 
     await page.keyboard.press('Delete');
-    await page.waitForTimeout(300);
+    await settled(page);
 
     // Delete cleared the selected pixels; it did not delete the layer.
     const after = await pasteState(page);
@@ -204,7 +206,7 @@ test.describe('paste in place selects the pasted pixels', () => {
     const sourceId = await setUp(page);
 
     await page.keyboard.press('Control+c');
-    await page.waitForTimeout(150);
+    await settled(page);
     await page.getByRole('button', { name: /^Edit$/ }).click();
     await page.getByRole('menuitem', { name: /^Paste$/ }).click();
     await expect.poll(async () => (await pasteState(page)).selection, { timeout: 15000 }).not.toBeNull();
