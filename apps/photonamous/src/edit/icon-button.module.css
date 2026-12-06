@@ -1,0 +1,39 @@
+/*
+ * The 24 px icon button of a row in the Mask and Spot fixes panels (a
+ * mask's Rename and Delete, a spot's trash, a component's Remove, the
+ * Spot fixes eye): grey, darker on hover; blue while a toggle is on.
+ */
+.icon {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  background: transparent;
+  border: none;
+  border-radius: var(--radius-sm);
+  color: var(--color-text-secondary);
+  cursor: pointer;
+}
+
+.icon:hover:not(:disabled) {
+  background: var(--color-bg-hover);
+  color: var(--color-text-primary);
+}
+
+.icon[aria-pressed='true']:not(:disabled) {
+  background: var(--color-accent-subtle);
+  color: var(--color-accent);
+}
+
+.icon:disabled {
+  color: var(--color-text-disabled);
+  cursor: default;
+}
+
+.icon:focus-visible {
+  outline: 2px solid var(--ph-focus-ring);
+  outline-offset: 2px;
+}

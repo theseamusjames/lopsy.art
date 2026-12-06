@@ -36,11 +36,12 @@ interface Drag {
 }
 
 /**
- * Every spot fix over the photo while Spot fixes is open: where it fixes
- * (a solid outline) and where its source is (a dashed one), joined by a
- * line, the selected one brighter. A press on either outline selects the
- * spot, and a drag moves that end of it: the target with its source left
- * where it is, or the source alone. Drawn only on the stage, never in an
+ * The selected spot fix over the photo while Spot fixes is open: where it
+ * fixes (a solid outline) and where its source is (a dashed one), joined
+ * by a line. The other spots draw nothing, but a press where one of them
+ * lies still selects it. A press on either outline selects the spot, and
+ * a drag moves that end of it: the target with its source left where it
+ * is, or the source alone. Drawn only on the stage, never in an
  * export or a preview. The outlines are for the pointer: the Spot fixes
  * panel's fields do the same by keyboard, so they stay out of the
  * accessibility tree.

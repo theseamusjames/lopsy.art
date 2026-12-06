@@ -988,7 +988,7 @@ export function EditView(viewProps: EditViewProps) {
     }),
     [
       { id: 'mask', label: 'Mask', title: 'Mask: adjust part of the photo (M linear, ⇧M radial)', icon: <CircleDashed size={16} aria-hidden />, isInUse: isMaskRailInUse, isDisabled: !canEdit || isBefore || isCropping },
-      { id: 'spot', label: 'Spot fixes', title: 'Spot fixes: heal or clone away dust and blemishes (H)', icon: <Stamp size={16} aria-hidden />, isInUse: isSpotRailInUse, isDisabled: !canEdit || isBefore || isCropping },
+      { id: 'spot', label: 'Spot fixes', title: 'Spot fixes: heal or clone away dust and blemishes (H; [ and ] size the next spot)', icon: <Stamp size={16} aria-hidden />, isInUse: isSpotRailInUse, isDisabled: !canEdit || isBefore || isCropping },
     ],
   ];
   const railActiveId = shownPanel === 'edit' ? panelView : shownPanel;

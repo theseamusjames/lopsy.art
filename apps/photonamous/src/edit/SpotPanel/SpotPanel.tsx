@@ -1,9 +1,8 @@
 import { useState, type KeyboardEvent } from 'react';
-import { Trash2 } from 'lucide-react';
+import { Eye, EyeOff, Trash2 } from 'lucide-react';
 import { SectionReset } from '../SectionReset/SectionReset';
 import { handleRadioKeys, radioTabIndex } from '@lopsy/ui/a11y/radio-keys';
 import { MAX_SPOTS, SPOT_MODES, liveSpots, type Recipe, type Spot, type SpotFields, type SpotMode } from '@lopsy/photos-core/library/recipe';
-import type { AreaFrame } from '../../engine/areas';
 import { EditSection, type SectionHide } from '../EditSection/EditSection';
 import { EditSlider, type SliderReadout } from '../EditSlider/EditSlider';
 import {
@@ -15,12 +14,10 @@ import {
   sizeToRadius,
   spotFields,
   spotLabel,
-  spotPlace,
-  withSpotPlace,
-  type SpotPlaceKey,
   type SpotRange,
   type SpotToolSettings,
 } from '../spot-edit';
+import icon from '../icon-button.module.css';
 import styles from './SpotPanel.module.css';
 
 export interface SpotPanelProps {
@@ -28,9 +25,7 @@ export interface SpotPanelProps {
   readonly recipe: Recipe;
   readonly selectedId: string | null;
   readonly isDisabled: boolean;
-  /** How the document sits on the source, and its size: the place fields need both; null hides them. */
-  readonly placeFrame: { readonly frame: AreaFrame; readonly doc: { readonly width: number; readonly height: number } } | null;
-  /** The tool's settings for the next spot. */
+  /** The tool's settings for the next spot: a change to a spot's Heal or Clone, Size, Feather or Opacity carries to it. */
   readonly settings: SpotToolSettings;
   /** `isSliding` while Size or Feather is dragged, which shows the tool's ring at the photo's middle. */
   readonly onSettingsChange: (settings: SpotToolSettings, isSliding: boolean) => void;
@@ -54,39 +49,31 @@ const PERCENT: SliderReadout = {
   },
 };
 
-const HELP = 'Click a spot on the photo to fix it, or paint over a longer one. A source nearby is chosen for you: drag either circle to move it. [ and ] change the size; Delete removes the selected spot.';
-const HELP_TOUCH = 'Tap a spot on the photo to fix it, or paint over a longer one with one finger. A source nearby is chosen for you: drag either circle to move it.';
-
 const MODE_NAMES: Readonly<Record<SpotMode, string>> = { heal: 'Heal', clone: 'Clone' };
 const MODE_DETAILS: Readonly<Record<SpotMode, string>> = {
   heal: 'Heal: the source’s texture, blended into the light and colour around the spot',
   clone: 'Clone: the source copied as it is',
 };
 
-/** Where a spot is and where its source is, as fields: percent of the photo as shown. */
-const PLACE_FIELDS: readonly { readonly key: SpotPlaceKey; readonly label: string; readonly history: string }[] = [
-  { key: 'across', label: 'Across', history: 'move' },
-  { key: 'down', label: 'Down', history: 'move' },
-  { key: 'sourceAcross', label: 'Source across', history: 'move source' },
-  { key: 'sourceDown', label: 'Source down', history: 'move source' },
-];
-
 function kindText(spot: Spot): string {
   return `${MODE_NAMES[spot.mode]}${spot.shape.kind === 'brush' ? ', brushed' : ''}`;
 }
 
+const NONE: ReadonlySet<string> = new Set();
+
 /**
- * Spot fixes: the tool's Heal or Clone, Size, Feather and Opacity, which
- * are the selected spot's while one is selected and the next spot's
- * otherwise; the selected spot's place and its source's as fields, the
- * keyboard's way to do what dragging its circles does; and the list of
- * spots. The photo shows them (`SpotHandles`) while this is open.
+ * Spot fixes: one list of the photo's spots, a row a spot, each built as a
+ * mask's row is (an `EditSection`). A click on the photo adds a spot, the
+ * last row, selected and filled; a row unfolds to its spot's form (Heal or Clone, Size, Feather, Opacity; the spot and
+ * its source are moved by dragging them on the photo), and its trash
+ * takes it away. The photo shows the selected spot's outlines
+ * (`SpotHandles`). A change to a spot's mode, size, feather or opacity is
+ * also the next spot's.
  */
 export function SpotPanel({
   recipe,
   selectedId,
   isDisabled,
-  placeFrame,
   settings,
   onSettingsChange,
   hide,
@@ -97,163 +84,159 @@ export function SpotPanel({
   onDelete,
   onDeleteAll,
 }: SpotPanelProps) {
-  const [isOpen, setIsOpen] = useState(true);
+  const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(NONE);
   const spots = liveSpots(recipe);
-  const index = spots.findIndex((s) => s.id === selectedId);
-  const selected = index >= 0 ? spots[index] : undefined;
-  const label = selected ? spotLabel(index) : 'New spots';
   const isOff = isDisabled || hide.isHidden;
   const isFull = spots.length >= MAX_SPOTS;
 
-  // The selected spot's value, or the tool's.
-  const mode = selected?.mode ?? settings.mode;
-  const size = selected ? radiusToSize(selected.shape.r) : settings.size;
-  const feather = selected?.feather ?? settings.feather;
-  const opacity = selected?.opacity ?? settings.opacity;
-
-  const withSize = (spot: Spot, v: number): SpotFields => ({ ...spotFields(spot), shape: { ...spot.shape, r: sizeToRadius(v) } });
-
-  const setting = (key: 'size' | 'feather' | 'opacity', name: string, range: SpotRange, value: number, readout: SliderReadout | null, isShownOnPhoto: boolean) => {
-    const next = (spot: Spot, v: number): SpotFields => (key === 'size' ? withSize(spot, v) : { ...spotFields(spot), [key]: v });
-    return (
-      <EditSlider
-        key={key}
-        label={name}
-        value={value}
-        min={range.min}
-        max={range.max}
-        step={range.step}
-        defaultValue={DEFAULT_SPOT_SETTINGS[key]}
-        disabled={isOff}
-        {...(readout ?? {})}
-        onChange={(v) => {
-          if (selected) onDraft(selected.id, next(selected, v));
-          else onSettingsChange({ ...settings, [key]: v }, isShownOnPhoto);
-        }}
-        onCommit={(v) => {
-          if (selected) onCommit(selected.id, next(selected, v), `${spotLabel(index)}: ${name.toLowerCase()}`);
-          else onSettingsChange({ ...settings, [key]: v }, false);
-        }}
-      />
-    );
+  /** Unfolding a row selects its spot, so the photo shows it; folding the selected one selects none, as folding a mask does. */
+  const toggleFold = (spot: Spot) => {
+    const isOpening = !unfolded.has(spot.id);
+    setUnfolded((prev) => {
+      const next = new Set(prev);
+      if (!next.delete(spot.id)) next.add(spot.id);
+      return next;
+    });
+    if (isOpening && spot.id !== selectedId) onSelect(spot.id);
+    else if (!isOpening && spot.id === selectedId) onSelect(null);
   };
 
-  const pickMode = (next: SpotMode) => {
-    if (next === mode) return;
-    if (selected) onCommit(selected.id, { ...spotFields(selected), mode: next }, `${spotLabel(index)}: ${next}`);
-    else onSettingsChange({ ...settings, mode: next }, false);
-  };
-
-  const placeField = (spot: Spot, key: SpotPlaceKey, name: string, history: string) => {
-    if (!placeFrame) return null;
-    const { frame, doc } = placeFrame;
-    const isSource = key === 'sourceAcross' || key === 'sourceDown';
-    const place = spotPlace(spot, frame, doc);
-    return (
-      <EditSlider
-        key={key}
-        label={name}
-        value={place[key]}
-        min={isSource ? -50 : 0}
-        max={isSource ? 150 : 100}
-        step={0.1}
-        defaultValue={place[key]}
-        disabled={isOff}
-        isPosition
-        {...PERCENT}
-        onChange={(v) => onDraft(spot.id, withSpotPlace(spotFields(spot), frame, doc, key, v))}
-        onCommit={(v) => onCommit(spot.id, withSpotPlace(spotFields(spot), frame, doc, key, v), `Spot fix: ${history}`)}
-      />
-    );
-  };
-
-  const handleListKey = (e: KeyboardEvent<HTMLButtonElement>, spot: Spot) => {
+  /** Delete and Escape on a row's heading (not in its form's fields). */
+  const handleRowKey = (e: KeyboardEvent<HTMLElement>, spot: Spot) => {
+    if (!(e.target instanceof HTMLElement) || !e.target.matches('[data-spot-id]')) return;
     if ((e.key === 'Delete' || e.key === 'Backspace') && !isOff) {
       e.preventDefault();
       e.stopPropagation();
       onDelete(spot.id);
+    } else if (e.key === 'Escape' && selectedId !== null) {
+      // Escape lets the selection go before it leaves the Edit view.
+      e.preventDefault();
+      e.stopPropagation();
+      onSelect(null);
     }
   };
 
-  const countText = spots.length === 0 ? 'No spot fixes yet' : spots.length === 1 ? '1 spot fix' : `${spots.length} spot fixes`;
+  const form = (spot: Spot, index: number) => {
+    const name = spotLabel(index);
+    const setting = (key: 'size' | 'feather' | 'opacity', label: string, range: SpotRange, value: number, readout: SliderReadout | null) => {
+      const next = (v: number): SpotFields => (key === 'size' ? { ...spotFields(spot), shape: { ...spot.shape, r: sizeToRadius(v) } } : { ...spotFields(spot), [key]: v });
+      return (
+        <EditSlider
+          key={key}
+          label={label}
+          value={value}
+          min={range.min}
+          max={range.max}
+          step={range.step}
+          defaultValue={DEFAULT_SPOT_SETTINGS[key]}
+          disabled={isOff}
+          {...(readout ?? {})}
+          onChange={(v) => onDraft(spot.id, next(v))}
+          onCommit={(v) => {
+            onCommit(spot.id, next(v), `${name}: ${label.toLowerCase()}`);
+            onSettingsChange({ ...settings, [key]: v }, false);
+          }}
+        />
+      );
+    };
+    const pickMode = (mode: SpotMode) => {
+      if (mode === spot.mode) return;
+      onCommit(spot.id, { ...spotFields(spot), mode }, `${name}: ${mode}`);
+      onSettingsChange({ ...settings, mode }, false);
+    };
+    return (
+      <div className={styles.form} role="group" aria-label={name} data-spot-settings={spot.id}>
+        <div className={styles.modes} role="radiogroup" aria-label={`${name} mode`} onKeyDown={(e) => handleRadioKeys(e, (i) => pickMode(SPOT_MODES[i] ?? 'heal'))}>
+          {SPOT_MODES.map((m, i) => (
+            <button
+              key={m}
+              type="button"
+              role="radio"
+              aria-checked={m === spot.mode}
+              tabIndex={radioTabIndex(i, SPOT_MODES.indexOf(spot.mode))}
+              className={styles.mode}
+              title={MODE_DETAILS[m]}
+              disabled={isOff}
+              onClick={() => pickMode(m)}
+            >
+              {MODE_NAMES[m]}
+            </button>
+          ))}
+        </div>
+        {setting('size', 'Size', SPOT_SIZE, radiusToSize(spot.shape.r), PERCENT)}
+        {setting('feather', 'Feather', SPOT_FEATHER, spot.feather, null)}
+        {setting('opacity', 'Opacity', SPOT_OPACITY, spot.opacity, null)}
+      </div>
+    );
+  };
 
   return (
-    <div className={styles.panel} data-testid="spot-panel">
-      <div className={styles.body}>
-        <EditSection
-          title="Spot fixes"
-          isOpen={isOpen}
-          onToggle={() => setIsOpen(!isOpen)}
-          isChanged={spots.length > 0}
-          hide={hide}
-          actions={
-            <SectionReset title="Spot removal" label="Delete every spot fix" isDisabled={isDisabled || spots.length === 0} onReset={onDeleteAll} />
-          }
-        >
-          <p className={styles.help}>{isTouch ? HELP_TOUCH : HELP}</p>
-          <div className={styles.group} role="group" aria-label={label} data-spot-settings={selected ? selected.id : 'new'}>
-            <div className={styles.groupHead}>
-              <span className={styles.groupName}>{label}</span>
-              {selected && (
-                <button type="button" className={styles.textButton} disabled={isOff} onClick={() => onSelect(null)}>
-                  Done
-                </button>
-              )}
-            </div>
-            <div className={styles.modes} role="radiogroup" aria-label={`${label} mode`} onKeyDown={(e) => handleRadioKeys(e, (i) => pickMode(SPOT_MODES[i] ?? 'heal'))}>
-              {SPOT_MODES.map((m, i) => (
-                <button
-                  key={m}
-                  type="button"
-                  role="radio"
-                  aria-checked={m === mode}
-                  tabIndex={radioTabIndex(i, SPOT_MODES.indexOf(mode))}
-                  className={styles.mode}
-                  title={MODE_DETAILS[m]}
-                  disabled={isOff}
-                  onClick={() => pickMode(m)}
-                >
-                  {MODE_NAMES[m]}
-                </button>
-              ))}
-            </div>
-            {setting('size', 'Size', SPOT_SIZE, size, PERCENT, true)}
-            {setting('feather', 'Feather', SPOT_FEATHER, feather, null, true)}
-            {setting('opacity', 'Opacity', SPOT_OPACITY, opacity, null, false)}
-            {selected && PLACE_FIELDS.map((f) => placeField(selected, f.key, f.label, f.history))}
-            {selected && (
-              <button type="button" className={styles.deleteButton} disabled={isOff} onClick={() => onDelete(selected.id)}>
-                <Trash2 size={14} aria-hidden />
-                <span>Delete {spotLabel(index)}</span>
-              </button>
-            )}
-          </div>
-          {spots.length > 0 && (
-            <ol className={styles.list} aria-label="Spots">
-              {spots.map((spot, i) => (
-                <li key={spot.id}>
-                  <button
-                    type="button"
-                    className={styles.item}
-                    aria-pressed={spot.id === selectedId}
-                    data-spot-id={spot.id}
-                    disabled={isDisabled}
-                    onClick={() => onSelect(spot.id === selectedId ? null : spot.id)}
-                    onKeyDown={(e) => handleListKey(e, spot)}
+    <section className={styles.panel} aria-label="Spot fixes" data-testid="spot-panel">
+      <header className={styles.header}>
+        <h2 className={styles.title}>
+          Spot fixes
+          {spots.length > 0 && <span className={styles.changed} aria-hidden="true" title="In use: the photo has spot fixes" />}
+          {spots.length > 0 && <span className="sr-only">, in use</span>}
+          {hide.isHidden && <span className="sr-only">, hidden</span>}
+        </h2>
+        <div className={styles.actions}>
+          <SectionReset title="Spot removal" label="Delete every spot fix" isDisabled={isDisabled || spots.length === 0} onReset={onDeleteAll} />
+          <button
+            type="button"
+            className={icon.icon}
+            aria-label="Hide Spot fixes"
+            aria-pressed={hide.isHidden}
+            title={hide.isHidden ? 'Show Spot fixes again' : 'Hide Spot fixes: see the photo without them'}
+            disabled={hide.isDisabled}
+            onClick={hide.onToggle}
+          >
+            {hide.isHidden ? <EyeOff size={14} aria-hidden /> : <Eye size={14} aria-hidden />}
+          </button>
+        </div>
+      </header>
+      <div className={styles.body} data-empty={spots.length === 0 || undefined}>
+        {spots.length === 0 ? (
+          <p className={styles.empty}>{isTouch ? 'Tap the photo to add a spot.' : 'Click the photo to add a spot.'}</p>
+        ) : (
+          <ol className={styles.list} aria-label="Spots">
+            {spots.map((spot, i) => {
+              const name = spotLabel(i);
+              return (
+                <li key={spot.id} data-spot-row={spot.id} onKeyDown={(e) => handleRowKey(e, spot)}>
+                  <EditSection
+                    title={name}
+                    isOpen={unfolded.has(spot.id)}
+                    onToggle={() => toggleFold(spot)}
+                    isChanged={false}
+                    isSelected={spot.id === selectedId}
+                    toggleData={{ 'data-spot-id': spot.id }}
+                    detail={kindText(spot)}
+                    actions={
+                      <button
+                        type="button"
+                        className={icon.icon}
+                        aria-label={`Delete ${name}`}
+                        title={isTouch ? `Delete ${name}` : `Delete ${name} (Delete, with its row focused)`}
+                        disabled={isOff}
+                        onClick={() => onDelete(spot.id)}
+                      >
+                        <Trash2 size={14} aria-hidden />
+                      </button>
+                    }
                   >
-                    <span>{spotLabel(i)}</span>
-                    <span className={styles.kind}>{kindText(spot)}</span>
-                  </button>
+                    {form(spot, i)}
+                  </EditSection>
                 </li>
-              ))}
-            </ol>
-          )}
-        </EditSection>
+              );
+            })}
+          </ol>
+        )}
       </div>
-      <p className={styles.foot} role="status">
-        {countText}
-        {isFull ? `: the most a photo holds. Delete one to add another.` : ''}
-      </p>
-    </div>
+      {isFull && (
+        <p className={styles.foot} role="status">
+          {spots.length} spot fixes: the most a photo holds. Delete one to add another.
+        </p>
+      )}
+    </section>
   );
 }

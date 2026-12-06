@@ -11,6 +11,7 @@ import { MaskExtra, MaskSlider } from './MaskAdjustments';
 import type { BrushEditing, ComponentEditing, FocusTarget, MaskActions, MaskEdits, RangeEditing, ShapeEditing } from './mask-panel-types';
 import { MenuButton } from './MenuButton';
 import styles from './MaskPanel.module.css';
+import icon from '../icon-button.module.css';
 
 export interface MaskSectionProps {
   readonly area: Area;
@@ -59,7 +60,7 @@ export function MaskSection(props: MaskSectionProps) {
         isChanged={isAreaInUse(area)}
         toggleData={{ 'data-area-id': area.id }}
         titleAction={
-          <button type="button" className={styles.icon} aria-label={`Rename ${label}`} title="Rename" disabled={isDisabled} onClick={() => setRenaming(area.name)}>
+          <button type="button" className={icon.icon} aria-label={`Rename ${label}`} title="Rename" disabled={isDisabled} onClick={() => setRenaming(area.name)}>
             <Pencil size={13} aria-hidden />
           </button>
         }
@@ -83,7 +84,7 @@ export function MaskSection(props: MaskSectionProps) {
           ) : undefined
         }
         actions={
-          <button type="button" className={styles.icon} aria-label={`Delete ${label}`} title="Delete" disabled={isDisabled} onClick={onDelete}>
+          <button type="button" className={icon.icon} aria-label={`Delete ${label}`} title="Delete" disabled={isDisabled} onClick={onDelete}>
             <Trash2 size={14} aria-hidden />
           </button>
         }

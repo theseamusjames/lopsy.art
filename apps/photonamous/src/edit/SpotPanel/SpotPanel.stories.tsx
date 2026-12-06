@@ -2,7 +2,6 @@ import type { Meta, StoryObj } from '@storybook/react-vite';
 import { useState, type CSSProperties } from 'react';
 import { DEFAULT_RECIPE, removeSpot, spotValues, type Recipe, type SpotFields } from '@lopsy/photos-core/library/recipe';
 import type { Json } from '@lopsy/photos-core/library/types';
-import type { AreaFrame } from '../../engine/areas';
 import { applyChanges } from '../edit-controls';
 import { DEFAULT_SPOT_SETTINGS, type SpotToolSettings } from '../spot-edit';
 import { SpotPanel } from './SpotPanel';
@@ -14,7 +13,6 @@ const meta: Meta<typeof SpotPanel> = {
 export default meta;
 type Story = StoryObj<typeof SpotPanel>;
 
-const FRAME: AreaFrame = { framing: { rotate: 0, flipH: false }, angle: 0, sourceWidth: 1200, sourceHeight: 800, cropX: 0, cropY: 0 };
 const COLUMN: CSSProperties = { width: 280, height: 640, display: 'flex', flexDirection: 'column', background: 'var(--color-bg-primary)' };
 
 function withSpots(): Recipe {
@@ -37,7 +35,6 @@ function Panel({ start, selected = null }: { readonly start: Recipe; readonly se
         recipe={recipe}
         selectedId={selectedId}
         isDisabled={false}
-        placeFrame={{ frame: FRAME, doc: { width: 1200, height: 800 } }}
         settings={settings}
         onSettingsChange={(next) => setSettings(next)}
         hide={{ isHidden, isDisabled: false, onToggle: () => setIsHidden(!isHidden) }}

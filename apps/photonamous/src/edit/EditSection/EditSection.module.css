@@ -65,6 +65,15 @@
   margin-left: auto;
 }
 
+/* What the row is, after its name: muted words, not a control. */
+.detail {
+  margin-left: var(--space-1);
+  color: var(--ph-text-muted);
+  font-size: var(--font-size-xs);
+  font-weight: 400;
+  white-space: nowrap;
+}
+
 /* In use: a dot after the name. */
 .changed {
   flex-shrink: 0;
@@ -175,6 +184,11 @@
 
 .section[data-leaving] .body {
   opacity: 0.55;
+}
+
+/* The selected row of a list (a spot): its heading filled, as a selected layer's row is; no edge stripe. */
+.section[data-selected] > .header {
+  background: var(--color-bg-active);
 }
 
 /* Hidden: the name is dimmer, as a hidden effect's is. */
