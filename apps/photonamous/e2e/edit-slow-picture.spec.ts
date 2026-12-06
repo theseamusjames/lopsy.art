@@ -1,4 +1,5 @@
 import { expect, test, type Page } from './test';
+import { openTool } from './edit-panel';
 import { harnessSteps, openGeneratedImage, openHarness, waitForReady } from './harness';
 import { framesPass, holdPictures, isScreenCurrent, readHistogram, renderCount, screenRenders, shown } from './screen-pictures';
 
@@ -22,11 +23,9 @@ interface Drag {
   readonly step: () => Promise<string>;
 }
 
-/** Opens one section of the Edit panel (one is open at a time). */
+/** Shows the tool's group on the rail and opens the tool (edit-panel.ts). */
 async function openSection(page: Page, title: string): Promise<void> {
-  const button = page.getByTestId('edit-panel').getByRole('button', { name: title, exact: true });
-  if ((await button.getAttribute('aria-expanded')) !== 'true') await button.click();
-  await expect(button).toHaveAttribute('aria-expanded', 'true');
+  await openTool(page, title);
 }
 
 /** Presses on a slider's track (Exposure's, unless named), right of its thumb, and waits until the screen shows that value. */

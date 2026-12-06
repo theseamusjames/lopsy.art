@@ -1,4 +1,5 @@
 import { expect, test, type Page } from './test';
+import { openControl } from './edit-panel';
 import { openFlatImage, openGeneratedImage, openHarness, waitForReady } from './harness';
 import { suiteRenderer } from './gpu-args';
 
@@ -131,6 +132,7 @@ test('the histogram counts the photo, not the sharpening mask, while that view i
   await openGeneratedImage(page, 640, 480);
   await waitForReady(page);
   await expect(page.getByTestId('histogram')).toHaveAttribute('data-ready', 'true');
+  await openControl(page, 'Sharpen');
   const readout = page.getByLabel('Sharpen value', { exact: true });
   await readout.fill('120');
   await readout.press('Enter');

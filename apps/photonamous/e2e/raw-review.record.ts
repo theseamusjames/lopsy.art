@@ -24,6 +24,7 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { HOLD_WORKING_IMAGE, settledPreview, waitForPreview } from './harness';
+import { openTool } from './edit-panel';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const outDir = process.env.RAW_REVIEW_OUT ?? join(here, '../../../samples/linear-pipeline-review/app-renders/raw-path');
@@ -91,6 +92,8 @@ for (const sample of SAMPLES) {
     await page.mouse.move(0, 0);
     await page.getByTestId('edit-canvas').screenshot({ path: join(outDir, `${stem}-picture.png`) });
     await page.screenshot({ path: join(outDir, `${stem}-edit-view.png`) });
+    // The profile and the white balance are the Edit panel's Color group.
+    await openTool(page, 'White balance');
     const profile = page.getByRole('combobox', { name: 'Profile' });
     const profiles = await profile.locator('option').allTextContents();
     const modes = await page.getByLabel('White balance mode').locator('option').allTextContents();

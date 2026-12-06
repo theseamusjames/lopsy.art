@@ -1,6 +1,7 @@
 import { expect, tabKey, test, type Page } from './test';
 import { imageStats, openFlatImage, openGeneratedImage, openHarness, settledPreview, waitForPreview, waitForReady } from './harness';
 import { generatedJpeg, importFiles, tiles } from './library';
+import { showTool } from './edit-panel';
 
 /**
  * The Edit view by keyboard (WCAG 2.1.1, 2.5.7, 4.1.2, 4.1.3, 2.4.2,
@@ -222,6 +223,7 @@ test('a radial mask is added, shaped and renamed by keyboard', async ({ page }) 
 
 test('tabs move with the arrow keys and sections fold from their headings', async ({ page }) => {
   await openPhoto(page);
+  await showTool(page, 'Color by hue');
   const group = page.getByRole('region', { name: 'Color by hue' });
   await expect(group.locator('[role="tab"][tabindex="0"]')).toHaveCount(1);
   await group.getByRole('tab', { name: 'Hue' }).focus();
@@ -295,6 +297,7 @@ test('export, undo, the picker and the Level tool say what they do', async ({ pa
   await expect(status).toHaveText('Exported generated.jpg', { timeout: 60_000 });
   await expect(page.getByRole('button', { name: 'Export' })).toBeFocused();
 
+  await showTool(page, 'White balance');
   const picker = page.getByRole('button', { name: 'Pick a neutral grey' });
   await expect(picker).toHaveAccessibleDescription(/Temperature and Tint sliders set the white balance without it/);
   await picker.click();
@@ -304,6 +307,7 @@ test('export, undo, the picker and the Level tool say what they do', async ({ pa
   await expect(page.getByTestId('white-balance-picker')).toHaveCount(0);
   await expect(page.getByTestId('edit-view')).toBeVisible();
 
+  await showTool(page, 'Straighten');
   await page.getByRole('button', { name: 'Level Straighten' }).click();
   await expect(status).toHaveText(/Angle slider straightens by keyboard/);
   await expect(page.getByText('Draw along something level · Esc to cancel')).toBeVisible();

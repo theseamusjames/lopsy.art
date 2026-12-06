@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { expect, test } from './test';
 import type { Page } from './test';
 import { openHarness, waitForReady } from './harness';
+import { showGroup } from './edit-panel';
 import { importStrip, tiles, toast } from './library';
 
 /**
@@ -129,6 +130,7 @@ test.describe('Canon CR2', () => {
     await openHarness(page, { fullSize: 'held' });
     await page.getByTestId('harness-file').setInputFiles(samplePath(MARK_III) ?? '');
     await waitForReady(page, 150_000);
+    await showGroup(page, 'Color');
     await expect(page.getByRole('combobox', { name: 'Profile' })).toBeVisible();
     await expect(note).toHaveCount(0);
     // The 7D has none: its white balance only, and the note says so, under Profile and read with it.
@@ -137,6 +139,7 @@ test.describe('Canon CR2', () => {
     await openHarness(page, { fullSize: 'held' });
     await page.getByTestId('harness-file').setInputFiles(sevenD);
     await waitForReady(page, 150_000);
+    await showGroup(page, 'Color');
     await expect(note).toHaveText(COLOR_NOTE);
     await expect(page.getByRole('combobox', { name: 'Profile' })).toHaveAccessibleDescription(COLOR_NOTE);
   });

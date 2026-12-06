@@ -1,4 +1,4 @@
-import { useCallback, useState, type ComponentProps } from 'react';
+import { useCallback, useId, useLayoutEffect, useMemo, useState, type ComponentProps, type ReactNode } from 'react';
 import { componentPath, removeArea, spotValues, type Recipe } from '@lopsy/photos-core/library/recipe';
 import { ControlGroup } from '../ControlGroup/ControlGroup';
 import { CurvesGroup } from '../CurvesGroup/CurvesGroup';
@@ -24,6 +24,9 @@ import type { DevelopProfile } from '../../engine/profiles';
 import { lensDataState } from '../../engine/lens';
 import type { AutoMode } from '../../engine/perspective-auto';
 import { Histogram } from '../Histogram/Histogram';
+import { PanelBand } from '../PanelBand/PanelBand';
+import { inUseCount, panelGroupOf, resetAllChanges, toolsOf } from '../panel-groups';
+import { PANEL_VIEW_ICONS } from './panel-icons';
 import { WhiteBalanceMenu } from '../WhiteBalanceMenu/WhiteBalanceMenu';
 import { LensProfileSwitch } from '../LensProfileSwitch/LensProfileSwitch';
 import { FringePickButton } from '../FringePickButton/FringePickButton';
@@ -46,9 +49,11 @@ import { settledFrame } from './settled-frame';
 import styles from './EditView.module.css';
 
 /**
- * The panel open beside the toolbar (a drawer's cards on a phone): the
- * histogram and the profile, then the Edit panel's sections
- * (`PANEL_SECTIONS`), the masks, or the spot fixes.
+ * The panel open beside the rail (a drawer's cards on a phone): one group
+ * of the Edit panel's tools under a band that names it, the masks, or the
+ * spot fixes. On a wider window the histogram is the column's own band,
+ * above the panel and the rail (EditView), and the profile leads Color; on
+ * a phone they are the first card, and the Edit drawer has every tool.
  */
 export function EditPanel() {
   const session = useEditSession();
@@ -58,6 +63,15 @@ export function EditPanel() {
   const { cameraProfileStore, profileSignIn, onSetRecipe } = session.props;
   const isCropping = session.crop.rect !== null;
   const openPanel = session.panel.open;
+  const view = session.panel.view;
+  const isMobile = session.isMobile;
+  const photoKind = useMemo(() => ({ isRaw: photoInfo?.isRaw === true, isMonochrome: session.isMonochrome }), [photoInfo?.isRaw, session.isMonochrome]);
+  const bandId = useId();
+  // A group starts at its top, wherever the last one shown was scrolled to.
+  const panelRef = session.refs.panel;
+  useLayoutEffect(() => {
+    if (panelRef.current) panelRef.current.scrollTop = 0;
+  }, [view, openPanel, panelRef]);
   // The brushes' settings, as their panels set them.
   const brush = useMaskBrushSettings(masks.brush);
   const spotTool = useSpotSettings(spots.tool);
@@ -288,9 +302,10 @@ export function EditPanel() {
     }
   };
 
-  /** One section of the Edit panel (`PANEL_SECTIONS`). */
-  const renderSection = (section: PanelSection) => {
-    const open = { isOpen: sections.isOpen(section.id), onToggle: () => sections.toggle(section.id) };
+  /** One section of the Edit panel (`PANEL_SECTIONS`); `isFirst`, the first its view shows, starts open until it is opened or folded. */
+  const renderSection = (section: PanelSection, isFirst = false) => {
+    // A tool never touched is folded, but the first its view shows, which starts open.
+    const open = { isOpen: sections.isOpen(section.id, isFirst), onToggle: () => sections.toggle(section.id, isFirst) };
     const isHidden = hidden.sections.has(section.id);
     switch (section.kind) {
       case 'straighten':
@@ -414,37 +429,68 @@ export function EditPanel() {
     }
   };
 
+  const profileMenu: ReactNode = photoInfo ? (
+    <ProfileMenu
+      profiles={photoInfo.profiles}
+      profileId={shown.profile.id}
+      isDisabled={!canEdit || isBefore}
+      onSelect={handleProfile}
+      note={photoInfo.colorNote}
+      amount={
+        photoInfo.isRaw
+          ? {
+              value: shown.profile.amount,
+              onChange: (value) => handleSliderChange(PROFILE_AMOUNT_CONTROL, value),
+              onCommit: (value) => handleSliderCommit(PROFILE_AMOUNT_CONTROL, value),
+            }
+          : null
+      }
+      added={photoInfo.addedProfiles}
+      onAddProfile={photoInfo.takesAddedProfiles && cameraProfileStore ? (file) => void handleAddProfile(file) : null}
+      isAdding={isAddingProfile}
+      waiting={profileSignIn}
+      onRemoveProfile={cameraProfileStore ? session.profiles.setRemoving : null}
+    />
+  ) : null;
+
+  /** One group of the Edit panel, under its band, ending in its Reset all. */
+  const renderGroup = () => {
+    const group = panelGroupOf(view);
+    const tools = toolsOf(view, photoKind);
+    const resetAll = resetAllChanges(tools, saved, facts);
+    const Icon = PANEL_VIEW_ICONS[view];
+    return (
+      <section className={styles.group} aria-labelledby={bandId} data-group={view}>
+        <PanelBand id={bandId} icon={<Icon size={12} />} title={group.title} inUse={inUseCount(tools, saved, facts)} />
+        {view === 'color' && profileMenu}
+        {tools.map((section, i) => renderSection(section, i === 0))}
+        <div className={styles.panelFooter}>
+          <button
+            type="button"
+            className={styles.toolButton}
+            aria-label={`Reset all in ${group.title}`}
+            title={`Put every tool of ${group.title} back to its defaults`}
+            disabled={!canEdit || isBefore || Object.keys(resetAll).length === 0}
+            onClick={() => commit(resetAll, `Reset ${group.title}`)}
+          >
+            Reset all
+          </button>
+        </div>
+      </section>
+    );
+  };
+
   if (openPanel === null) return null;
   const isMaskOrSpotDisabled = !canEdit || isBefore || isCropping;
   return (
-    <div ref={session.refs.panel} className={styles.panel} data-testid="edit-panel" data-panel={openPanel}>
-      {/* The histogram and the profile: one card of a phone's drawer; on a wider window, the first two things in the column. */}
-      <div className={styles.lead} data-card-name={openPanel === 'edit' && photoInfo ? 'Histogram and profile' : 'Histogram'}>
-        <Histogram bins={session.histogram?.bins ?? null} hdrWhiteBin={session.histogram?.hdrWhiteBin ?? null} />
-        {openPanel === 'edit' && photoInfo && (
-          <ProfileMenu
-            profiles={photoInfo.profiles}
-            profileId={shown.profile.id}
-            isDisabled={!canEdit || isBefore}
-            onSelect={handleProfile}
-            note={photoInfo.colorNote}
-            amount={
-              photoInfo.isRaw
-                ? {
-                    value: shown.profile.amount,
-                    onChange: (value) => handleSliderChange(PROFILE_AMOUNT_CONTROL, value),
-                    onCommit: (value) => handleSliderCommit(PROFILE_AMOUNT_CONTROL, value),
-                  }
-                : null
-            }
-            added={photoInfo.addedProfiles}
-            onAddProfile={photoInfo.takesAddedProfiles && cameraProfileStore ? (file) => void handleAddProfile(file) : null}
-            isAdding={isAddingProfile}
-            waiting={profileSignIn}
-            onRemoveProfile={cameraProfileStore ? session.profiles.setRemoving : null}
-          />
-        )}
-      </div>
+    <div ref={panelRef} className={styles.panel} data-testid="edit-panel" data-panel={openPanel}>
+      {/* On a phone the histogram and the profile are the drawer's first card. */}
+      {isMobile && (
+        <div className={styles.lead} data-card-name={openPanel === 'edit' && photoInfo ? 'Histogram and profile' : 'Histogram'}>
+          <Histogram bins={session.histogram?.bins ?? null} hdrWhiteBin={session.histogram?.hdrWhiteBin ?? null} />
+          {openPanel === 'edit' && profileMenu}
+        </div>
+      )}
       {masks.isOpen && (
         <MaskPanel
           recipe={shown}
@@ -528,9 +574,10 @@ export function EditPanel() {
           onDeleteAll={spots.removeAll}
         />
       )}
-      {openPanel === 'edit' && (
+      {openPanel === 'edit' && !isMobile && renderGroup()}
+      {openPanel === 'edit' && isMobile && (
         <>
-          {PANEL_SECTIONS.filter((section) => isSectionShown(section, { isRaw: photoInfo?.isRaw === true, isMonochrome: session.isMonochrome })).map(renderSection)}
+          {PANEL_SECTIONS.filter((section) => isSectionShown(section, photoKind)).map((section) => renderSection(section))}
           <div className={styles.panelFooter} data-card-name="Reset all">
             <button
               type="button"

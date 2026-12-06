@@ -1,0 +1,147 @@
+import { expect, test, type Page } from './test';
+import { harnessSteps, openGeneratedImage, openHarness, waitForReady } from './harness';
+import { edits, rail, railButton, showGroup, tool } from './edit-panel';
+
+/**
+ * The right-hand column: the rail of groups down its edge, the group a
+ * press shows under its band, the histogram across the whole column, and
+ * Hide, which leaves the rail and gives the photo the width. Starts as a
+ * new user does, with nothing stored.
+ */
+test.use({ storageState: { cookies: [], origins: [] } });
+
+async function open(page: Page): Promise<void> {
+  await openHarness(page);
+  await openGeneratedImage(page);
+  await waitForReady(page);
+}
+
+const GROUPS = ['Light', 'Color', 'Detail', 'Lens', 'Framing', 'Finish'] as const;
+
+test('the rail shows one group at a time, names it in a band, and marks the groups in use', async ({ page }) => {
+  await open(page);
+  const panel = page.getByTestId('edit-panel');
+
+  // Icons only, every one named, and a tooltip that lists what the group holds.
+  // The six groups, Mask, Spot fixes, Edit in Lopsy and Hide.
+  await expect(rail(page).getByRole('button')).toHaveText(Array(GROUPS.length + 4).fill(''));
+  for (const group of GROUPS) await expect(railButton(page, group)).toBeVisible();
+  await expect(railButton(page, 'Light')).toHaveAttribute('title', 'Light: Tone, Curves, Local contrast');
+  await expect(railButton(page, 'Finish')).toHaveAttribute('title', 'Finish: Vignette, Grain');
+  await expect(railButton(page, 'Mask')).toHaveAttribute('title', 'Mask: adjust part of the photo (M linear, ⇧M radial)');
+  await expect(railButton(page, 'Spot fixes')).toHaveAttribute('title', 'Spot fixes: heal or clone away dust and blemishes (H)');
+  await expect(rail(page).getByRole('button', { name: 'Hide the right column' })).toHaveAttribute('title', 'Hide the histogram and tools (P)');
+
+  // A first visit shows Light, every tool folded.
+  await expect(railButton(page, 'Light')).toHaveAttribute('aria-pressed', 'true');
+  await expect(panel.getByTestId('panel-band')).toHaveText('Light');
+  await expect(panel.getByRole('region', { name: 'Light', exact: true })).toBeVisible();
+  await expect(panel.getByRole('button', { expanded: false })).toHaveText(['Tone', 'Curves', 'Local contrast']);
+
+  // Finish in its place: its two tools, and nothing of Light's.
+  await railButton(page, 'Finish').click();
+  await expect(railButton(page, 'Finish')).toHaveAttribute('aria-pressed', 'true');
+  await expect(railButton(page, 'Light')).toHaveAttribute('aria-pressed', 'false');
+  await expect(panel.getByTestId('panel-band')).toHaveText('Finish');
+  await expect(panel.getByRole('button', { expanded: false })).toHaveText(['Vignette', 'Grain']);
+  await expect(panel.getByRole('button', { name: 'Tone', exact: true })).toHaveCount(0);
+  // A press on the group shown changes nothing: Hide is what closes the column.
+  await railButton(page, 'Finish').click();
+  await expect(railButton(page, 'Finish')).toHaveAttribute('aria-pressed', 'true');
+  await expect(panel).toBeVisible();
+
+  // A tool in use: a dot on its heading, its group's band counts it, and the rail's button gains a dot and says so.
+  await panel.getByRole('button', { name: 'Grain', exact: true }).click();
+  const grain = panel.getByLabel('Grain value', { exact: true });
+  await grain.fill('30');
+  await grain.press('Enter');
+  await expect(tool(page, 'Grain')).toHaveAttribute('data-in-use', 'true');
+  await expect(panel.getByTestId('panel-band')).toHaveText('Finish1 in use');
+  await expect(rail(page).getByRole('button', { name: 'Finish, in use', exact: true })).toBeVisible();
+  await expect(railButton(page, 'Light')).toHaveAccessibleName('Light');
+
+  // Reset all at the foot of the group puts its tools back, as one step.
+  const resetAll = panel.getByRole('button', { name: 'Reset all in Finish', exact: true });
+  await expect(resetAll).toHaveText('Reset all');
+  await resetAll.click();
+  await expect(tool(page, 'Grain')).toHaveAttribute('data-in-use', 'false');
+  await expect(railButton(page, 'Finish')).toHaveAccessibleName('Finish');
+  await expect(resetAll).toBeDisabled();
+  expect(await harnessSteps(page)).toEqual(['Grain +30', 'Reset Finish']);
+
+  // Color starts with the profile; Framing holds Straighten and Perspective. Crop, Rotate and Flip stay in the top bar.
+  await showGroup(page, 'Color');
+  await expect(panel.getByRole('button', { expanded: false })).toHaveText(['White balance', 'Vibrance & saturation', 'Color by hue', 'Color curves', 'Color Grading']);
+  await showGroup(page, 'Framing');
+  await expect(panel.getByRole('button', { expanded: false })).toHaveText(['Straighten', 'Perspective']);
+  await expect(page.getByRole('button', { name: 'Crop', exact: true })).toBeVisible();
+  // The group shown is kept for the next visit.
+  await page.reload();
+  await open(page);
+  await expect(railButton(page, 'Framing')).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('the histogram is a band across the whole column, above the panel and the rail, in every view', async ({ page }) => {
+  await open(page);
+  const histogram = page.getByTestId('histogram');
+  const [chart, column, bar] = await Promise.all([histogram.locator('svg').first().boundingBox(), edits(page).boundingBox(), rail(page).boundingBox()]);
+  if (!chart || !column || !bar) throw new Error('no histogram, column or rail');
+  // As wide as the panel and the rail together, less its margins; 84 px tall; the rail starts under it.
+  expect(chart.height).toBeCloseTo(84, 0);
+  expect(chart.width).toBeGreaterThan(column.width - 40);
+  expect(bar.y).toBeGreaterThan(chart.y + chart.height);
+  // The legend is one line.
+  const keys = await histogram.locator('li').evaluateAll((items) => new Set(items.map((li) => Math.round(li.getBoundingClientRect().top))).size);
+  expect(keys).toBe(1);
+  for (const view of ['Detail', 'Mask', 'Spot fixes'] as const) {
+    await railButton(page, view).click();
+    await expect(histogram).toBeVisible();
+  }
+});
+
+test('Hide leaves the rail where it was and gives the photo the width; Show, a group or P brings the column back, and it is remembered', async ({ page }) => {
+  await open(page);
+  const hide = rail(page).getByRole('button', { name: 'Hide the right column', exact: true });
+  const canvas = page.getByTestId('edit-canvas');
+  const finish = railButton(page, 'Finish');
+  const [wide, finishAt] = await Promise.all([canvas.boundingBox(), finish.boundingBox()]);
+
+  await hide.click();
+  const show = rail(page).getByRole('button', { name: 'Show the right column', exact: true });
+  await expect(show).toBeVisible();
+  await expect(page.getByTestId('edit-panel')).toHaveCount(0);
+  await expect(page.getByTestId('histogram')).toHaveCount(0);
+  // Nothing is pressed while the column is hidden, and the buttons stay where they were.
+  await expect(rail(page).getByRole('button', { pressed: true })).toHaveCount(0);
+  expect((await finish.boundingBox())?.y).toBeCloseTo(finishAt?.y ?? 0, 0);
+  await expect.poll(async () => (await canvas.boundingBox())?.width ?? 0).toBeGreaterThan((wide?.width ?? 0) + 290);
+
+  // Remembered on the device.
+  await page.reload();
+  await open(page);
+  await expect(show).toBeVisible();
+  await expect(page.getByTestId('edit-panel')).toHaveCount(0);
+
+  // A press on a group brings the column back on that group.
+  await finish.click();
+  await expect(finish).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('panel-band')).toHaveText('Finish');
+  await expect(hide).toBeVisible();
+
+  // P hides it and shows it again, and focus left in the panel goes to the rail's button.
+  await page.getByTestId('edit-panel').getByRole('button', { name: 'Vignette', exact: true }).focus();
+  await page.keyboard.press('p');
+  await expect(show).toBeFocused();
+  await expect(page.getByTestId('edit-panel')).toHaveCount(0);
+  await page.keyboard.press('p');
+  await expect(page.getByTestId('panel-band')).toHaveText('Finish');
+
+  // Mask and Spot fixes bring it back on their own views.
+  await hide.click();
+  await railButton(page, 'Mask').click();
+  await expect(page.getByRole('region', { name: 'Mask', exact: true })).toBeVisible();
+  await hide.click();
+  await page.getByRole('group', { name: 'Photo' }).focus();
+  await page.keyboard.press('h');
+  await expect(page.getByTestId('spot-panel')).toBeVisible();
+});

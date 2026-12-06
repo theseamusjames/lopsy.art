@@ -1,46 +1,48 @@
 import { describe, expect, it } from 'vitest';
-import { loadOpenSections, saveOpenSections, toggled } from './open-sections';
+import { isToolOpen, loadFoldStates, saveFoldStates, toggledTool } from './open-sections';
 
 function memory(initial: Record<string, string> = {}) {
   const items = new Map(Object.entries(initial));
   return { getItem: (key: string) => items.get(key) ?? null, setItem: (key: string, value: string) => void items.set(key, value) };
 }
 
-describe('open sections', () => {
-  it('starts with every section folded', () => {
-    expect([...loadOpenSections(memory())]).toEqual([]);
-    expect([...loadOpenSections(null)]).toEqual([]);
-  });
+const NONE = new Map<string, boolean>();
 
-  it('reads back what was saved', () => {
-    const storage = memory();
-    saveOpenSections(new Set(['tone', 'curves']), storage);
-    expect([...loadOpenSections(storage)]).toEqual(['tone', 'curves']);
+describe('open tools', () => {
+  it('starts with nothing touched: each tool as its default, a group’s first open, the rest folded', () => {
+    const states = loadFoldStates(memory());
+    expect(isToolOpen(states, 'tone', true)).toBe(true);
+    expect(isToolOpen(states, 'curves', false)).toBe(false);
+    expect(isToolOpen(states, 'curves')).toBe(false);
+    expect([...loadFoldStates(null)]).toEqual([]);
   });
 
   it('opens any number at once: opening one folds nothing', () => {
-    const tone = toggled(new Set(), 'tone');
-    expect([...tone]).toEqual(['tone']);
-    const both = toggled(tone, 'curves');
-    expect([...both]).toEqual(['tone', 'curves']);
-    expect([...toggled(both, 'curves')]).toEqual(['tone']);
+    const both = toggledTool(toggledTool(NONE, 'curves'), 'localContrast');
+    expect(isToolOpen(both, 'curves')).toBe(true);
+    expect(isToolOpen(both, 'localContrast')).toBe(true);
+    expect(isToolOpen(toggledTool(both, 'curves'), 'localContrast')).toBe(true);
   });
 
-  it('folds only the one pressed', () => {
-    const several = new Set(['tone', 'curves', 'vignette']);
-    expect([...toggled(several, 'curves')]).toEqual(['tone', 'vignette']);
-    expect([...toggled(several, 'grain')]).toEqual(['tone', 'curves', 'vignette', 'grain']);
+  it('keeps a first tool the user folded folded, though its default is open', () => {
+    const folded = toggledTool(NONE, 'tone', true);
+    expect(isToolOpen(folded, 'tone', true)).toBe(false);
+    expect(isToolOpen(toggledTool(folded, 'tone', true), 'tone', true)).toBe(true);
   });
 
-  it('keeps what is open for the next visit', () => {
+  it('keeps what was opened and folded for the next visit', () => {
     const storage = memory();
-    saveOpenSections(toggled(toggled(new Set(), 'tone'), 'grain'), storage);
-    expect([...loadOpenSections(storage)]).toEqual(['tone', 'grain']);
+    saveFoldStates(toggledTool(toggledTool(NONE, 'tone', true), 'grain'), storage);
+    const back = loadFoldStates(storage);
+    expect(isToolOpen(back, 'tone', true)).toBe(false);
+    expect(isToolOpen(back, 'grain')).toBe(true);
+    // A tool never touched still takes its default.
+    expect(isToolOpen(back, 'vignette', true)).toBe(true);
   });
 
   it('ignores what it did not write', () => {
-    expect([...loadOpenSections(memory({ 'photonamous.edit-sections': 'not json' }))]).toEqual([]);
-    expect([...loadOpenSections(memory({ 'photonamous.edit-sections': '{"tone":true}' }))]).toEqual([]);
-    expect([...loadOpenSections(memory({ 'photonamous.edit-sections': '["tone",3,null]' }))]).toEqual(['tone']);
+    expect([...loadFoldStates(memory({ 'photonamous.edit-tools-open': 'not json' }))]).toEqual([]);
+    expect([...loadFoldStates(memory({ 'photonamous.edit-tools-open': '["tone"]' }))]).toEqual([]);
+    expect([...loadFoldStates(memory({ 'photonamous.edit-tools-open': '{"tone":true,"grain":3}' }))]).toEqual([['tone', true]]);
   });
 });

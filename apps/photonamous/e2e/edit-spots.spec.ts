@@ -1,4 +1,5 @@
 import { expect, test, type Page } from './test';
+import { showGroup } from './edit-panel';
 import { harnessSteps, imageStats, previewCount, settledPreview, waitForPreview, waitForReady } from './harness';
 import { clickPhoto, clientAt, coloursAt, luma, openPictures, photoBox, type PhotoBox, type Rgb } from './mask-probe';
 
@@ -24,9 +25,15 @@ async function openBlot(page: Page): Promise<PhotoBox> {
   return photoBox(page);
 }
 
-/** The toolbar's Spot fixes button: it opens the panel, and closes it. */
+/** The rail's Spot fixes button: it opens the panel. */
 function spotTool(page: Page) {
   return page.getByRole('toolbar', { name: 'Tools' }).getByRole('button', { name: 'Spot fixes', exact: true });
+}
+
+/** Opens Spot fixes, or, while it is open, closes it by showing the Edit panel's Light. */
+async function toggleSpots(page: Page): Promise<void> {
+  if ((await spotTool(page).getAttribute('aria-pressed')) === 'true') await showGroup(page, 'Light');
+  else await spotTool(page).click();
 }
 
 function spotPanel(page: Page) {
@@ -58,7 +65,7 @@ test.describe('Spot fixes', () => {
   test('a click heals the blot from a source nearby, on screen and in the preview, as one step', async ({ page }) => {
     const box = await openBlot(page);
     expect(luma(await blotColour(page))).toBeLessThan(30);
-    await spotTool(page).click();
+    await toggleSpots(page);
     await expect(spotPanel(page)).toBeVisible();
     await setValue(page, 'New spots', 'Size', '14');
     const previews = await previewCount(page);
@@ -71,7 +78,7 @@ test.describe('Spot fixes', () => {
     // The outlines show on the stage while the tool is open.
     await expect(page.getByTestId('spot-handles').locator('[data-spot-id]')).toHaveCount(1);
     // Closed, the photo shows no outline, and the blot is gone.
-    await spotTool(page).click();
+    await toggleSpots(page);
     await expect(page.getByTestId('spot-handles')).toHaveCount(0);
     await expect.poll(async () => Math.abs(luma(await blotColour(page)) - GROUND_LUMA), { timeout: 15_000 }).toBeLessThan(12);
     // The stored preview has it too: its middle is the ground's colour, not the blot's.
@@ -82,7 +89,7 @@ test.describe('Spot fixes', () => {
 
   test('Clone with its source moved onto the white by its field copies the white; Delete takes the spot away', async ({ page }) => {
     const box = await openBlot(page);
-    await spotTool(page).click();
+    await toggleSpots(page);
     const panel = spotPanel(page);
     await panel.getByRole('radio', { name: 'Clone' }).click();
     await setValue(page, 'New spots', 'Size', '12');
@@ -92,9 +99,9 @@ test.describe('Spot fixes', () => {
     await expect(panel.getByRole('group', { name: 'Spot 1', exact: true })).toBeVisible();
     await setValue(page, 'Spot 1', 'Source across', '88');
     await expect.poll(() => harnessSteps(page)).toEqual(['Spot fix: clone', 'Spot fix: move source']);
-    await spotTool(page).click();
+    await toggleSpots(page);
     await expect.poll(async () => luma(await blotColour(page)), { timeout: 15_000 }).toBeGreaterThan(235);
-    await spotTool(page).click();
+    await toggleSpots(page);
     // Delete, with the spot chosen in the list.
     await panel.locator('[data-spot-id]').first().focus();
     await page.keyboard.press('Delete');
@@ -114,7 +121,7 @@ test.describe('Spot fixes', () => {
     const box = await photoBox(page);
     const ON_LINE = [{ x: 0.3, y: 0.5 }, { x: 0.45, y: 0.5 }, { x: 0.6, y: 0.5 }];
     expect((await coloursAt(page, box, ON_LINE)).map(luma).every((l) => l < 40)).toBe(true);
-    await spotTool(page).click();
+    await toggleSpots(page);
     await setValue(page, 'New spots', 'Size', '4');
     const from = await clientAt(page, box, { x: 0.24, y: 0.5 });
     const to = await clientAt(page, box, { x: 0.66, y: 0.5 });
@@ -128,7 +135,7 @@ test.describe('Spot fixes', () => {
       return Object.values(recipe?.spots ?? {}).map((s) => s.shape.kind);
     });
     expect(kinds).toEqual(['brush']);
-    await spotTool(page).click();
+    await toggleSpots(page);
     await expect
       .poll(async () => (await coloursAt(page, await photoBox(page), ON_LINE)).map((c) => Math.abs(luma(c) - GROUND_LUMA)).every((d) => d < 16), { timeout: 15_000 })
       .toBe(true);
@@ -136,7 +143,7 @@ test.describe('Spot fixes', () => {
 
   test('dragging the source moves it, and the eye shows the photo without its spot fixes', async ({ page }) => {
     const box = await openBlot(page);
-    await spotTool(page).click();
+    await toggleSpots(page);
     await spotPanel(page).getByRole('radio', { name: 'Clone' }).click();
     await setValue(page, 'New spots', 'Size', '12');
     await clickPhoto(page, box, BLOT);
@@ -158,7 +165,7 @@ test.describe('Spot fixes', () => {
     // The eye: the blot shows again, and the badge says why; the edit keeps the spot.
     await spotPanel(page).getByRole('button', { name: 'Hide Spot fixes' }).click();
     await expect(page.getByTestId('hidden-badge')).toHaveText('Without Spot fixes');
-    await spotTool(page).click();
+    await toggleSpots(page);
     await expect.poll(async () => luma(await blotColour(page)), { timeout: 15_000 }).toBeLessThan(30);
     expect(await spotsOf(page)).toHaveLength(1);
   });

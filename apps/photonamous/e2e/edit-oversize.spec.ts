@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, test } from './test';
+import { openControl } from './edit-panel';
 import type { Page } from './test';
 import { fullSizeLoads, imageStats, jpegSize, lastExportSize, openGeneratedImage, openHarness, waitForPreview, waitForReady, type ImageStats } from './harness';
 import { generatedJpeg, importFiles, importStrip, toast } from './library';
@@ -168,6 +169,7 @@ test.describe('a photo larger than the GPU’s textures', () => {
     expect(tiled.plan?.columns ?? 0).toBeGreaterThanOrEqual(2);
 
     // Straightened, the turned picture is wider than the GPU's textures: it keeps to the frame, and the crop inside it is the document.
+    await openControl(page, 'Angle');
     const angle = page.getByLabel('Angle value', { exact: true });
     await angle.fill('10');
     await angle.press('Enter');

@@ -3,6 +3,7 @@ import { appendFileSync, existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Locator } from '@playwright/test';
 import { expect, test, type Page } from './test';
+import { openControl, showGroup } from './edit-panel';
 import { isHardwareGpu, suiteRenderer } from './gpu-args';
 import { waitForReady } from './harness';
 import { tiles, toast } from './library';
@@ -794,10 +795,10 @@ async function openMask(page: Page, areaId: string): Promise<void> {
   await expect(toggle).toHaveAttribute('aria-expanded', 'true');
 }
 
-/** The Edit panel, not the Mask panel (whose selected mask has sliders of the same names). */
+/** The Edit panel's Light, not the Mask panel (whose selected mask has sliders of the same names). */
 async function openEditPanel(page: Page): Promise<void> {
   const panel = page.getByTestId('edit-panel');
-  if ((await panel.getAttribute('data-panel')) !== 'edit') await page.getByRole('toolbar', { name: 'Tools' }).getByRole('button', { name: 'Edit', exact: true }).click();
+  await showGroup(page, 'Light');
   await expect(panel).toHaveAttribute('data-panel', 'edit');
   await expect(panel.getByRole('slider', { name: 'Exposure', exact: true })).toBeVisible();
 }
@@ -841,6 +842,7 @@ async function frameSeries(page: Page, base: Omit<Series, 'run' | 'at'>, recipe:
 
 async function sliderSeries(page: Page, base: Omit<Series, 'run' | 'at'>, name: string): Promise<void> {
   await openEditPanel(page);
+  await openControl(page, name);
   await stepSeries(page, base, page.getByTestId('edit-panel').getByRole('slider', { name, exact: true }), name);
 }
 
@@ -1304,6 +1306,7 @@ async function dragSeries(page: Page, base: Omit<Series, 'run' | 'at'>): Promise
     const path = SLIDERS[name];
     if (!path) throw new Error(`no recipe path for ${name}`);
     const before = await recipeValues(page, [path]);
+    await openControl(page, name);
     const slider = page.getByTestId('edit-panel').getByRole('slider', { name, exact: true });
     await slider.scrollIntoViewIfNeeded();
     for (let run = 1; run <= 2; run++) {

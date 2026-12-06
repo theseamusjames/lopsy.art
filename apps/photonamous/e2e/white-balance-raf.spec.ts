@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test, type Page } from './test';
 import { openHarness, waitForReady } from './harness';
+import { showGroup } from './edit-panel';
 
 /**
  * White balance on a real Fujifilm RAF: the body's presets in the Mode
@@ -77,6 +78,7 @@ test.describe('White balance on a RAF', () => {
     });
     await page.getByTestId('harness-file').setInputFiles(sample ?? '');
     await waitForReady(page, 120_000);
+    await showGroup(page, 'Color');
     await expect(page.getByLabel('Temperature value')).toHaveValue(/ K$/);
     expect(await page.evaluate(() => (window as unknown as { __wbEarly: string[] }).__wbEarly)).toEqual([]);
     await expect(page.getByRole('button', { name: 'Auto White balance' })).toHaveCount(0);
@@ -144,6 +146,7 @@ test.describe('White balance on a RAF', () => {
     await openHarness(page, { fullSize: 'held' });
     await page.getByTestId('harness-file').setInputFiles(sample ?? '');
     await waitForReady(page, 120_000);
+    await showGroup(page, 'Color');
     const mode = page.getByLabel('White balance mode');
     await expect(mode).toHaveValue('asShot');
     const presets = await mode.locator('option').evaluateAll((options) =>

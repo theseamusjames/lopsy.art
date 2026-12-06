@@ -4,6 +4,7 @@ import { axeViolations } from './axe';
 import { generatedJpeg, importStrip, tiles, toast } from './library';
 import { newMask } from './masks';
 import { exportTab } from './export-dialog';
+import { showGroup, type PanelGroupName } from './edit-panel';
 import { SYNTHETIC_PRINT_PROFILE } from './print-profiles';
 
 /**
@@ -270,6 +271,7 @@ test('every view, as a user reaches it', async ({ page }) => {
 
   const edit = page.getByTestId('edit-view');
   await step(page, 'edit view, white balance set to Auto on a JPEG', async () => {
+    await showGroup(page, 'Color');
     const section = edit.getByRole('button', { name: 'White balance', exact: true });
     if ((await section.getAttribute('aria-expanded')) === 'false') await section.click();
     const mode = edit.getByLabel('White balance mode');
@@ -280,13 +282,24 @@ test('every view, as a user reaches it', async ({ page }) => {
   // Back as it was for the states after this one.
   await edit.getByLabel('White balance mode').selectOption('asShot', { timeout: 5_000 }).catch(() => undefined);
 
-  await step(page, 'edit view, every group open', async () => {
-    for (const toggle of await edit.locator('button[aria-expanded="false"]').all()) {
-      if (await toggle.isVisible()) await toggle.click();
-    }
+  // Each group of the Edit panel, every tool of it open.
+  for (const group of ['Light', 'Color', 'Detail', 'Lens', 'Framing', 'Finish'] satisfies PanelGroupName[]) {
+    await step(page, `edit view, ${group} with every tool open`, async () => {
+      await showGroup(page, group);
+      for (const toggle of await edit.getByTestId('edit-panel').locator('button[aria-expanded="false"]').all()) {
+        if (await toggle.isVisible()) await toggle.click();
+      }
+    });
+  }
+
+  await step(page, 'edit view, the right column hidden', async () => {
+    await edit.getByRole('button', { name: 'Hide the right column', exact: true }).click();
+    await expect(edit.getByRole('button', { name: 'Show the right column', exact: true })).toBeVisible();
   });
+  await edit.getByRole('button', { name: 'Show the right column', exact: true }).click();
 
   await step(page, 'edit view, a section hidden by its eye', async () => {
+    await showGroup(page, 'Light');
     await edit.getByRole('button', { name: 'Hide Tone', exact: true }).click();
     await expect(page.getByTestId('hidden-badge')).toHaveText('Without Tone');
   });
@@ -305,6 +318,7 @@ test('every view, as a user reaches it', async ({ page }) => {
   await expect(page.getByRole('dialog')).toHaveCount(0);
 
   // Defringe's picker: its bar over the photo, the button pressed.
+  await showGroup(page, 'Lens');
   const defringe = edit.getByRole('button', { name: 'Edge Fringing', exact: true });
   if ((await defringe.getAttribute('aria-expanded')) !== 'true') await defringe.click();
   await step(page, 'edit view, Edge Fringing picking a fringe', async () => {
@@ -316,15 +330,18 @@ test('every view, as a user reaches it', async ({ page }) => {
 
   // The on-photo tools: Color by hue's with its choice of control in the bar over the photo, and Curves'.
   await step(page, 'edit view, Color by hue adjusted on the photo', async () => {
+    await showGroup(page, 'Color');
     await edit.getByRole('button', { name: 'Adjust Color by hue on the photo', exact: true }).click();
     await expect(page.getByRole('radiogroup', { name: 'Color by hue adjusts' })).toBeVisible();
   });
   await step(page, 'edit view, Curves adjusted on the photo', async () => {
+    await showGroup(page, 'Light');
     await edit.getByRole('button', { name: 'Adjust Curves on the photo', exact: true }).click();
     await expect(page.getByTestId('targeted-adjust-hint')).toContainText('tone');
   });
   await page.keyboard.press('Escape');
   await step(page, 'edit view, monochrome with the black & white mix open', async () => {
+    await showGroup(page, 'Color');
     await edit.getByRole('combobox', { name: 'Profile' }).selectOption({ label: 'Monochrome' });
     const mix = edit.getByRole('region', { name: 'Black & white mix', exact: true });
     await expect(mix).toBeVisible({ timeout: 15_000 });
@@ -373,6 +390,7 @@ test('every view, as a user reaches it', async ({ page }) => {
 
   // Two upright lines and a level one drawn: the bar says the level one is left out, and Apply is enabled.
   await step(page, 'edit view, perspective guides with lines drawn', async () => {
+    await showGroup(page, 'Framing');
     await edit.getByRole('button', { name: 'Guides Perspective', exact: true }).click();
     const surface = await page.getByTestId('perspective-guides').boundingBox();
     if (!surface) throw new Error('no perspective guides');

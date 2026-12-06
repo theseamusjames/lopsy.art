@@ -1,22 +1,47 @@
-/* Lopsy's panel toolbar: a 44 px column of 28 px buttons at the right edge. */
+/* The rail: a 47 px column of 32 px buttons around 16 px icons, 4 px apart, at the right edge. */
 .toolbar {
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: var(--space-1);
-  width: 44px;
+  width: 47px;
   flex-shrink: 0;
+  min-height: 0;
   padding: var(--space-2) 0;
   background: var(--color-bg-secondary);
   border-left: 1px solid var(--color-border-subtle);
 }
 
+.block {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+/* The line between one block of buttons and the next. */
+.rule {
+  flex-shrink: 0;
+  width: 24px;
+  height: 1px;
+  margin: 2px 0;
+  background: var(--color-border);
+}
+
+/* Hide sits at the foot, whatever is above it. */
+.spacer {
+  flex: 1;
+  min-height: var(--space-1);
+}
+
 .button {
+  position: relative;
   display: inline-flex;
+  flex-shrink: 0;
   align-items: center;
   justify-content: center;
-  width: 28px;
-  height: 28px;
+  width: 32px;
+  height: 32px;
   padding: 0;
   background: transparent;
   border: none;
@@ -30,7 +55,7 @@
   background: var(--color-bg-hover);
 }
 
-/* Its panel is open. */
+/* Its view is shown: a fill. */
 .button[aria-pressed='true']:not(:disabled),
 .button[aria-pressed='true']:hover:not(:disabled) {
   background: var(--color-accent-subtle);
@@ -46,4 +71,17 @@
 .button:focus-visible {
   outline: 2px solid var(--ph-focus-ring);
   outline-offset: 1px;
+}
+
+/* Something in its view is in use: a dot at its corner. */
+.dot {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--color-accent);
+  box-shadow: 0 0 0 2px var(--color-bg-secondary);
+  pointer-events: none;
 }

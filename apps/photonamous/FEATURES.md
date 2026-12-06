@@ -771,23 +771,42 @@ the newer version made.
   when the Edit view closes (the profile and options chosen stay for the
   next photo). It needs the linear working space, so the 8-bit fallback
   shows it unavailable. Not on the Grade screen.
-- **Toolbar**, icons down the right edge, as Lopsy's panel toolbar is.
-  **Edit**, **Mask** and **Spot fixes** each open their panel beside it, with the
-  histogram above; the one whose panel is open is blue, and pressing it
-  again closes the panel and gives the photo the room. Under them,
-  **Edit in Lopsy** (the paintbrush) sends this version to Lopsy.
-- **Edit panel.** The profile, then a tool for each set of controls, in
-  six groups: Light (Tone, Curves, Local contrast), Color (White
-  balance, Vibrance & saturation, Color by hue, Color curves, Color
-  Grading, Camera calibration), Detail (Sharpening, Denoise), Lens (Lens
-  corrections, Edge Fringing), Framing (Straighten, Perspective) and
-  Finish (Vignette, Grain). Each tool is folded to its heading until it
-  is opened, and any number can be open at once: opening one folds
-  nothing. Which are open is remembered on this device, and comes back
-  as it was left on the next photo and the next visit. A heading keeps
-  its Reset (and Auto, Level or Guides) while folded, and has a dot
-  after its name while its controls are not at their defaults. **Reset
-  all** is at the foot.
+- **The right-hand column**: the histogram in a band across its whole
+  width, and under it the panel shown beside the **rail**, icons down
+  the right edge with no words (each named for screen readers, with a
+  tooltip): the six groups of the Edit panel, **Light** (a sun),
+  **Color** (a palette), **Detail** (a triangle), **Lens** (an
+  aperture), **Framing** (a square with a dashed line across it) and
+  **Finish** (a strip of film), each tooltip listing its tools; then
+  **Mask** (a dashed circle) and **Spot fixes**; then **Edit in Lopsy**
+  (the paintbrush), which sends this version to Lopsy; and at the foot
+  **Hide the right column**. A press shows that view in the panel; the
+  one shown is filled, and pressing it again changes nothing. A dot at
+  a group's corner says one of its tools is in use, and its name gains
+  "in use". The histogram stays in every view.
+- **Hide the right column** (or **P**): the panel and the histogram go,
+  the rail stays with its buttons where they were, and the photo takes
+  the width. **Show the right column**, P, or a press on a group, Mask
+  or Spot fixes brings the column back on that view (so do M, ⇧M, B and
+  H). Hidden or shown is remembered on this device. Focus in what goes
+  moves to the rail's button.
+- **Edit panel.** One group of tools at a time, the one picked on the
+  rail, under a band that names it with its icon and says how many of
+  its tools are in use ("2 in use"); a new visit shows Light, and the
+  group shown is remembered on this device. The groups: Light (Tone,
+  Curves, Local contrast), Color (the profile, then White balance,
+  Vibrance & saturation, Color by hue, Color curves, Color Grading,
+  Camera calibration), Detail (Sharpening, Denoise), Lens (Lens
+  corrections, Edge Fringing), Framing (Straighten, Perspective; Crop,
+  Rotate and Flip are in the top bar) and Finish (Vignette, Grain). Each
+  tool is folded to its heading until it is opened, and any number can
+  be open at once: opening one folds nothing. Which are open is
+  remembered on this device, and comes back as it was left on the next
+  photo and the next visit. A heading keeps its Reset (and Auto, Level
+  or Guides) while folded, and has a dot after its name while its
+  controls are not at their defaults. **Reset all** at the foot of a
+  group puts every tool of that group back, as one step ("Reset
+  Light").
 - **A tool's eye.** Every tool but Straighten and Perspective has an eye at the
   right of its heading. It shows the photo without that tool, as its
   Reset would leave it (Lens corrections: with the file's corrections
@@ -1436,7 +1455,7 @@ the newer version made.
   sharp at once; if it has not come yet, the crop shows at its final size
   from the working image until it does. Cancel leaves the photo as it
   was (a full resolution that has come stays).
-- **Mask** (its own panel, from the toolbar): up to eight masks, each
+- **Mask** (its own panel, from the rail): up to eight masks, each
   made of up to eight components of five kinds: **Linear** (a gradient
   across the photo), **Radial** (an ellipse), **Brush** (painted on the
   photo; at most three in a mask), **Brightness range** (everything as
@@ -1585,7 +1604,7 @@ the newer version made.
   stores masks as `areas`, on the unrotated photo, so they follow
   rotation, flips, straightening and the crop.
 
-- **Spot fixes** (its own panel, from the toolbar, or **H**): dust,
+- **Spot fixes** (its own panel, from the rail, or **H**, which again goes back to the Edit panel): dust,
   blemishes and small things removed, as part of the edit. A click on
   the photo fixes a circle there, at the tool's **Size**; a drag paints
   over a longer shape (a hair, a wire), drawn as it is painted. The
@@ -2016,7 +2035,7 @@ never talks to Google. Lopsy's side is in `apps/lopsy-web/FEATURES.md`
   limit the Edit view's line under the view bar names) would not open
   there. Edit in Lopsy is then shown as unavailable on every surface: in
   the grid toolbar's More menu and the tile menu the item is off with the
-  reason as its hint, and in the Single view and the Edit view's toolbar
+  reason as its hint, and in the Single view and the Edit view's rail
   the button is drawn off but stays focusable, with the reason as its
   tooltip and its description for screen readers; pressing it does
   nothing. The reason reads "This photo is 17504 × 3440 pixels, larger
@@ -2248,7 +2267,7 @@ tuned for a finger. A wider window is as it was.
   none does), and an album's and a saved search's Rename and Delete
   buttons are always beside its row.
 - **Edit view.** The tools along the top are one row that scrolls
-  sideways. The left column, the toolbar at the right edge, Edit in
+  sideways. The left column, the rail at the right edge, Edit in
   Lopsy and the filmstrip along the bottom are not there; a menu along
   the foot of the screen has four buttons, each of which opens a drawer
   between the photo and the menu, and closes it again: **Presets,
@@ -2379,6 +2398,12 @@ best-practice rules at each step; the `a11y-*.spec.ts` and
   Edit view.
   Screen readers hear when the photo is ready, export progress, and what
   Undo or Redo did; errors also show on screen with Dismiss.
+  - *The rail*: a toolbar named "Tools". Each view's button is a toggle
+    named for it ("Light", or "Light, in use" while one of its tools is),
+    pressed while its view is shown; the group shown is a region named
+    for it, its band read with it. Hide is named for what it does ("Hide
+    the right column", "Show the right column", P); when the column goes
+    with focus in it, focus moves to that button, which stays in place.
   - *Crop*: each edge is a slider. The arrow keys move the focused edge,
     Shift or Page Up/Down by 10 %, Home and End to the photo's side; Left,
     Top, Width and Height fields set the crop in pixels. Opening Crop
@@ -2458,7 +2483,8 @@ off in Settings > General. Shift counts with a letter: Shift+X is not X.
 
 In the Edit view: ⌘Z undo, ⇧⌘Z or ⌘Y redo, ⌘0 fit, ⌘1 full size (100%), ⇧⌘C and
 ⇧⌘V copy and paste edits, hold `\` for before, J for clipping, R crop,
-M a linear mask, ⇧M a radial mask, B a brush mask, H Spot fixes, [ and ] a smaller or
+M a linear mask, ⇧M a radial mask, B a brush mask, H Spot fixes (and back), P hide or show
+the right column, [ and ] a smaller or
 larger brush (with a brush mask or Spot fixes open), Delete the selected spot fix
 (with Spot fixes open), O Show mask (with the Mask panel open), ← →
 the previous or next photo, Escape back to the library (or out of the

@@ -12,7 +12,7 @@
 .chart {
   display: block;
   width: 100%;
-  height: 72px;
+  height: 104px;
   background: var(--color-bg-primary);
   border: 1px solid var(--color-border-subtle);
   border-radius: var(--radius-sm);
@@ -111,10 +111,12 @@
   stroke: var(--color-warning);
 }
 
+/* One line as wide as the chart: Red at its left edge, Luminance ending at its right. */
 .key {
   display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1) var(--space-3);
+  justify-content: space-between;
+  gap: var(--space-2);
+  white-space: nowrap;
   margin: var(--space-2) 0 0;
   padding: 0;
   list-style: none;
@@ -152,4 +154,11 @@
   color: var(--color-text-primary);
   background: var(--color-bg-primary);
   pointer-events: none;
+}
+
+/* A phone's drawer is short: its histogram card keeps the chart at 84 px. */
+@media (max-width: 760px), (max-height: 500px) {
+  .chart {
+    height: 84px;
+  }
 }

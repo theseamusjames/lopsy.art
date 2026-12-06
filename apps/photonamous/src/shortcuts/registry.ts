@@ -67,6 +67,7 @@ const EDIT_COMMANDS = [
   'show-mask',
   'spot-fixes',
   'delete-spot',
+  'right-column',
 ] as const;
 export type EditCommandId = (typeof EDIT_COMMANDS)[number];
 
@@ -211,6 +212,7 @@ export const SHORTCUTS: readonly Shortcut[] = [
   { id: 'brush-smaller', chords: [{ key: '[' }], description: 'Smaller brush, with a brush mask or Spot fixes open', group: 'Tools', contexts: EDIT },
   { id: 'brush-larger', chords: [{ key: ']' }], description: 'Larger brush, with a brush mask or Spot fixes open', group: 'Tools', contexts: EDIT },
   { id: 'show-mask', chords: [{ key: 'o' }], description: 'Show or hide the selected mask, with Masks open', group: 'Tools', contexts: EDIT },
+  { id: 'right-column', chords: [{ key: 'p' }], description: 'Hide or show the right column (the histogram and tools)', group: 'Views', contexts: EDIT },
   {
     id: 'delete-spot',
     chords: [{ key: 'Delete' }, { key: 'Backspace' }],

@@ -1,4 +1,5 @@
 import { expect, test, type Page } from './test';
+import { openControl, showGroup } from './edit-panel';
 import { waitForReady } from './harness';
 import { generatedJpeg, importFiles, tiles } from './library';
 
@@ -8,6 +9,7 @@ import { generatedJpeg, importFiles, tiles } from './library';
  * through EditSlot and the session.
  */
 async function setValue(page: Page, label: string, value: string): Promise<void> {
+  await openControl(page, label);
   const readout = page.getByTestId('edit-view').getByLabel(`${label} value`, { exact: true });
   await readout.fill(value);
   await readout.press('Enter');
@@ -43,6 +45,7 @@ test('Edit in the library: history, versions, presets, copy and paste, filmstrip
   const history = edit.getByTestId('history-list');
   await expect(history.getByRole('button', { name: 'Vibrance +30' })).toBeVisible();
   await history.getByRole('button', { name: 'Exposure +1.00' }).click();
+  await showGroup(page, 'Light');
   await expect(edit.getByLabel('Contrast value', { exact: true })).toHaveValue('0');
   await expect(edit.getByLabel('Exposure value', { exact: true })).toHaveValue('+1.00');
   await expect(history.getByRole('button', { name: 'Vibrance +30' })).toBeVisible();

@@ -1,4 +1,5 @@
 import { expect, test, type Page } from './test';
+import { showGroup } from './edit-panel';
 import { harnessSteps as steps, waitForPreview, waitForReady } from './harness';
 import { NONE, clientAt, coloursAt, luma, openPictures, photoBox, type PhotoBox, type PhotoPoint, type Rgb } from './mask-probe';
 
@@ -60,6 +61,7 @@ async function bandValue(page: Page, band: string, field: 'hue' | 'saturation' |
 test.describe('Adjusting on the photo', () => {
   test('a drag up on the orange patch raises orange saturation, as one step, and the slider and the patch follow', async ({ page }) => {
     const { box, plain } = await openPicture(page);
+    await showGroup(page, 'Color');
     const button = page.getByRole('button', { name: 'Adjust Color by hue on the photo' });
     await button.click();
     await expect(button).toHaveAttribute('aria-pressed', 'true');
@@ -104,6 +106,7 @@ test.describe('Adjusting on the photo', () => {
 
   test('Escape during a drag puts the photo back and makes no step; a press on grey says why nothing changes', async ({ page }) => {
     const { box, plain } = await openPicture(page);
+    await showGroup(page, 'Color');
     await page.getByRole('button', { name: 'Adjust Color by hue on the photo' }).click();
     await page.getByRole('radio', { name: 'Luminance' }).click();
 
@@ -153,6 +156,7 @@ test.describe('Adjusting on the photo', () => {
 
   test('the tool hands the photo to the white-balance picker and Crop, and takes it back', async ({ page }) => {
     await openPicture(page);
+    await showGroup(page, 'Color');
     const button = page.getByRole('button', { name: 'Adjust Color by hue on the photo' });
     await button.click();
     await expect(tool(page)).toBeVisible();

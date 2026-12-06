@@ -1,4 +1,5 @@
 import { expect, test, type Page } from './test';
+import { openControl } from './edit-panel';
 import { expectMaskFlash, harnessMaskIds as maskIds, harnessSteps as steps, imageStats, waitForPreview, waitForReady } from './harness';
 import { maskPanel, newMask, setMaskValue } from './masks';
 import {
@@ -276,8 +277,8 @@ test.describe('Range masks', () => {
     expect(before[0]).toBeGreaterThan(0.9);
     expect(before.slice(1, 4).every((m) => Math.abs(m) < 0.05)).toBe(true);
 
-    await page.getByRole('toolbar', { name: 'Tools' }).getByRole('button', { name: 'Edit', exact: true }).click();
     for (const [label, value] of [['Exposure', '-1.5'], ['Temperature', '40'], ['Contrast', '50']] as const) {
+      await openControl(page, label);
       const field = page.getByLabel(`${label} value`, { exact: true });
       await field.fill(value);
       await field.press('Enter');

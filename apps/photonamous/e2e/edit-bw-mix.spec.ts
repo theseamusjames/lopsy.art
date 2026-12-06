@@ -2,6 +2,7 @@ import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test, type Page } from './test';
 import { harnessSteps, imageStats, openHarness, previewCount, settledPreview, waitForPreview, waitForReady } from './harness';
+import { showGroup } from './edit-panel';
 
 /**
  * The black & white mix (FEATURES.md, "Black & white mix"): on a drawn
@@ -45,6 +46,8 @@ async function openChart(page: Page): Promise<void> {
   );
   await waitForReady(page);
   await waitForPreview(page, 0);
+  // The profile, Color by hue, the mix and Color Grading are Color's.
+  await showGroup(page, 'Color');
 }
 
 interface Cell {
@@ -206,6 +209,7 @@ test.describe('Black & white mix', () => {
     await openHarness(page, { fullSize: 'held' });
     await page.getByTestId('harness-file').setInputFiles(join(dir ?? '', name ?? ''));
     await waitForReady(page, 120_000);
+    await showGroup(page, 'Color');
     await waitForPreview(page, 0, 5 * 60_000);
     let count = await previewCount(page);
     await page.getByRole('combobox', { name: 'Profile' }).selectOption({ label: 'Monochrome' });

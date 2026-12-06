@@ -1,4 +1,5 @@
 import { expect, type Page } from '@playwright/test';
+import { showGroup } from './edit-panel';
 
 declare global {
   interface Window {
@@ -244,6 +245,7 @@ export async function imageStats(page: Page, source: BlobSource): Promise<ImageS
 
 /** Raises Exposure from the keyboard by `tenths` tenths of a stop, as one held key (one history step). */
 export async function raiseExposure(page: Page, tenths: number): Promise<void> {
+  await showGroup(page, 'Light');
   await page.getByRole('slider', { name: 'Exposure' }).focus();
   // Each press steps 0.01; a held key repeats.
   for (let i = 0; i < tenths * 10; i++) await page.keyboard.down('ArrowRight');

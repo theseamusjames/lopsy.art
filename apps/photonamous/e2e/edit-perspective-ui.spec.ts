@@ -1,4 +1,5 @@
 import { expect, tabKey, test, type Locator, type Page } from './test';
+import { openControl } from './edit-panel';
 import { harnessSteps, imageStats, openGeneratedImage, openGeneratedImages, openHarness, waitForReady } from './harness';
 import { framesPass, holdPictures, isScreenCurrent, readHistogram, renderCount, screenRenders } from './screen-pictures';
 import { PERSPECTIVE_NONE, solveGuides, type GuideLine } from '../src/engine/perspective';
@@ -41,6 +42,7 @@ interface HarnessRecipe {
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => {
     localStorage.setItem('photonamous.edit-sections', JSON.stringify(['framing', 'perspective', 'tone']));
+    localStorage.setItem('photonamous.edit-group', 'framing');
   });
 });
 
@@ -57,6 +59,7 @@ function valueBox(page: Page, label: string): Locator {
 }
 
 async function setValue(page: Page, label: string, value: string): Promise<void> {
+  await openControl(page, label);
   const box = valueBox(page, label);
   await box.fill(value);
   await box.press('Enter');

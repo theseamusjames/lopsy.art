@@ -202,11 +202,48 @@
   pointer-events: none;
 }
 
-/* The panel that is open, if one is, and the toolbar at the right edge. */
+/*
+ * The right-hand column: the histogram's band across its whole width, and
+ * under it the panel shown, if one is, beside the rail at the right edge.
+ * Hidden, the band keeps its place, empty, over the rail alone.
+ */
 .side {
   display: flex;
+  flex-direction: column;
   flex-shrink: 0;
   min-height: 0;
+}
+
+/*
+ * The band takes the column's width (the panel's and the rail's) and never
+ * sets it: inline-size containment keeps the chart, an SVG whose own size
+ * follows its viewBox and its height, from widening the column.
+ */
+.histogramBand {
+  flex-shrink: 0;
+  min-width: 0;
+  contain: inline-size;
+  height: var(--histogram-band-height, 149px);
+  background: var(--color-bg-secondary);
+  border-left: 1px solid var(--color-border-subtle);
+  border-bottom: 1px solid var(--color-border-subtle);
+}
+
+/* The histogram's own rule is the band's. */
+.histogramBand > figure {
+  border-bottom: none;
+}
+
+.sideRow {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+/* One group of the Edit panel: its band stays at the top while its tools scroll. */
+.group {
+  display: flex;
+  flex-direction: column;
 }
 
 .panel {

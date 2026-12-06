@@ -480,8 +480,8 @@ test.describe('Masks', () => {
     await page.keyboard.press('o');
     await expectMaskShown(page);
 
-    // O is the Mask panel's: with the panel closed, no mask shows and the key changes nothing.
-    await masks.click();
+    // O is the Mask panel's: with another view shown, no mask shows and the key changes nothing.
+    await page.getByRole('toolbar', { name: 'Tools' }).getByRole('button', { name: 'Light', exact: true }).click();
     await expect(panel).toHaveCount(0);
     await expectMaskHidden(page);
     await page.keyboard.press('o');

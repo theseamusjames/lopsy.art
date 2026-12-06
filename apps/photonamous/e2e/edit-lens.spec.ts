@@ -1,6 +1,7 @@
 import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test, type Page } from './test';
+import { openControl, openTool } from './edit-panel';
 import { harnessSteps, imageStats, jpegSize, openGeneratedImage, openHarness, waitForPreview, waitForReady } from './harness';
 import { isHardwareGpu, suiteRenderer } from './gpu-args';
 import {
@@ -79,11 +80,9 @@ function edits(page: Page) {
   return page.getByRole('complementary', { name: 'Edits' });
 }
 
-/** Opens one section of the Edit panel (one is open at a time). */
+/** Shows the tool's group on the rail and opens the tool (edit-panel.ts). */
 async function openSection(page: Page, title: string): Promise<void> {
-  const button = edits(page).getByRole('button', { name: title, exact: true });
-  if ((await button.getAttribute('aria-expanded')) !== 'true') await button.click();
-  await expect(button).toHaveAttribute('aria-expanded', 'true');
+  await openTool(page, title);
 }
 
 function lensSwitch(page: Page) {
@@ -91,6 +90,7 @@ function lensSwitch(page: Page) {
 }
 
 async function setValue(page: Page, label: string, value: string): Promise<void> {
+  await openControl(page, label);
   const readout = edits(page).getByLabel(`${label} value`, { exact: true }).first();
   await readout.fill(value);
   await readout.press('Enter');

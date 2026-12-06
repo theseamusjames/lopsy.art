@@ -1,8 +1,10 @@
 import { expect, test, type Page } from './test';
+import { openControl, openTool } from './edit-panel';
 import { harnessSteps, imageStats, openGeneratedImage, openHarness, openTopBottomImage, settledPreview, waitForPreview, waitForReady } from './harness';
 import { framesPass, isScreenCurrent, renderCount, shown } from './screen-pictures';
 
 async function setValue(page: Page, label: string, value: string): Promise<void> {
+  await openControl(page, label);
   const readout = page.getByLabel(`${label} value`, { exact: true });
   await readout.fill(value);
   await readout.press('Enter');
@@ -12,11 +14,9 @@ function edits(page: Page) {
   return page.getByRole('complementary', { name: 'Edits' });
 }
 
-/** Opens one section of the Edit panel (one is open at a time). */
+/** Shows the tool's group on the rail and opens the tool (edit-panel.ts). */
 async function openSection(page: Page, title: string): Promise<void> {
-  const button = edits(page).getByRole('button', { name: title, exact: true });
-  if ((await button.getAttribute('aria-expanded')) !== 'true') await button.click();
-  await expect(button).toHaveAttribute('aria-expanded', 'true');
+  await openTool(page, title);
 }
 
 /** The open version's recipe with Straighten's angle set, as one step (the harness's 'Test edit'). */
@@ -39,6 +39,7 @@ async function recipeAngle(page: Page): Promise<number | null> {
 
 /** Draws a line with the Level tool from `a` to `b`, in pixels from the tool's top-left. */
 async function drawLevelLine(page: Page, a: { x: number; y: number }, b: { x: number; y: number }): Promise<void> {
+  await openTool(page, 'Straighten');
   await page.getByRole('button', { name: 'Level Straighten' }).click();
   const tool = page.getByTestId('level-tool');
   const box = await tool.boundingBox();

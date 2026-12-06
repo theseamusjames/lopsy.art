@@ -6,6 +6,7 @@
  */
 import { expect, test, type Page } from './test';
 import { openGeneratedImage, openHarness, waitForPreview, waitForReady } from './harness';
+import { showGroup } from './edit-panel';
 
 const steps = (page: Page) => page.evaluate(() => window.__photosHarness?.steps ?? []);
 
@@ -14,6 +15,7 @@ test.describe('White balance', () => {
     await openHarness(page);
     await openGeneratedImage(page);
     await waitForReady(page);
+    await showGroup(page, 'Color');
     await waitForPreview(page, 0);
   });
 

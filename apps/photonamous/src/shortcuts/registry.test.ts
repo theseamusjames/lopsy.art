@@ -110,6 +110,9 @@ describe('the Edit view’s shortcuts', () => {
     expect(matchShortcut(key('0', { metaKey: true }), 'edit')).toBe('fit');
     expect(matchShortcut(key('1', { ctrlKey: true }), 'edit')).toBe('actual-size');
     expect(matchShortcut(key('\\'), 'edit')).toBe('before');
+    // P hides the right column in the Edit view; in the library it is still the purple label.
+    expect(matchShortcut(key('p'), 'edit')).toBe('right-column');
+    expect(matchShortcut(key('p'), 'grid')).toBe('label-purple');
     expect(matchShortcut(key('ArrowLeft'), 'edit')).toBe('move-left');
     expect(matchShortcut(key('ArrowRight'), 'edit')).toBe('move-right');
     expect(matchShortcut(key('ArrowRight', { shiftKey: true }), 'edit')).toBeNull();
