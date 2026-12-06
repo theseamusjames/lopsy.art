@@ -495,35 +495,47 @@ for (const size of PHONES) {
       expect(room.width).toBeGreaterThanOrEqual(240);
       await expect(edit.getByRole('button', { name: 'Fit', exact: true })).toHaveAttribute('aria-pressed', 'true');
 
-      // Its sections are all open, side by side in a row that scrolls (one column on a phone on its side).
+      // The Edit panel's groups are tabs over the drawer, Light first shown.
+      const groupTabs = drawer.getByRole('tablist', { name: 'Edit groups' });
+      await expect(groupTabs.getByRole('tab')).toHaveText(['Starred', 'Framing', 'Light', 'Color', 'Detail', 'Lens', 'Finish']);
+      const groupTab = (name: string) => groupTabs.getByRole('tab', { name, exact: true });
+      await expect(groupTab('Light')).toHaveAttribute('aria-selected', 'true');
+      // The group's tools are cards, all open, side by side in a row that scrolls (one column on a phone on its side).
       const panel = edit.getByTestId('edit-panel');
       const tone = panel.getByRole('region', { name: 'Tone', exact: true });
-      const color = panel.getByRole('region', { name: 'Vibrance & saturation', exact: true });
+      const curves = panel.getByRole('region', { name: 'Curves', exact: true });
       await expect(tone.getByRole('slider', { name: 'Exposure' })).toBeAttached();
-      await expect(color.getByRole('slider', { name: 'Saturation' })).toBeAttached();
+      await expect(panel.getByRole('region', { name: 'Vibrance & saturation', exact: true })).toHaveCount(0);
       // Each is an accordion that starts open, whatever was open last on a wide window.
       const toneHeading = panel.getByRole('button', { name: 'Tone', exact: true });
       await expect(toneHeading).toHaveAttribute('aria-expanded', 'true');
-      await expect(panel.getByRole('button', { name: 'Vibrance & saturation', exact: true })).toHaveAttribute('aria-expanded', 'true');
+      await expect(panel.getByRole('button', { name: 'Curves', exact: true })).toHaveAttribute('aria-expanded', 'true');
       const scroll = await panel.evaluate((el) => ({ wide: el.scrollWidth - el.clientWidth, tall: el.scrollHeight - el.clientHeight }));
       if (isUpright) {
         expect(scroll.wide).toBeGreaterThan(300);
         expect(scroll.tall).toBeLessThanOrEqual(1);
-        expect((await box(color)).x).toBeGreaterThan((await box(tone)).x);
-        expect(Math.round((await box(tone)).y)).toBe(Math.round((await box(color)).y));
+        expect((await box(curves)).x).toBeGreaterThan((await box(tone)).x);
+        expect(Math.round((await box(tone)).y)).toBe(Math.round((await box(curves)).y));
         // Each section has a whole card's width for its sliders.
         expect((await box(tone)).width).toBeGreaterThanOrEqual(Math.min(300, win.width * 0.84) - 1);
       } else {
         expect(scroll.tall).toBeGreaterThan(300);
         expect(scroll.wide).toBeLessThanOrEqual(1);
-        expect((await box(color)).y).toBeGreaterThan((await box(tone)).y);
+        expect((await box(curves)).y).toBeGreaterThan((await box(tone)).y);
       }
+
+      // Color's tab: its tools in Light's place, the profile in the first card.
+      await groupTab('Color').click();
+      await expect(groupTab('Color')).toHaveAttribute('aria-selected', 'true');
+      const color = panel.getByRole('region', { name: 'Vibrance & saturation', exact: true });
+      await expect(color.getByRole('slider', { name: 'Saturation' })).toBeAttached();
+      await expect(tone).toHaveCount(0);
 
       // Under the cards, a dot for each (a phone on its side has them in one column, and no dots): the first is the one in view.
       const dots = drawer.getByRole('group', { name: 'Edit sections' }).getByRole('button');
       if (isUpright) {
         const cards = await panel.evaluate((el) => el.children.length);
-        expect(cards).toBeGreaterThanOrEqual(10);
+        expect(cards).toBeGreaterThanOrEqual(6);
         await expect(dots).toHaveCount(cards);
         await expect(dots.first()).toHaveAttribute('aria-current', 'true');
         await expect(dots.first()).toHaveAccessibleName('Histogram and profile');
@@ -545,13 +557,16 @@ for (const size of PHONES) {
       expect(field.width / field.height).toBeGreaterThan(1.9);
       expect(field.width / field.height).toBeLessThan(2.1);
       // A section folds by itself, to its heading, and opens again; the others stay as they are.
-      await toneHeading.click();
-      await expect(toneHeading).toHaveAttribute('aria-expanded', 'false');
-      await expect(panel.getByRole('button', { name: 'Vibrance & saturation', exact: true })).toHaveAttribute('aria-expanded', 'true');
-      await toneHeading.click();
-      await expect(toneHeading).toHaveAttribute('aria-expanded', 'true');
+      const colorHeading = panel.getByRole('button', { name: 'Vibrance & saturation', exact: true });
+      await colorHeading.click();
+      await expect(colorHeading).toHaveAttribute('aria-expanded', 'false');
+      await expect(panel.getByRole('button', { name: 'Color Grading', exact: true })).toHaveAttribute('aria-expanded', 'true');
+      await colorHeading.click();
+      await expect(colorHeading).toHaveAttribute('aria-expanded', 'true');
 
       // A slider moves, and the photo is still there to see it on.
+      await groupTab('Light').click();
+      await expect(toneHeading).toHaveAttribute('aria-expanded', 'true');
       const exposure = tone.getByRole('slider', { name: 'Exposure' });
       await exposure.scrollIntoViewIfNeeded();
       await exposure.focus();
@@ -652,7 +667,7 @@ for (const size of PHONES) {
       await expectNoSidewaysScroll(page);
 
       // Back to the gallery, with focus in the photos again.
-      await edit.getByRole('button', { name: 'Back', exact: true }).click();
+      await edit.getByRole('button', { name: 'Back to the library' }).click();
       await expect(edit).toHaveCount(0);
       await expect(page.getByRole('grid', { name: 'Photos' }).locator(':focus')).toHaveCount(1);
       // The first photo's edit is kept: its tile says so.

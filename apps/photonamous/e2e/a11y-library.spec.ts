@@ -290,7 +290,7 @@ test('Enter edits the focused photo, and closing the Edit view gives focus back 
   await expect(edit).toBeVisible({ timeout: 60_000 });
   // The library behind the Edit view is out of reach.
   await expect.poll(() => page.locator('nav').first().evaluate((el) => el.closest('[inert]') !== null)).toBe(true);
-  await edit.getByRole('button', { name: 'Back', exact: true }).click();
+  await edit.getByRole('button', { name: 'Back to the library' }).click();
   await expect(edit).toHaveCount(0);
   await expect(cell(page, 'c.jpg')).toBeFocused();
   await expect(page).toHaveTitle('All photos – Photonamous');

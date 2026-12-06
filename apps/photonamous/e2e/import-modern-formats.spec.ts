@@ -112,7 +112,7 @@ test.describe('AVIF', () => {
     await exposure.press('Enter');
     await expect(exposure).toHaveValue('+1.00');
     await page.screenshot({ path: test.info().outputPath('avif-edit.png') });
-    await edit.getByRole('button', { name: 'Back', exact: true }).click();
+    await edit.getByRole('button', { name: 'Back to the library' }).click();
 
     // Exported as a JPEG at its shown size.
     await page.locator(`[role="gridcell"][title="${name}"]`).click();

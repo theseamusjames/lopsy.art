@@ -153,7 +153,7 @@ test.describe('Edit view on a Sony ARW', () => {
     await expect(page.getByTestId('color-note')).toHaveCount(0);
     await raiseExposure(page, 10);
     await expect(page.getByLabel('Exposure value')).toHaveValue('+1.00');
-    await page.getByRole('button', { name: 'Back', exact: true }).first().click();
+    await page.getByRole('button', { name: 'Back to the library' }).first().click();
 
     // The edit's preview, rendered by the engine from the ARW, replaces the camera's: still the picture at 3:2.
     await expect(tile).not.toHaveAttribute('data-preview-hash', importedHash, { timeout: 120_000 });

@@ -188,7 +188,7 @@ test('the place holds with the details panel closed, other tiles, through Compar
   await page.keyboard.press('Enter');
   const edit = page.getByTestId('edit-view');
   await expect(edit).toBeVisible({ timeout: 30_000 });
-  await edit.getByRole('button', { name: 'Back', exact: true }).click();
+  await edit.getByRole('button', { name: 'Back to the library' }).click();
   await expect(edit).toHaveCount(0);
   await expectPlace(page, grid, top, next);
 
@@ -196,7 +196,7 @@ test('the place holds with the details panel closed, other tiles, through Compar
   const single = await openSingle(page, name);
   await single.getByRole('button', { name: 'Edit', exact: true }).click();
   await expect(edit).toBeVisible({ timeout: 30_000 });
-  await edit.getByRole('button', { name: 'Back', exact: true }).click();
+  await edit.getByRole('button', { name: 'Back to the library' }).click();
   await expect(edit).toHaveCount(0);
   await expect(page.getByRole('region', { name })).toBeVisible();
   await page.getByRole('region', { name }).getByRole('button', { name: 'Back' }).click();

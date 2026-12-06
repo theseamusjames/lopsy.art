@@ -113,7 +113,7 @@ test('Edit in the library: history, versions, presets, copy and paste, filmstrip
   await exporting.getByRole('button', { name: 'Cancel' }).click();
   await expect(exporting).toHaveCount(0);
 
-  await page.getByTestId('edit-view').getByRole('button', { name: 'Back', exact: true }).click();
+  await page.getByTestId('edit-view').getByRole('button', { name: 'Back to the library' }).click();
   await expect(tiles(page)).toHaveCount(2);
 });
 

@@ -561,7 +561,7 @@ test('every view, as a user reaches it', async ({ page }) => {
   });
 
   await step(page, 'library after edit', async () => {
-    await edit.getByRole('button', { name: 'Back', exact: true }).click();
+    await edit.getByRole('button', { name: 'Back to the library' }).click();
     await expect(tiles(page).first()).toBeVisible({ timeout: 15_000 });
   });
 
