@@ -29,10 +29,42 @@
   display: contents;
 }
 
-/* A phone (app/mobile.ts has the query): two bars are pinned over the foot of the grid (the edits, 45 px, and the size, 48 px), so the last row scrolls clear of them. */
+/*
+ * A phone (app/mobile.ts has the query): three bars are pinned over the foot of the grid (the edits, 45 px; Filter,
+ * Group and Order, 52 px; the size, 48 px; and the foot's 1 px top border), so the last row scrolls clear of them.
+ */
 @media (max-width: 760px), (max-height: 500px) {
   .scroller {
-    padding-bottom: calc(94px + env(safe-area-inset-bottom, 0px));
-    scroll-padding-bottom: calc(94px + env(safe-area-inset-bottom, 0px));
+    padding-bottom: calc(146px + env(safe-area-inset-bottom, 0px));
+    scroll-padding-bottom: calc(146px + env(safe-area-inset-bottom, 0px));
   }
+}
+
+/* Grouped as sections: the header pinned at the top covers the first row under it, so a tile scrolled to with Tab lands below it. */
+.scroller[data-sections='true'] {
+  scroll-padding-top: var(--header-height);
+}
+
+/* A section: its header, then its rows (placed inside it). The box spans the section, so its header sticks only while the section is in view. */
+.section {
+  position: absolute;
+  top: var(--section-top);
+  left: 0;
+  right: 0;
+  height: var(--section-height);
+}
+
+.sectionHead {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  height: var(--header-height);
+  padding: 0 var(--grid-padding);
+  background: var(--color-bg-primary);
+  box-shadow: 0 1px 0 var(--color-border-subtle);
+  pointer-events: auto;
+}
+
+.sectionHeadCell {
+  height: 100%;
 }

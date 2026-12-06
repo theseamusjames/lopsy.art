@@ -11,7 +11,7 @@ import { openInLopsy, reportLopsyRefusal } from './lopsy-handoff';
 import { isDevelopable } from '../library/develop-source';
 import { assetItemId, itemAssets, itemForVersion, itemVersionId, nextVersionName, parseItem, versionsByAsset, type ItemId } from '../library/items';
 import type { LibraryCommandId } from '../shortcuts/registry';
-import { gridColumnsOf, useUi, type ViewMode } from './store';
+import { gridColumnsOf, gridRowsOf, useUi, type ViewMode } from './store';
 import { comparePhotos, type CompareSize } from '../library/compare';
 import { dismissToast, showErrorToast, showToast } from './toasts';
 import { attempt, attemptAsync } from './guard-session';
@@ -24,7 +24,8 @@ import { isMobileNow } from './mobile';
 import { SIDECAR_LEAVES_OUT } from '@lopsy/photos-core/xmp/write';
 import { SIDECAR_ZIP_ABOVE } from '@lopsy/photos-core/xmp/export';
 import { kelvinScaleFor } from '../library/kelvin-scales';
-import { EMPTY_SELECTION, moveFocus, nextAfterRemoval, orderedSelection, selectAll, selectOne, targetIds, type Selection } from '../library/selection';
+import { EMPTY_SELECTION, focusAt, moveFocus, nextAfterRemoval, orderedSelection, positionOf, selectAll, selectOne, targetIds, type Selection } from '../library/selection';
+import { rowMove } from '../library/grid-keys';
 
 function session(): LibrarySession {
   const connection = useUi.getState().connection;
@@ -657,7 +658,11 @@ export function runCommand(id: LibraryCommandId, orderedIds: readonly ItemId[]):
     case 'move-down':
     case 'extend-left':
     case 'extend-right': {
-      const step = ui.mode === 'grid' && (id === 'move-up' || id === 'move-down') ? gridColumnsOf(ui) : 1;
+      const isRowMove = ui.mode === 'grid' && (id === 'move-up' || id === 'move-down');
+      const at = isRowMove && ui.selection.focus !== null ? positionOf(orderedIds, ui.selection.focus) : -1;
+      // A row up or down, across the grid's sections (grid-keys.ts); with no photo focused, as before sections.
+      if (at >= 0) return ui.setSelection(focusAt(ui.selection, orderedIds, rowMove(gridRowsOf(ui, orderedIds.length), at, id === 'move-up' ? -1 : 1), 'select'));
+      const step = isRowMove ? gridColumnsOf(ui) : 1;
       const delta = id === 'move-left' || id === 'move-up' || id === 'extend-left' ? -step : step;
       return ui.setSelection(moveFocus(ui.selection, orderedIds, delta, id.startsWith('extend')));
     }

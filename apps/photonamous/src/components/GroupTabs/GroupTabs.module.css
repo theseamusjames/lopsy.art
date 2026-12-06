@@ -1,0 +1,138 @@
+/* The strip: the tab on show is filled with the grid's colour and joined to it (the line under it, or the grid itself). */
+.strip {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: flex-end;
+  padding: var(--space-2) var(--space-3) 0;
+  background: var(--color-bg-secondary);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.tabs {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.tab {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: 30px;
+  margin-bottom: -1px;
+  padding: 0 var(--space-3);
+  border: 1px solid transparent;
+  border-bottom: none;
+  border-radius: var(--radius-md) var(--radius-md) 0 0;
+  background: transparent;
+  color: var(--ph-text-muted);
+  font-family: var(--font-ui);
+  font-size: var(--font-size-sm);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.tab:hover {
+  background: var(--color-bg-hover);
+  color: var(--color-text-primary);
+}
+
+.tab[aria-selected='true'] {
+  background: var(--color-bg-primary);
+  border-color: var(--color-border);
+  color: var(--color-text-primary);
+  font-weight: 600;
+}
+
+.tab:focus-visible {
+  outline: 2px solid var(--ph-focus-ring);
+  outline-offset: -2px;
+}
+
+.name {
+  max-width: 24ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.count {
+  font-weight: 400;
+  color: var(--ph-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* At the right end of the strip, with the menu it opens. */
+.moreAnchor {
+  position: relative;
+  flex: none;
+  margin-left: auto;
+  padding-bottom: 3px;
+}
+
+.more {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: 24px;
+  white-space: nowrap;
+}
+
+/* The menu of a long list scrolls. */
+.menu {
+  width: 280px;
+  max-height: min(60vh, 480px);
+  overflow-y: auto;
+}
+
+.menuRow {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.menuRow .name {
+  max-width: none;
+  min-width: 0;
+}
+
+/* The hidden copy, measured, never seen or reached. Tabs are measured bold, as the one on show is. */
+.measureClip {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.measure {
+  display: flex;
+  width: max-content;
+}
+
+.measure .tab {
+  font-weight: 600;
+}
+
+/* The More button's copy, laid out as @lopsy/ui's small ghost button is. */
+.moreCopy {
+  gap: var(--space-2);
+  padding: 2px var(--space-2);
+  border: 1px solid transparent;
+  font-size: var(--font-size-sm);
+}
+
+/* Under the strip, for a group: its count and Select all, on the grid's colour. */
+.facts {
+  flex: none;
+  height: 36px;
+  padding: 0 var(--space-3);
+  background: var(--color-bg-primary);
+}

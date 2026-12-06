@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { gridKeyAction, rowsPerPage, type GridKeyInput, type GridPosition } from './grid-keys';
+import { gridKeyAction, rowMove, rowsPerPage, type GridKeyInput, type GridPosition } from './grid-keys';
 
 function key(k: string, mods: Partial<Omit<GridKeyInput, 'key'>> = {}): GridKeyInput {
   return { key: k, shiftKey: false, ctrlKey: false, metaKey: false, altKey: false, ...mods };
@@ -76,5 +76,64 @@ describe('rowsPerPage', () => {
     expect(rowsPerPage(600, 186)).toBe(3);
     expect(rowsPerPage(100, 186)).toBe(1);
     expect(rowsPerPage(600, 0)).toBe(1);
+  });
+});
+
+describe('rowMove', () => {
+  it('is the flat grid\'s step of a row, clamped to the ends, when there are no sections', () => {
+    // What the grid did before sections: index ± columns × rows, kept between the first and last photo.
+    for (const count of [1, 7, 23, 25]) {
+      for (const columns of [1, 3, 5]) {
+        for (let index = 0; index < count; index++) {
+          for (const rows of [-4, -1, 1, 3]) {
+            const before = Math.max(0, Math.min(count - 1, index + rows * columns));
+            expect(rowMove({ count, columns, sections: [] }, index, rows)).toBe(before);
+          }
+        }
+      }
+    }
+  });
+
+  // Rows of four: section A is tiles 0-5 (rows 0-1, the second short), B is 6-7 (row 2), C is 8-16 (rows 3-5).
+  const grid = {
+    count: 17,
+    columns: 4,
+    sections: [
+      { start: 0, count: 6 },
+      { start: 6, count: 2 },
+      { start: 8, count: 9 },
+    ],
+  };
+
+  it('goes down into the next section\'s first row, in the same column or the last of a short row', () => {
+    expect(rowMove(grid, 1, 1)).toBe(5); // A's short second row
+    expect(rowMove(grid, 3, 1)).toBe(5); // column 4 of a two-tile row: its last
+    expect(rowMove(grid, 4, 1)).toBe(6); // into B
+    expect(rowMove(grid, 5, 1)).toBe(7);
+    expect(rowMove(grid, 7, 1)).toBe(9); // into C, column 2
+  });
+
+  it('goes up into the previous section\'s last row', () => {
+    expect(rowMove(grid, 11, -1)).toBe(7); // C's first row, column 4, up to B's two tiles: the last
+    expect(rowMove(grid, 8, -1)).toBe(6);
+    expect(rowMove(grid, 6, -1)).toBe(4);
+    expect(rowMove(grid, 7, -1)).toBe(5);
+  });
+
+  it('moves a page of rows across sections and stops at the first and last tile', () => {
+    expect(rowMove(grid, 2, 3)).toBe(10); // rows 0 to 3: C's first row, column 3
+    expect(rowMove(grid, 15, -3)).toBe(5); // row 4 to row 1 (A's short row), column 4: its last
+    expect(rowMove(grid, 15, -4)).toBe(3);
+    expect(rowMove(grid, 2, -1)).toBe(0);
+    expect(rowMove(grid, 13, 2)).toBe(16);
+    expect(rowMove(grid, 16, 1)).toBe(16);
+  });
+
+  it('serves the grid\'s own Page and Shift+arrow keys', () => {
+    const at: GridPosition = { index: 7, count: 17, columns: 4, pageRows: 2, sections: grid.sections };
+    expect(gridKeyAction(key('ArrowDown', { shiftKey: true }), at)).toEqual({ kind: 'focus', index: 9, how: 'extend' });
+    expect(gridKeyAction(key('ArrowUp', { ctrlKey: true }), at)).toEqual({ kind: 'focus', index: 5, how: 'keep' });
+    expect(gridKeyAction(key('PageDown'), at)).toEqual({ kind: 'focus', index: 13, how: 'select' });
+    expect(gridKeyAction(key('PageUp'), at)).toEqual({ kind: 'focus', index: 1, how: 'select' });
   });
 });
