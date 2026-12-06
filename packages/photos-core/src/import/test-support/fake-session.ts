@@ -197,6 +197,15 @@ export class FakeLibrarySession implements LibrarySession {
   goTo(): boolean {
     return unused('goTo');
   }
+  historyState(): never {
+    return unused('historyState');
+  }
+  revertToOriginal(): boolean {
+    return unused('revertToOriginal');
+  }
+  compactHistory(): boolean {
+    return unused('compactHistory');
+  }
   createAlbum(): AlbumId {
     return unused('createAlbum');
   }

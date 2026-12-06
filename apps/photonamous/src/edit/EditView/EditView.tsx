@@ -31,6 +31,7 @@ import { useShortcuts } from '../../shortcuts/dispatcher';
 import { PresetsPanel } from '../PresetsPanel/PresetsPanel';
 import { LeftColumn, type LeftColumnSection } from '../LeftColumn/LeftColumn';
 import { HistoryPanel } from '../HistoryPanel/HistoryPanel';
+import { HistoryMenu } from '../HistoryMenu/HistoryMenu';
 import { VersionsPanel } from '../VersionsPanel/VersionsPanel';
 import { Filmstrip } from '../Filmstrip/Filmstrip';
 import { EditToolbar, type EditTool, type EditToolbarAction } from '../EditToolbar/EditToolbar';
@@ -119,6 +120,7 @@ function baseName(fileName: string): string {
 export function EditView(viewProps: EditViewProps) {
   const props = withDefaults(viewProps);
   const { asset, version, loadOriginal, onEdit, onUndo, onRedo, onGoTo, writeRefusal, onClose, onPreviewRendered, onExport, onEditInLopsy, editInLopsyUnavailable } = props;
+  const { historyState, onRevertToOriginal, onCompactHistory } = props;
   const { onEditInLopsyRefused, history, versions, onSelectVersion, onCreateVersion, onRenameVersion, onDeleteVersion, filmstrip, onCopyEdits, onPasteEdits } = props;
   const { presets, printProfiles, onSavePreset, onDeletePreset, cameraProfileStore, profileSignIn, onDone, documentTitle } = props;
 
@@ -855,6 +857,27 @@ export function EditView(viewProps: EditViewProps) {
       title: 'History',
       icon: <History size={16} aria-hidden />,
       content: <HistoryPanel history={history} isDisabled={!canEdit || isCropping} onGoTo={handleGoTo} />,
+      ...(onRevertToOriginal && onCompactHistory
+        ? {
+            actions: (
+              <HistoryMenu
+                canRevert={history.length > 0 || historyState?.isOriginal === false}
+                canCompact={historyState?.canCompact === true}
+                // As Reset all: not while the photo loads, the library refuses, Crop or Before is on, or a task runs.
+                isDisabled={!canEdit || isCropping || isBefore || isBusy}
+                onRevertToOriginal={() => {
+                  endGrid();
+                  onRevertToOriginal();
+                  announce('Reverted to original. History cleared.');
+                }}
+                onCompactHistory={() => {
+                  onCompactHistory();
+                  announce('History now holds only the steps in effect. The photo is unchanged.');
+                }}
+              />
+            ),
+          }
+        : {}),
     });
   }
 

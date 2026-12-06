@@ -98,6 +98,8 @@ const DEFAULT_LEAVES: ReadonlyMap<string, string> = new Map(
   Object.entries(recipeToPaths(DEFAULT_RECIPE)).map(([path, value]) => [path, JSON.stringify(value)]),
 );
 
+const EMPTY_BASE: ReadonlyMap<string, Register> = new Map();
+
 /** The log keeps at least this many writes per version (spec: the last 200 steps). */
 const HISTORY_KEEP = 200;
 const HISTORY_FOLD_AT = 250;
@@ -485,6 +487,11 @@ export class MergeStore {
   /** The value a recipe path had from writes folded out of the log, if any. */
   foldedRecipeValue(versionId: string, path: string): Json | undefined {
     return this.histories.get(versionId)?.base.get(path)?.value;
+  }
+
+  /** Every recipe path folded out of the log, with the value it had there. */
+  foldedRecipeValues(versionId: string): ReadonlyMap<string, Register> {
+    return this.histories.get(versionId)?.base ?? EMPTY_BASE;
   }
 
   serialize(): SerializedStore {

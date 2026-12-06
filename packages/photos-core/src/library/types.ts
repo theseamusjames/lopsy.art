@@ -374,6 +374,18 @@ export interface HistoryStep {
   readonly redoSteps?: number;
 }
 
+/**
+ * What the History menu's two actions would do to a version: whether its
+ * recipe is its original, and whether its history has steps that are not
+ * in effect now.
+ */
+export interface HistoryState {
+  /** The recipe is the version's original, so Revert to original would only clear the history. */
+  readonly isOriginal: boolean;
+  /** Reset to current values would remove a step (one undone, superseded or put back). */
+  readonly canCompact: boolean;
+}
+
 /** A new asset: its facts plus optional starting marks. */
 export type NewAsset = AssetFacts & NewAssetExtras;
 
@@ -450,6 +462,23 @@ export interface LibrarySession {
    * False when nothing moved.
    */
   goTo(versionId: VersionId, stepId: string | null): boolean;
+  /** Where the version's history starts, and whether its recipe is its original. */
+  historyState(versionId: VersionId): HistoryState;
+  /**
+   * Puts back the version's original recipe (as it was made: imported, or
+   * copied by New version), every device's edits since left out, and
+   * starts its history there: nothing to undo or redo, on any device.
+   * Cannot be undone. False when there was nothing to change.
+   */
+  revertToOriginal(versionId: VersionId): boolean;
+  /**
+   * Reset to current values: the recipe stays exactly as it is, and the
+   * history keeps only the steps in effect now, each with only what it set
+   * that is in effect (`history-compact.ts`); undone, superseded and
+   * put-back steps go, on every device. Undoing the kept steps walks back
+   * to the original. Cannot be undone. False when no step would go.
+   */
+  compactHistory(versionId: VersionId): boolean;
 
   createAlbum(name: string): AlbumId;
   renameAlbum(albumId: AlbumId, name: string): void;

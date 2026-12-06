@@ -52,7 +52,10 @@ export function MobileDrawers() {
             <div ref={refs.sectionCards} className={styles.cards}>
               {left.sections.map((section) => (
                 <section key={section.id} className={styles.card} aria-label={section.title}>
-                  <h2 className={styles.cardTitle}>{section.title}</h2>
+                  <div className={styles.cardHead}>
+                    <h2 className={styles.cardTitle}>{section.title}</h2>
+                    {section.actions}
+                  </div>
                   <div className={styles.cardBody}>{section.content}</div>
                 </section>
               ))}

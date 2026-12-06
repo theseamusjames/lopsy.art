@@ -321,6 +321,31 @@ history ([spec 6.6](../../docs/photonamous-spec.md#66-the-library-database)).
     device's write, or this device's later step that has not been undone.
   - A write that leaves the value unchanged does not count as touching the
     field.
+  - **Where history starts** (`historyState`, `revertToOriginal`,
+    `compactHistory`). The version field `historyStart` (`{ id, from }`,
+    last-writer-wins like any field) marks it: steps whose first write
+    sorts before that write's stamp are no longer steps, on every device
+    that has it (not listed, not undone, not redone), while their writes
+    stay in the log for the values before later steps. The original is
+    the version's writes outside any step, over the folded base and the
+    defaults.
+  - **Revert to original** writes the original recipe as a step, then the
+    field, which leaves that step out: nothing to undo.
+  - **Reset to current values** (`history-compact.ts`, `planCompaction`)
+    keeps only the steps in effect: each path that differs from the
+    original goes to the newest active step that wrote its current value
+    (a mask, part or spot fix made in the history keeps its shape with
+    the step that made it; its settings and strokes stay apart). In one
+    batch heard once, it writes those paths back to the original as a
+    step, then the field, then each kept step again under its label, so
+    the recipe ends as it began and each kept step undoes to the
+    original's value. It costs two writes per path in effect, whatever
+    the history's length, and leaves `editedAt` as it was. The kept steps
+    are the reducing device's.
+  - Neither can be undone. A step another device made before the start,
+    arriving later, stays out of the history while its values apply where
+    nothing newer wrote them; the next reset lists them as "Earlier
+    changes".
 - **Library undo** works per session and per device (`undoLibrary`,
   `redoLibrary`, `libraryHistory`).
   - It covers marks, keywords, album membership, delete and restore,

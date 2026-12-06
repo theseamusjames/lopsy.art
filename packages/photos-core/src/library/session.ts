@@ -21,7 +21,8 @@ import {
 import { isStorageError } from '../core/errors';
 import { notifyAll } from '../core/listeners';
 import { EMPTY_BOOKKEEPING, ownerMarker, type LocalStore, type SyncBookkeeping } from './local-store';
-import { MergeStore, stampOpId, type RecipeWrite } from './merge-store';
+import { MergeStore, stampOf, stampOpId, type EntityRecord, type RecipeWrite } from './merge-store';
+import { planCompaction, type CompactionPlan } from './history-compact';
 import { exportSettingsFromJson, exportSettingsProblem, type ExportSettings } from '../export/settings';
 import { BUILT_IN_PREFIX, isStarterExportPreset, isStarterPreset, PresetTooLargeError, presetFits } from './presets';
 import { isNewerPipeline, isPreviewHashOf, NewerPipelineError } from './pipeline';
@@ -51,6 +52,7 @@ import type {
   BatchOptions,
   AssetMarks,
   DocumentFacts,
+  HistoryState,
   HistoryStep,
   Json,
   LibraryLayout,
@@ -120,6 +122,16 @@ export function recipeFields(recipe: Recipe): Record<string, Json> {
 
 /** The recipe leaf that records the pipeline a version was edited with. */
 const PIPELINE_FIELD = 'recipe.pipeline';
+
+/**
+ * The version field that says where its history starts: written by Revert
+ * to original and Reset to current values, last-writer-wins like any
+ * field. Its value is `{ id, from }` (a new id each time, so a second one
+ * is a change too); the write's stamp is the start. Steps whose first write
+ * comes before it are history no longer, on every device that has it; the
+ * steps Reset to current values keeps are written again after it.
+ */
+const HISTORY_START_FIELD = 'historyStart';
 
 /**
  * A new version's recipe fields: the leaves off their default, and always
@@ -858,7 +870,7 @@ class Session implements PhotosLibrarySession {
   undo(versionId: VersionId): boolean {
     if (this.isNewerVersion(versionId)) return false;
     const writes = this.merge.recipeWrites(versionId);
-    const steps = analyseHistory(writes);
+    const steps = this.historySteps(versionId, writes);
     const target = [...steps].reverse().find((s) => this.undoable(versionId, s, steps));
     if (!target) return false;
     const fields: Record<string, Json> = {};
@@ -876,7 +888,7 @@ class Session implements PhotosLibrarySession {
   /** Redoes this device's most recently undone step, for the fields its undo still holds. */
   redo(versionId: VersionId): boolean {
     if (this.isNewerVersion(versionId)) return false;
-    const steps = analyseHistory(this.merge.recipeWrites(versionId));
+    const steps = this.historySteps(versionId, this.merge.recipeWrites(versionId));
     const target = this.redoTarget(versionId, steps);
     if (!target) return false;
     const fields: Record<string, Json> = {};
@@ -890,7 +902,7 @@ class Session implements PhotosLibrarySession {
   }
 
   history(versionId: VersionId): readonly HistoryStep[] {
-    const steps = analyseHistory(this.merge.recipeWrites(versionId));
+    const steps = this.historySteps(versionId, this.merge.recipeWrites(versionId));
     const undoTarget = [...steps].reverse().find((s) => this.undoable(versionId, s, steps));
     const redoTarget = this.redoTarget(versionId, steps);
     const chain = redoTarget ? this.redoChain(steps) : [];
@@ -970,6 +982,110 @@ class Session implements PhotosLibrarySession {
     // A new edit on this device after the undo ends the redo chain, as in any editor.
     if (steps.some((s) => s.device === this.deviceId && s.hlc > undoneAt)) return null;
     return this.heldFields(versionId, target, steps).length > 0 ? target : null;
+  }
+
+  /**
+   * The version's history steps: those made after its history's start
+   * (`HISTORY_START_FIELD`). The writes before it stay in the log, so the
+   * value a field had before a later step is still found there, but they
+   * are steps no longer: not listed, not undone, not redone. A step is
+   * placed by its first write, so one written in pieces is in or out whole.
+   */
+  private historySteps(versionId: VersionId, writes: readonly RecipeWrite[]): StepInfo[] {
+    const steps = analyseHistory(writes);
+    const start = this.merge.get('version', versionId)?.fields.get(HISTORY_START_FIELD)?.stamp;
+    if (start === undefined) return steps;
+    return steps.filter((s) => stampOf(s.first.hlc, s.first.opId) > start);
+  }
+
+  /**
+   * The version's original recipe, as stored paths: what its writes outside
+   * any step say (making it: an import's starting recipe, New version's
+   * copy), over what the log folded away and the defaults. The pipeline is
+   * the version's own, which no edit changes. Undone steps, other devices'
+   * steps and the history's start play no part: this is the photo before
+   * every edit. A revert's or a reset's write is a step, so not among them.
+   */
+  private originalPaths(versionId: VersionId, pipeline: number): Record<string, Json> {
+    const paths: Record<string, Json> = { ...DEFAULT_PATHS };
+    for (const [path, register] of this.merge.foldedRecipeValues(versionId)) paths[path] = register.value;
+    for (const w of this.merge.recipeWrites(versionId)) if (w.step === null) Object.assign(paths, w.fields);
+    paths.pipeline = pipeline;
+    return paths;
+  }
+
+  private historyStartOp(versionId: VersionId, from: 'original' | 'compacted'): Op {
+    return { t: 'set', kind: 'version', id: versionId, fields: { [HISTORY_START_FIELD]: { id: newId(this.now()), from } } };
+  }
+
+  /** What Reset to current values would make of the version's history (`history-compact.ts`). */
+  private compactionPlan(versionId: VersionId, record: EntityRecord, current: Recipe): CompactionPlan {
+    const originalPaths = this.originalPaths(versionId, current.pipeline);
+    const steps = this.historySteps(versionId, this.merge.recipeWrites(versionId));
+    return planCompaction({
+      original: recipeFromPaths(originalPaths),
+      current,
+      originalPaths,
+      currentPaths: { ...DEFAULT_PATHS, ...recipePathsOf(record) },
+      steps: steps.map((s) => ({ id: s.id, label: s.label, active: s.active, fields: s.fields })),
+    });
+  }
+
+  historyState(versionId: VersionId): HistoryState {
+    const record = this.merge.get('version', versionId);
+    const current = this.getView().versions.get(versionId)?.recipe;
+    if (!record || !current) return { isOriginal: true, canCompact: false };
+    const original = recipeFromPaths(this.originalPaths(versionId, current.pipeline));
+    return { isOriginal: recipeHash(original) === recipeHash(current), canCompact: this.compactionPlan(versionId, record, current).removesAny };
+  }
+
+  revertToOriginal(versionId: VersionId): boolean {
+    const record = this.merge.get('version', versionId);
+    if (!this.exists('version', versionId) || !record) return false;
+    this.refuseNewerVersion(versionId);
+    const current = recipeFromPaths(recipePathsOf(record));
+    const original = recipeFromPaths(this.originalPaths(versionId, current.pipeline));
+    const hasSteps = this.historySteps(versionId, this.merge.recipeWrites(versionId)).length > 0;
+    if (!hasSteps && recipeHash(original) === recipeHash(current)) return false;
+    const fields = recipeFields(original);
+    // Masks and spot fixes the original does not have are deleted, as a whole-recipe write does.
+    for (const [path, value] of Object.entries(removedAreaValues(current, original))) fields[`recipe.${path}`] = value;
+    // The recipe as a step, so its every leaf is in the log (the value a later step's undo goes back to), then the start
+    // after it, which leaves that step out of the history: nothing undoes it. Listeners hear once.
+    this.holdNotify += 1;
+    try {
+      this.emit([{ t: 'set', kind: 'version', id: versionId, fields }], this.newStep('Revert to original'));
+      this.emit([this.historyStartOp(versionId, 'original')]);
+    } finally {
+      this.releaseNotify();
+    }
+    return true;
+  }
+
+  compactHistory(versionId: VersionId): boolean {
+    const record = this.merge.get('version', versionId);
+    if (!this.exists('version', versionId) || !record) return false;
+    this.refuseNewerVersion(versionId);
+    const current = recipeFromPaths(recipePathsOf(record));
+    const plan = this.compactionPlan(versionId, record, current);
+    if (!plan.removesAny) return false;
+    const fieldsOf = (paths: Readonly<Record<string, Json>>): Record<string, Json> =>
+      Object.fromEntries(Object.entries(paths).map(([path, value]) => [`recipe.${path}`, value]));
+    // In one batch that listeners hear once, so nothing draws the edit half way: the paths in effect put back to the
+    // original as a step (so the log holds the value each kept step's undo restores), the history's start after it,
+    // which leaves that step out, then each kept step again at its current values. The edit ends as it began, and
+    // "Last edited" is left as it was.
+    this.holdNotify += 1;
+    try {
+      this.emit([{ t: 'set', kind: 'version', id: versionId, fields: fieldsOf(plan.before) }], this.newStep('Reset to current values'), false, true);
+      this.emit([this.historyStartOp(versionId, 'compacted')]);
+      for (const step of plan.steps) {
+        this.emit([{ t: 'set', kind: 'version', id: versionId, fields: fieldsOf(step.fields) }], this.newStep(step.label), false, true);
+      }
+    } finally {
+      this.releaseNotify();
+    }
+    return true;
   }
 
   createAlbum(albumName: string): AlbumId {
@@ -1236,7 +1352,7 @@ class Session implements PhotosLibrarySession {
    * same step, each with the same `editedAt`; history merges a step's
    * writes, so it undoes and redoes as one.
    */
-  private emit(given: readonly Op[], step?: OpStep, internal = false): readonly OpEnvelope[] {
+  private emit(given: readonly Op[], step?: OpStep, internal = false, keepsEditedAt = false): readonly OpEnvelope[] {
     if (this.lostToAnotherTab) throw new LibraryLockLostError();
     if (this.readonlyFlag) throw new LibraryReadOnlyError();
     // An undo or redo is always recorded, even when it changes nothing, so the history moves on.
@@ -1250,7 +1366,7 @@ class Session implements PhotosLibrarySession {
       if (effective) changesSomething = true;
       if (internal) {
         if (effective) ops.push(...splitSetOp(effective, {}));
-      } else if (effective && changesRecipe(effective) && this.merge.get('version', effective.id)?.fields.has('assetId')) {
+      } else if (effective && !keepsEditedAt && changesRecipe(effective) && this.merge.get('version', effective.id)?.fields.has('assetId')) {
         // An existing version's recipe changed (not a new version's first write): stamp when, for "Last edited".
         // Every piece of a split op carries the same stamp.
         editedAt ??= new Date(this.now()).toISOString();
