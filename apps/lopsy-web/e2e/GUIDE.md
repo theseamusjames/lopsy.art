@@ -1,8 +1,9 @@
 # E2E Test Writing Guide
 
-> Paths and commands in this guide are relative to `apps/lopsy-web/`. Run
-> `pnpm exec playwright test ...` from that directory; `pnpm run test:e2e` works
-> from there or from the repository root.
+> Paths in this guide are relative to `apps/lopsy-web/`. To run specs while
+> you work, use the gate from the repository root, `pnpm run test:e2e:gate
+> e2e/<file>.spec.ts` ("Running specs", at the end). `pnpm run test:e2e` is
+> the full suite: the nightly's, not yours.
 
 This guide captures hard-won knowledge about writing meaningful e2e tests for Lopsy. If you're fixing a failing test or adding a new one, read this first — most of the pitfalls below were learned the painful way.
 
@@ -169,7 +170,9 @@ store or the commands. Specs under `e2e/api/` test the command API
   and fails if the command succeeded.
 - Assert on real state and real pixels read back with the dev hooks, as
   a UI spec would. Each command needs a spec that would fail if it were a
-  no-op, and one for each refusal.
+  no-op. Its refusals are unit tests beside the command; an API spec
+  covers a refusal only when it needs the page (one compared with the
+  UI's toast, say).
 - A **comparison spec** runs one operation through the UI and through a
   command and asserts the documents are equal:
   `compareUiAndApi(page, { setup?, viaUi, viaApi })`. Each side gets a
@@ -709,7 +712,8 @@ reviewer can follow them without seeing the image.
 ## Workflow for fixing a failing test
 
 1. **Run the single failing test** to get the real error message, not a
-   summary count. `pnpm exec playwright test --project=chromium e2e/<file> -g "<name>"`.
+   summary count: `pnpm run test:e2e:gate --last-failed` after a gate run,
+   or `pnpm run test:e2e:gate e2e/<file>.spec.ts -- -g "<name>"`.
 2. **Open the screenshot the run just produced** in `e2e/screenshots/`
    (or Playwright's failure screenshot in `test-results/` if the test
    died before saving one). That's the source of truth — you're
@@ -740,29 +744,40 @@ reviewer can follow them without seeing the image.
 
 ---
 
-## Command reference
+## Running specs
+
+While you work on a change, run the gate from the repository root. It
+runs the specs you name, exactly, once: four workers, no retries, a stop
+after three failures, a 90 s cap on each test (a spec's own
+`test.setTimeout` wins), a cap on the run, and a watchdog that stops a run
+in which nothing has finished for five minutes. It leaves out the
+`@measure` and `@expensive` specs (the perf, memory and composition
+specs): never add them "to be safe".
 
 ```bash
-# Warm the dev server (playwright's webServer config reuses it).
-# Pin the port explicitly and pass the same value to playwright, so the
-# two agree:
-VITE_PORT=5174 pnpm exec vite --port 5174
-VITE_PORT=5174 pnpm exec playwright test
+# The specs a change can affect: name them, or name none for the selector's choice
+pnpm run test:e2e:gate e2e/<file>.spec.ts e2e/api/<file>.spec.ts
 
-# Run one test file in chromium only
-pnpm exec playwright test --project=chromium e2e/<file>.spec.ts
+# Rerun only what failed in the last gate run (the gate prints this line)
+pnpm run test:e2e:gate --last-failed
 
-# Run one test by name pattern
-pnpm exec playwright test --project=chromium e2e/<file>.spec.ts -g "<test name>"
+# One test by name; anything after -- goes to Playwright
+pnpm run test:e2e:gate e2e/<file>.spec.ts -- -g "<test name>"
 
 # Rebuild WASM when engine sources change: the e2e build, a third of the
 # release build's time, the same pixels (no LTO, no wasm-opt)
 pnpm run wasm:build:e2e
 
-# Was it failing before your change? Run it against lopsy.art, if it can
-# run there (../../scripts/e2e-prod.mjs lists the specs that can)
+# Failed again after a rerun? Run it against lopsy.art, if it can run
+# there (../../scripts/e2e-prod.mjs lists the specs that can): production
+# is the baseline, not a rebuilt base branch
 pnpm run test:e2e:prod <file>.spec.ts
 ```
+
+`pnpm run test:e2e` is the full suite, every browser and every spec. A
+dedicated instance runs it every night; an agent working on a change does
+not. Give any command you run yourself a wall-clock cap: a quiet run is a
+hung run.
 
 The WASM build **must** be present in `packages/engine-web/pkg/` or the app
 fails to initialise and every test times out in `waitForStore`. The
@@ -775,18 +790,11 @@ With no `VITE_PORT` set, `playwright.config.ts` derives the port from a
 hash of the checkout path (`41000`–`41999`), so two worktrees never
 land on the same one.
 
-This matters because `reuseExistingServer: true` only checks that
-*something* is listening on the port — not which checkout is behind it.
-On a shared fixed port, a dev server left running in another worktree
-is silently reused, and the entire suite runs against **that** checkout's
-code while reporting passes for code it never loaded. Only tests
-covering code that differs between the two checkouts fail, so the
-symptom looks like a handful of unrelated failures rather than a bad
-server.
+Playwright always starts its own dev server (`reuseExistingServer:
+false`): if something already holds the port, the run fails to start
+rather than test a server from another checkout, which would report
+passes for code it never loaded.
 
-Reusing a server from the *same* checkout is always safe — vite serves
-current disk content, so a warm server tracks the working tree (and
-branch switches) automatically.
-
-If you override `VITE_PORT`, pass the same value to both vite and
-playwright, and don't share it across worktrees.
+Don't set `VITE_PORT` to 5173 or 5174: those are Seamus's own dev
+servers (`pnpm run dev`). If you set it at all, use a port of your own
+that no other worktree uses.

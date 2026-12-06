@@ -89,10 +89,33 @@ pnpm run dev                 # Start both apps' dev servers (dev:lopsy or dev:ph
 pnpm run test                # Unit tests (Vitest)
 pnpm run typecheck           # tsc --noEmit
 pnpm run lint                # ESLint
-pnpm run test:e2e            # E2E tests (Playwright)
+pnpm run test:e2e:gate [spec ...]   # E2E (Playwright): the specs your change can affect; test:e2e:gate:photos for Photonamous
+pnpm run test:e2e            # E2E: the full suite, run nightly by a dedicated instance, not by you; also test:e2e:photos
 ```
 
 The WASM build requires [wasm-pack](https://rustwasm.github.io/wasm-pack/installer/). Use `pnpm run wasm:build`, not `wasm-pack` directly.
+
+### E2E tests: three levels
+
+- **The gate, yours.** While you work on a change, run
+  `pnpm run test:e2e:gate` with the spec files it can affect, named
+  exactly, or with none to let `scripts/e2e-select.mjs` choose from your
+  diff. It runs once, fast, and stops early on failures and on a run gone
+  quiet. Rerun only failures, with the `--last-failed` line it prints;
+  after a second failed rerun, stop and compare with production
+  (`pnpm run test:e2e:prod <spec>`), not a rebuilt base.
+- **CI, per PR.** GitHub runs the unit tests, lint, typecheck, the Rust
+  tests and the e2e specs the PR can affect, on `pull_request` only.
+- **The nightly, the full suites.** `pnpm run test:e2e` and
+  `test:e2e:photos` are run every night by a dedicated instance. Don't run
+  them for a change: they take an hour or more.
+
+Never add the measurement or marathon specs (tagged `@measure`,
+`@expensive`) to your gate "to be safe": the nightly runs them. Give every
+command a wall-clock cap; a quiet run is a hung run. A check belongs in
+the browser only when the browser is its value (layout, focus, real
+input, the engine's pixels); anything else is a unit or component test.
+The root `CLAUDE.md`, "Checks", has the rest of the rules.
 
 ### Commit style
 

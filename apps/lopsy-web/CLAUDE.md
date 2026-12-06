@@ -316,10 +316,11 @@ React components or hooks: they must run with no UI mounted.
 2. A new module is imported for its side effect in
    `src/commands/index.ts`, and the id goes in the full id list that
    `e2e/api/document.spec.ts` checks.
-3. Tests: a unit test beside the module; an API spec in `e2e/api/` that
-   fails if the command does nothing, and one per refusal; and, where a
-   UI surface does the same operation, a comparison spec
-   (`compareUiAndApi`). `e2e/GUIDE.md` describes all three.
+3. Tests: a unit test beside the module, with a case per refusal; an API
+   spec in `e2e/api/` that fails if the command does nothing, and one for a
+   refusal only when it needs the page (one compared with the UI's toast,
+   say); and, where a UI surface does the same operation, a comparison
+   spec (`compareUiAndApi`). `e2e/GUIDE.md` describes all three.
 
 ## Usage statistics
 
@@ -357,7 +358,22 @@ from the fixed list. Tests swap the tracker with `setTracker` and a
 ## Testing
 
 - **Unit tests**: Vitest. Co-located with source files (`foo.test.ts` next to `foo.ts`).
-- **E2E tests**: Playwright. Located in `e2e/` directory.
+- **E2E tests**: Playwright. Located in `e2e/` directory. While you work,
+  run the gate on the specs your change can affect: `pnpm run
+  test:e2e:gate e2e/<file>.spec.ts …` (or no spec, for the selector's
+  choice). `pnpm run test:e2e` is the full suite, the nightly's: a
+  dedicated instance runs it every night, an agent working on a change
+  does not. The root `CLAUDE.md`, "Checks", has the rules: exact spec
+  names, `--last-failed` reruns, production as the baseline, a cap on
+  every command, and the `@measure` and `@expensive` specs (the perf,
+  memory and composition specs) never in a gate "to be safe".
+- A check goes in the browser only when the browser is its value: real
+  layout, focus order, pointer and keys through the real stack, the
+  engine's pixels, file pickers. Pure logic, formatting, state
+  transitions, a component's text and accessible names, and command
+  refusals are unit or component tests.
+- For UI work, build the UI and show it first; write or update its e2e
+  tests once Seamus has settled it.
 - **Storybook**: Storybook 8+. Stories co-located with components.
 - Tool logic must have unit tests. Test the math, not the rendering.
 - New components should ship with a Storybook story. A handful of legacy
@@ -384,7 +400,8 @@ directory: the configs are here.
 pnpm run dev          # Start Vite dev server (at the root: pnpm run dev:lopsy)
 pnpm run build        # Production build
 pnpm run test         # Run Vitest unit tests
-pnpm run test:e2e     # Run Playwright E2E tests
+pnpm run test:e2e:gate e2e/<file>.spec.ts   # Your e2e run (at the root; Testing, above). --last-failed reruns failures
+pnpm run test:e2e     # The full Playwright suite: the nightly's, not yours
 pnpm run storybook    # Start Storybook dev server
 pnpm run lint         # ESLint
 pnpm run typecheck    # tsc --noEmit
@@ -396,8 +413,8 @@ pnpm run wasm:build:wgpu   # the wgpu backend, into packages/engine-web/pkg-wgpu
 pnpm run wasm:build:e2e    # for e2e runs: the `e2e` cargo profile (no LTO) and no wasm-opt, into
                           # the same pkg; renders exactly as the release build. Also wasm:build:wgpu:e2e
 
-LOPSY_RENDERER=wgpu pnpm run test:e2e   # the e2e suite on the wgpu build
-LOPSY_GPU=hardware pnpm exec playwright test e2e/brush-perf-6k.spec.ts   # on the real GPU, either renderer
+LOPSY_RENDERER=wgpu pnpm run test:e2e:gate e2e/<file>.spec.ts   # specs on the wgpu build
+LOPSY_GPU=hardware pnpm exec playwright test e2e/brush-perf-6k.spec.ts   # a @measure spec, on the real GPU, either renderer
 pnpm run test:e2e:prod blog.spec.ts   # a spec against lopsy.art (playwright.prod.config.ts): was it failing already?
                                         # Only the specs listed in ../../scripts/e2e-prod.mjs can run there
 ```

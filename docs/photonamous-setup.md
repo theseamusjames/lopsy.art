@@ -377,7 +377,8 @@ pnpm run lint:photos
 pnpm run test:photos                          # Vitest: photos-core, then the app
 pnpm --filter @lopsy/handoff run test               # the handoff protocol
 pnpm --filter @lopsy/photos-core run test:e2e       # photos-core's browser-only classes in Chromium (Vite harness)
-pnpm run test:e2e:photos                      # the app in Chromium; *.drive.spec.ts run against the fake Drive
+pnpm run test:e2e:gate:photos [spec ...]      # while you work: the specs a change can affect (root CLAUDE.md, "Checks")
+pnpm run test:e2e:photos                      # the full suite, the nightly's: the app in Chromium; *.drive.spec.ts run against the fake Drive
 pnpm run test:e2e:site                        # the production build as Pages serves it: headers, deep links, offline start, Edit in Lopsy
 cd apps/photonamous && A11Y_REPORT=/tmp/a11y.json pnpm exec playwright test e2e/accessibility.spec.ts   # axe-core (WCAG 2.2 AA) on every view; the JSON lists any violation
 cd apps/lopsy-web && pnpm exec playwright test e2e/photos-handoff.spec.ts --project=chromium   # Lopsy's side of the handoff
@@ -420,6 +421,10 @@ PHOTONAMOUS_RENDERER=webgl pnpm run test:e2e:photos       # on WebGL
 PHOTONAMOUS_RENDERER=webgl pnpm run test:e2e:site         # the production build, made and tested on WebGL
 cd apps/photonamous && PHOTONAMOUS_RENDERER=webgl pnpm exec playwright test e2e/edit-view.spec.ts   # one spec on WebGL
 ```
+
+The gate (`pnpm run test:e2e:gate:photos`) runs every spec on WebGPU and
+the specs whose result depends on the renderer on WebGL too; the rest
+behave the same on both.
 
 In a browser, `?renderer=webgl` or `?renderer=wgpu` on any page chooses
 the build for that page load, for support and for trying one out; a
@@ -479,9 +484,9 @@ cd apps/photonamous && PHOTONAMOUS_GPU=hardware LOPSY_RAF_SAMPLES=<dir> pnpm exe
 cd apps/photonamous && PHOTONAMOUS_GPU=hardware PHOTONAMOUS_RENDERER=webgl LOPSY_RAF_SAMPLES=<dir> pnpm exec playwright test e2e/edit-speed.spec.ts
 ```
 
-`e2e/edit-lens.spec.ts` measures the lens resample the same way, in its
-last group ("what a lens resample costs"; only with
-`PHOTONAMOUS_GPU=hardware`): one step and one long drag of Exposure,
+`e2e/edit-lens-cost.spec.ts` measures the lens resample the same way
+("what a lens resample costs"; only with `PHOTONAMOUS_GPU=hardware`):
+one step and one long drag of Exposure,
 Distortion and Angle at the working size and at full size, with the
 frames the page presented, the pictures drawn and the lens resamples
 and plain turns counted, Straighten alone with no trace taken,
