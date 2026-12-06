@@ -1,5 +1,6 @@
 /**
- * White balance mode menu and picker on a JPEG (spec 5.4). The generated
+ * White balance picker on a JPEG (spec 5.4), and the mode menu's place in the
+ * panel; the menu's choices are a component test. The generated
  * test image has a neutral grey block in its centre, so picking it after a
  * warm Temperature brings the balance back to neutral. RAW presets and
  * Kelvin need a RAF and are covered by unit tests of their parsing.
@@ -19,22 +20,12 @@ test.describe('White balance', () => {
     await waitForPreview(page, 0);
   });
 
-  test('the mode menu shows As shot, then Custom, and As shot puts it back as one step', async ({ page }) => {
-    const mode = page.getByLabel('White balance mode');
-    await expect(mode).toHaveValue('asShot');
-    const temperature = page.getByLabel('Temperature value');
-    await temperature.fill('40');
-    await temperature.press('Enter');
-    await expect(mode).toHaveValue('custom');
-    await mode.selectOption('asShot');
-    await expect(temperature).toHaveValue('0');
-    expect(await steps(page)).toEqual(['Temperature +40', 'White balance: As shot']);
-  });
-
   test('picking the neutral grey block takes the warm cast back out', async ({ page }) => {
     const temperature = page.getByLabel('Temperature value');
     await temperature.fill('40');
     await temperature.press('Enter');
+    // The menu follows the recipe (its choices are src/edit/WhiteBalanceMenu/WhiteBalanceMenu.test.tsx).
+    await expect(page.getByLabel('White balance mode')).toHaveValue('custom');
     await page.getByRole('button', { name: 'Pick a neutral grey' }).click();
     const picker = page.getByTestId('white-balance-picker');
     await expect(picker).toBeVisible();
@@ -50,7 +41,7 @@ test.describe('White balance', () => {
 
   test('the mode row and picker sit inside the White balance group, with one Auto', async ({ page }) => {
     const group = page.getByRole('region', { name: 'White balance' });
-    await expect(group.getByLabel('White balance mode')).toBeVisible();
+    await expect(group.getByLabel('White balance mode')).toHaveValue('asShot');
     await expect(group.getByRole('button', { name: 'Pick a neutral grey' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Auto White balance' })).toHaveCount(0);
   });
