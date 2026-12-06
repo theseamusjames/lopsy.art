@@ -18,6 +18,7 @@ body,
   --label-purple: #b083f0;
   --star-on: #f0c24a;
   --tile-bg: #161616;
+  /* The surround of a photo in every view that shows one (Single, Compare, Edit; the engine draws it from here too: src/engine/screen-surround.ts). */
   --viewer-bg: #111111;
 
   /*

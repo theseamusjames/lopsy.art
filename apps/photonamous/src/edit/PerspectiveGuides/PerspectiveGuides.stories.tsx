@@ -15,7 +15,7 @@ const DOC = { width: 1200, height: 800 };
 /** A stage with a stand-in photo, light at the top and dark at the bottom, and the guides over it. Draw on it. */
 function OnStage({ initialGuides = [], refusal = null }: { initialGuides?: readonly DrawnGuide[]; refusal?: string | null }) {
   return (
-    <div style={{ position: 'relative', width: BOX.left * 2 + BOX.width, height: BOX.top * 2 + BOX.height, overflow: 'hidden', background: 'var(--color-bg-canvas)' }}>
+    <div style={{ position: 'relative', width: BOX.left * 2 + BOX.width, height: BOX.top * 2 + BOX.height, overflow: 'hidden', background: 'var(--viewer-bg)' }}>
       <div
         style={{
           position: 'absolute',

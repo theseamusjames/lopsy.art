@@ -1,5 +1,6 @@
 import { expect, test, type BrowserContext, type Locator, type Page } from './test';
 import { generatedJpeg, importFiles } from './library';
+import { decodePng } from './export-photo';
 
 /**
  * The Single view's layout, through the UI: the back link at the left edge;
@@ -120,6 +121,22 @@ test('the back link is at the left edge, and labels, stars and edit buttons sit 
   await back.click();
   await expect(details.getByRole('radiogroup', { name: 'Rating' })).toBeVisible();
   await expect(details.getByRole('button', { name: 'Drop', exact: true })).toBeVisible();
+});
+
+test('the Edit view shows the photo on the Single view’s surround, in its CSS and in the engine’s pixels', async ({ page }) => {
+  test.setTimeout(120_000);
+  const view = await openPhotoInSingleView(page, 'surround.jpg');
+  const single = await view.evaluate((el) => getComputedStyle(el).backgroundColor);
+  expect(single).toMatch(/^rgb\(\d+, \d+, \d+\)$/);
+  await view.getByRole('button', { name: 'Edit', exact: true }).click();
+  const edit = page.getByTestId('edit-view');
+  await expect(edit).toHaveAttribute('data-status', 'ready', { timeout: 60_000 });
+  const canvas = page.getByTestId('edit-canvas');
+  expect(await canvas.evaluate((el) => (el.parentElement ? getComputedStyle(el.parentElement).backgroundColor : ''))).toBe(single);
+  // The engine draws the canvas's whole area: round the fitted photo, the same colour.
+  const shot = decodePng(await canvas.screenshot({ animations: 'disabled' }));
+  const at = (10 * shot.width + 10) * shot.channels;
+  expect(`rgb(${shot.data[at]}, ${shot.data[at + 1]}, ${shot.data[at + 2]})`).toBe(single);
 });
 
 test('the selected version has a box; chips show the others, select them by their check and delete them; past four, a dropdown', async ({ page }) => {

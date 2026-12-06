@@ -51,6 +51,7 @@ import {
   render,
   rotateLayer90,
   setBackgroundColor,
+  setScreenSurround,
   setDevelopWorkingSpace,
   setScreenOutput,
   setDevelopHdr,
@@ -129,6 +130,7 @@ import { FrameScheduler } from './frame-scheduler';
 import { ScreenView, observeCanvasSize } from './screen-view';
 import { CanvasSpaces } from './canvas-spaces';
 import { CanvasDraws } from './canvas-draws';
+import { surroundOf } from './screen-surround';
 import { QUICK_VIEW_LONG_EDGE, decodeToCanvas, lopsyLayerSize, pngFits, pngHeaderSize, releaseCanvas, withinBinnedLimit, workingLongEdge } from './photo-decode';
 import { DetailController, sameWholePercent } from './detail-controller';
 import { RawPhoto } from './raw-photo';
@@ -229,6 +231,9 @@ export async function createDevelopEngine(canvas: HTMLCanvasElement, options: De
   const engine = await startEngine(canvas);
   try {
     setBackgroundColor(engine, 0, 0, 0, 1);
+    // Round the photo, the surround every view that shows one paints (screen-surround.ts); the export engines draw none.
+    const surround = options.isScreen === true ? surroundOf(canvas) : null;
+    if (surround) setScreenSurround(engine, ...surround);
     // Whether the engine renders to float targets, which the working space and the RAW develop stage need (engine/src/develop).
     const hasFloat = treatsAsFloat(hasFloatTargets(engine));
     // Set once for the engine's life, before the first render. Photos that are
