@@ -1,7 +1,7 @@
 import { useCallback, useId, useRef, useState } from 'react';
 import { useMenuKeys } from '@lopsy/ui/a11y/use-menu-keys';
 import { Menu } from '@lopsy/ui/Menu';
-import { useMenuSide } from '@lopsy/ui/menu-side';
+import { useClippedMenuSide } from '../PickerButton/use-clipped-menu-side';
 import { useUi } from '../../app/store';
 import { GROUP_NAMES } from '../../library/grouping';
 import { GroupChoices } from '../GroupChoices/GroupChoices';
@@ -19,7 +19,7 @@ export function GroupMenu() {
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuId = useId();
   const keys = useMenuKeys({ isOpen, onClose: close, onOpen: () => setIsOpen(true), triggerRef });
-  const side = useMenuSide(triggerRef, isOpen, MENU_WIDTH);
+  const side = useClippedMenuSide(triggerRef, isOpen, MENU_WIDTH);
   return (
     <div className={styles.anchor}>
       <PickerButton

@@ -1,7 +1,7 @@
 import { useCallback, useId, useRef, useState } from 'react';
 import { useMenuKeys } from '@lopsy/ui/a11y/use-menu-keys';
 import { Menu } from '@lopsy/ui/Menu';
-import { useMenuSide } from '@lopsy/ui/menu-side';
+import { useClippedMenuSide } from '../PickerButton/use-clipped-menu-side';
 import { useUi } from '../../app/store';
 import { SORT_SHORT_LABELS, sortDirectionWords } from '../../library/asset-query';
 import { OrderChoices } from '../OrderChoices/OrderChoices';
@@ -20,7 +20,7 @@ export function OrderMenu() {
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuId = useId();
   const keys = useMenuKeys({ isOpen, onClose: close, onOpen: () => setIsOpen(true), triggerRef });
-  const side = useMenuSide(triggerRef, isOpen, MENU_WIDTH);
+  const side = useClippedMenuSide(triggerRef, isOpen, MENU_WIDTH);
   return (
     <div className={styles.anchor}>
       <PickerButton

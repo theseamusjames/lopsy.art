@@ -3,7 +3,6 @@ import { ChevronDown } from 'lucide-react';
 import { Button } from '@lopsy/ui/Button';
 import { useMenuKeys } from '@lopsy/ui/a11y/use-menu-keys';
 import { Menu, MenuItem } from '@lopsy/ui/Menu';
-import { useMenuSide } from '@lopsy/ui/menu-side';
 import { useTabs } from '@lopsy/ui/use-tabs';
 import { useGridShown } from '../../app/hooks';
 import { useIsMobile } from '../../app/mobile';
@@ -19,9 +18,6 @@ const ALL = 'all';
 
 /** The narrowest a tab can be, in px: how many tabs the hidden copy measures is the strip's width over this. */
 const NARROWEST_TAB = 40;
-
-/** The More menu's width as the stylesheet sets it, for choosing its side. */
-const MENU_WIDTH = 280;
 
 /** What a tab says: the group's short title and its count. A title shown as signs (★★★★) is heard in words. */
 function TabWords({ title, spokenTitle, count }: { readonly title: string; readonly spokenTitle: string; readonly count: number }) {
@@ -153,7 +149,6 @@ function TabStrip({ shown }: { readonly shown: GridShown }) {
   const moreButton = useRef<HTMLButtonElement>(null);
   const menuId = useId();
   const keys = useMenuKeys({ isOpen: isMenuOpen, onClose: closeMenu, onOpen: () => setMenuOpen(true), triggerRef: moreButton });
-  const side = useMenuSide(moreButton, isMenuOpen, MENU_WIDTH);
 
   const tabButton = (id: string, words: { title: string; spokenTitle: string; count: number }) => {
     const props = tabProps(id);
@@ -175,7 +170,7 @@ function TabStrip({ shown }: { readonly shown: GridShown }) {
 
   return (
     <>
-      <div ref={strip} className={styles.strip}>
+      <div ref={strip} className={styles.strip} style={{ '--strip-room': `${Math.max(0, widths.room)}px` } as React.CSSProperties}>
         <div ref={tablist} className={styles.tabs} role="tablist" aria-label="Groups">
           {tabButton(ALL, { title: 'All', spokenTitle: 'All', count: shown.allIds.length })}
           {visible.map((g) => tabButton(g.key, { title: g.shortTitle, spokenTitle: g.spokenTitle, count: g.count }))}
@@ -197,7 +192,9 @@ function TabStrip({ shown }: { readonly shown: GridShown }) {
               <ChevronDown size={14} aria-hidden="true" />
             </Button>
             {isMenuOpen && (
-              <Menu keys={keys} label="More groups" id={menuId} className={styles.menu} placement={{ opens: 'down', side }}>
+              // The button is always at the strip's right end, so its menu lines up with its right edge and opens over the
+              // strip, never past the column that clips it (useMenuSide measures the window, which is wider than the column).
+              <Menu keys={keys} label="More groups" id={menuId} className={styles.menu} placement={{ opens: 'down', side: 'end' }}>
                 {hidden.map((g) => (
                   <MenuItem
                     key={g.key}

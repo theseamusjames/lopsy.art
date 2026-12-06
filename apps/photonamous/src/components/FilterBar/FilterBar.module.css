@@ -8,9 +8,17 @@
   border-bottom: 1px solid var(--color-border-subtle);
 }
 
+/*
+ * A line breaks on the items' base widths, before anything shrinks: the
+ * field's base is its narrowest, 120 px, and it grows into the room the
+ * row has, to 220 px. So it gives way before Order wraps to a second line.
+ */
 .search {
   display: flex;
+  flex: 1 1 120px;
   align-items: center;
+  min-width: 120px;
+  max-width: 220px;
   gap: var(--space-1);
   height: 24px;
   padding: 0 var(--space-2);
@@ -27,7 +35,9 @@
 }
 
 .search input {
-  width: clamp(110px, 14vw, 180px);
+  flex: 1;
+  width: auto;
+  min-width: 0;
   border: none;
   background: transparent;
   color: var(--color-text-primary);
@@ -88,12 +98,7 @@
   .search {
     flex: 1 1 0;
     min-width: 72px;
+    max-width: none;
     height: 28px;
-  }
-
-  .search input {
-    flex: 1;
-    width: auto;
-    min-width: 0;
   }
 }

@@ -81,9 +81,10 @@
   white-space: nowrap;
 }
 
-/* The menu of a long list scrolls. */
+/* The menu of a long list scrolls; it is never wider than the strip it opens over. */
 .menu {
   width: 280px;
+  max-width: var(--strip-room, 280px);
   max-height: min(60vh, 480px);
   overflow-y: auto;
 }
