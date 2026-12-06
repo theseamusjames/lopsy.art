@@ -1,11 +1,12 @@
 /* Kinds on the left, the picked kind's choices on the right, the foot across both. */
 .panel {
   display: grid;
-  grid-template-columns: 200px 300px;
+  /* Narrower only where the popover has not the room (a narrow grid column beside the details panel). */
+  grid-template-columns: minmax(0, 200px) minmax(0, 300px);
   grid-template-rows: minmax(0, 1fr) auto;
   /* Within the height under the panel's top (Popover.tsx), less the popover's padding. */
   max-height: min(440px, calc(var(--popover-room, 100vh) - 24px));
-  max-width: calc(100vw - 2 * var(--space-4));
+  max-width: 100%;
 }
 
 .kinds {

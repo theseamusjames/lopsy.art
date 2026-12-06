@@ -69,7 +69,8 @@
 }
 
 .detail {
-  color: var(--color-text-secondary);
+  /* On the chosen row's fill too (4.5:1). */
+  color: var(--ph-text-muted);
   font-size: var(--font-size-sm);
 }
 
