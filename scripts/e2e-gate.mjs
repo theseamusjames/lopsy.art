@@ -37,7 +37,6 @@
  */
 
 import { spawn } from 'node:child_process';
-import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -191,16 +190,6 @@ function run(cwd, argv, env) {
   });
 }
 
-/** Lopsy's specs write screenshots into e2e/screenshots, some of them tracked: put back the tracked ones a run changed. */
-function trackedScreenshotsChanged(appDir) {
-  const dir = `${appDir}/e2e/screenshots`;
-  try {
-    return execFileSync('git', ['diff', '--name-only', '--', dir], { cwd: root, encoding: 'utf8' }).split('\n').filter(Boolean);
-  } catch {
-    return [];
-  }
-}
-
 function stamp() {
   return new Date().toTimeString().slice(0, 8);
 }
@@ -268,7 +257,6 @@ async function main() {
     // a timeout of their own answer in just under 10 s on a loaded machine: 15 s leaves room.
     E2E_EXPECT_TIMEOUT: process.env.E2E_EXPECT_TIMEOUT ?? '15000',
   };
-  const screenshotsBefore = new Set(args.app === 'lopsy' ? trackedScreenshotsChanged(cfg.dir) : []);
   const failed = [];
   const stopped = [];
   const timings = [];
@@ -288,14 +276,6 @@ async function main() {
     if (code !== 0) failed.push(label);
     // Stopped by the watchdog, the cap or Ctrl-C: Playwright records no failures to rerun.
     if (code !== 0 && (lastFailures(cfg.dir, pass.renderer)?.length ?? 0) === 0) stopped.push(label);
-  }
-
-  if (args.app === 'lopsy' && !args.dryRun) {
-    const changedNow = trackedScreenshotsChanged(cfg.dir).filter((p) => !screenshotsBefore.has(p));
-    if (changedNow.length > 0) {
-      execFileSync('git', ['checkout', '--', ...changedNow], { cwd: root });
-      console.log(`[gate] put back ${changedNow.length} tracked screenshot${changedNow.length === 1 ? '' : 's'} the run rewrote`);
-    }
   }
 
   if (failed.length === 0) {

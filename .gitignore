@@ -23,9 +23,10 @@ packages/engine-web/pkg-wgpu/
 test-results/
 # Engine-output checkpoints from pnpm run parity:record / parity:check
 .parity/
-# Screenshots the Lopsy specs write on every run (e2e/GUIDE.md: never committed). The
-# few already tracked stay tracked; the gate puts back any a run rewrites.
-apps/lopsy-web/e2e/screenshots/
+# Screenshots the Lopsy specs write on every run (e2e/GUIDE.md: never committed); the
+# folder itself stays, for the specs that write into it without making it
+apps/lopsy-web/e2e/screenshots/*
+!apps/lopsy-web/e2e/screenshots/.gitkeep
 engine/test-output/
 apps/lopsy-web/tests/screenshots/
 
