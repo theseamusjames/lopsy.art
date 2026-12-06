@@ -2,7 +2,7 @@ import { test, expect, type Page } from './fixtures';
 import type { ReadLayerInDocument } from './fixtures';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { waitForStore, createDocument, drawRect, drawEllipse, getPixelAt, applyFilter } from './helpers';
+import { waitForStore, createDocument, drawRect, drawEllipse, getPixelAt, applyFilter, settled } from './helpers';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -15,7 +15,7 @@ async function fitToView(page: Page) {
     };
     store.getState().fitToView();
   });
-  await page.waitForTimeout(300);
+  await settled(page);
 }
 
 test.describe('Kaleidoscope Filter', () => {
@@ -36,16 +36,16 @@ test.describe('Kaleidoscope Filter', () => {
     await drawRect(page, 120, 60, 60, 60, { r: 255, g: 220, b: 60 });
 
     await fitToView(page);
-    await page.waitForTimeout(300);
+    await settled(page);
 
     // Screenshot the asymmetric "before" state
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'kaleidoscope-before.png') });
 
     // Open Filter menu and click Kaleidoscope
     await page.click('text=Filter');
-    await page.waitForTimeout(200);
+    await settled(page);
     await page.click('text=Kaleidoscope...');
-    await page.waitForTimeout(300);
+    await settled(page);
 
     // The filter dialog should be visible
     const dialogHeading = page.locator('h2:has-text("Kaleidoscope")');
@@ -54,7 +54,7 @@ test.describe('Kaleidoscope Filter', () => {
     // Click Apply — defaults (6 segments, rotation 0) should produce a
     // clearly symmetric 6-wedge pattern.
     await page.locator('button:has-text("Apply")').click();
-    await page.waitForTimeout(500);
+    await settled(page);
 
     // Screenshot the "after" state
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'kaleidoscope-after.png') });
@@ -147,10 +147,10 @@ test.describe('Kaleidoscope Filter', () => {
       }
     });
 
-    await page.waitForTimeout(300);
+    await settled(page);
 
     await page.keyboard.press('Control+z');
-    await page.waitForTimeout(300);
+    await settled(page);
 
     const layerCount = await page.evaluate(() => {
       const store = (window as unknown as Record<string, unknown>).__editorStore as {
@@ -174,7 +174,7 @@ test.describe('Kaleidoscope Filter', () => {
     await fitToView(page);
 
     await applyFilter(page, 'Kaleidoscope...', { Segments: 4, Rotation: 270 });
-    await page.waitForTimeout(300);
+    await settled(page);
 
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'kaleidoscope-aspect-after.png') });
 

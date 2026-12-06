@@ -7,6 +7,8 @@ import {
   docToScreen,
   addLayer,
   getEditorState,
+  gestureSettled,
+  settled,
 } from './helpers';
 
 // Coverage for the nightly autofix batch:
@@ -33,7 +35,7 @@ async function addMaskToActiveLayer(page: Page): Promise<void> {
     const state = store.getState();
     state.addLayerMask(state.document.activeLayerId!);
   });
-  await page.waitForTimeout(150);
+  await settled(page);
 }
 
 async function layerPixelDataPresent(page: Page, layerId: string): Promise<boolean> {
@@ -57,7 +59,7 @@ test.describe('#745 — mask readback returns intact grayscale via R8 staging', 
 
     // Enter mask-edit mode via the mask thumbnail button.
     await page.getByRole('button', { name: /Edit mask for/ }).click();
-    await page.waitForTimeout(100);
+    await settled(page);
 
     await selectTool(page, 'brush');
     // Paint a solid horizontal streak on the mask. Mask semantics: black
@@ -69,7 +71,7 @@ test.describe('#745 — mask readback returns intact grayscale via R8 staging', 
     await page.mouse.down();
     await page.mouse.move(end.x, end.y, { steps: 20 });
     await page.mouse.up();
-    await page.waitForTimeout(200);
+    await gestureSettled(page);
 
     // The mask on the store came from readMaskTexture. Under the old
     // path, the strided extract read the R byte out of an RGBA readback;
@@ -126,12 +128,12 @@ test.describe('#746 — duplicate/merge do not populate the JS pixel cache for o
 
     // Paint content on the initial (background) layer.
     await drawRect(page, 20, 20, 200, 200, { r: 200, g: 60, b: 60 });
-    await page.waitForTimeout(100);
+    await settled(page);
 
     // Add a second layer and paint on it — that becomes the active layer.
     const secondId = await addLayer(page);
     await drawRect(page, 40, 40, 100, 100, { r: 60, g: 200, b: 60 });
-    await page.waitForTimeout(100);
+    await settled(page);
 
     // Get the background layer id (the non-active raster).
     const bgId = await page.evaluate((activeId) => {
@@ -172,7 +174,7 @@ test.describe('#746 — duplicate/merge do not populate the JS pixel cache for o
     // have re-uploaded each, which pixelDataManager.replace() also
     // cached JS-side.
     await page.locator('[aria-label="Duplicate Layer"]').click();
-    await page.waitForTimeout(150);
+    await settled(page);
 
     // Post-condition: the background layer's JS pixel cache is STILL
     // empty. Under the pre-fix path it would have been populated with a
@@ -203,15 +205,15 @@ test.describe('#746 — duplicate/merge do not populate the JS pixel cache for o
 
     // Base layer.
     await drawRect(page, 20, 20, 200, 200, { r: 200, g: 60, b: 60 });
-    await page.waitForTimeout(100);
+    await settled(page);
     // Second layer.
     await addLayer(page);
     await drawRect(page, 60, 60, 80, 80, { r: 60, g: 200, b: 60 });
-    await page.waitForTimeout(100);
+    await settled(page);
     // Third layer (which we'll leave untouched by the merge).
     const thirdId = await addLayer(page);
     await drawRect(page, 100, 40, 60, 60, { r: 60, g: 60, b: 200 });
-    await page.waitForTimeout(100);
+    await settled(page);
 
     // Clear JS pixel caches.
     await page.evaluate(() => {
@@ -248,7 +250,7 @@ test.describe('#746 — duplicate/merge do not populate the JS pixel cache for o
       return rasters[1]!;
     });
     await page.locator(`[data-layer-id="${middleId}"]`).first().click();
-    await page.waitForTimeout(80);
+    await settled(page);
 
     // Merge Down is menu-only (no panel button) — the Layer menu's
     // Merge Down item is the intended UI trigger. Store call here is
@@ -259,7 +261,7 @@ test.describe('#746 — duplicate/merge do not populate the JS pixel cache for o
       };
       store.getState().mergeDown();
     });
-    await page.waitForTimeout(200);
+    await settled(page);
 
     // Post-condition: the untouched top layer's JS pixel cache is still
     // empty. Under the pre-fix path it would have been re-uploaded and
@@ -292,7 +294,7 @@ test.describe('#747 — ChannelsPanel thumbs paint via the coalescing queue', ()
       };
       dock.getState().revealPanel('channels');
     });
-    await page.waitForTimeout(80);
+    await settled(page);
 
     // Paint a bright pure-red rectangle so the R channel thumbnail must
     // be bright and G/B thumbnails must be dark.

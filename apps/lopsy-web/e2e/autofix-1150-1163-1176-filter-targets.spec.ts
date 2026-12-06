@@ -17,6 +17,8 @@ import {
   applyFilter,
   addLayer,
   setActiveLayer,
+  gestureSettled,
+  settled,
 } from './helpers';
 
 interface LayerPixels {
@@ -33,18 +35,18 @@ async function dragMarquee(page: Page, x0: number, y0: number, x1: number, y1: n
   await page.mouse.down();
   await page.mouse.move(end.x, end.y, { steps: 6 });
   await page.mouse.up();
-  await page.waitForTimeout(100);
+  await gestureSettled(page);
 }
 
 async function editFill(page: Page): Promise<void> {
   await page.click('button:has-text("Edit")');
   await page.getByRole('menuitem', { name: 'Fill', exact: true }).click();
-  await page.waitForTimeout(150);
+  await settled(page);
 }
 
 async function deselect(page: Page): Promise<void> {
   await page.keyboard.press('Control+d');
-  await page.waitForTimeout(100);
+  await settled(page);
 }
 
 async function readLayer(page: Page, layerId: string): Promise<LayerPixels & { x: number; y: number }> {
@@ -162,7 +164,7 @@ test.describe('Filter targets: selection, adjustment state, layer mask', () => {
 
   test('#1176 Unsharp Mask only sharpens inside the selection', async ({ page }) => {
     await createDocument(page, 800, 600, false);
-    await page.waitForTimeout(300);
+    await settled(page);
     const layerId = (await getEditorState(page)).document.activeLayerId!;
     await setForegroundColor(page, 128, 128, 128);
     await editFill(page);
@@ -187,7 +189,7 @@ test.describe('Filter targets: selection, adjustment state, layer mask', () => {
 
   test('#1163 Brightness/Contrast ignores another group\'s Gradient Map', async ({ page }) => {
     await createDocument(page, 600, 400, false);
-    await page.waitForTimeout(300);
+    await settled(page);
     const layer1 = (await getEditorState(page)).document.activeLayerId!;
     await setForegroundColor(page, 128, 128, 128);
     await dragMarquee(page, 0, 0, 300, 400);
@@ -195,7 +197,7 @@ test.describe('Filter targets: selection, adjustment state, layer mask', () => {
     await deselect(page);
 
     await page.locator('[aria-label="New Group"]').click();
-    await page.waitForTimeout(150);
+    await settled(page);
     const groupId = (await getEditorState(page)).document.activeLayerId!;
     const inner = await addLayer(page);
     await setActiveLayer(page, inner);
@@ -220,7 +222,7 @@ test.describe('Filter targets: selection, adjustment state, layer mask', () => {
     await hex.fill('FFD000');
     await hex.press('Enter');
     await page.keyboard.press('Escape');
-    await page.waitForTimeout(200);
+    await settled(page);
 
     // The group's right half is tinted by the gradient map; Layer 1 isn't.
     const tinted = await compositeAt(page, 450, 200);
@@ -243,7 +245,7 @@ test.describe('Filter targets: selection, adjustment state, layer mask', () => {
 
   test('#1150 Invert and Clouds in mask edit mode write the mask, not the pixels', async ({ page }) => {
     await createDocument(page, 800, 600, false);
-    await page.waitForTimeout(300);
+    await settled(page);
     const layerId = (await getEditorState(page)).document.activeLayerId!;
     const row = page.locator(`[data-layer-id="${layerId}"]`);
     const editMask = page.locator('[aria-label="Edit mask for Layer 1"]');
@@ -252,7 +254,7 @@ test.describe('Filter targets: selection, adjustment state, layer mask', () => {
 
     await page.locator('[aria-label="Add Mask"]').click();
     await editMask.click();
-    await page.waitForTimeout(100);
+    await settled(page);
     expect(await maskMode(page)).toBe('layerMask');
 
     await applyFilter(page, 'Invert');
@@ -263,19 +265,19 @@ test.describe('Filter targets: selection, adjustment state, layer mask', () => {
 
     // Out of mask edit mode the inverted (black) mask hides the red layer.
     await row.click();
-    await page.waitForTimeout(150);
+    await settled(page);
     await page.screenshot({ path: 'e2e/screenshots/mask-filter-invert-1150.png' });
     expectNear(await compositeAt(page, 400, 300), [255, 255, 255]);
 
     // Undo restores the white mask, and the red layer shows again.
     await page.keyboard.press('Control+z');
-    await page.waitForTimeout(200);
+    await settled(page);
     expectNear(await compositeAt(page, 400, 300), [255, 0, 0]);
     await expect.poll(() => maskByteAt(page, layerId, 400, 300)).toBe(255);
 
     // Clouds writes a grey pattern into the mask; the layer stays solid red.
     await editMask.click();
-    await page.waitForTimeout(100);
+    await settled(page);
     await applyFilter(page, 'Clouds...', { Scale: 5 });
     expect(await lastHistoryLabel(page)).toBe('Clouds');
     await expect.poll(async () => {
@@ -285,30 +287,30 @@ test.describe('Filter targets: selection, adjustment state, layer mask', () => {
     const after = await getPixelAt(page, 123, 456, layerId);
     expect([after.r, after.g, after.b, after.a]).toEqual([255, 0, 0, 255]);
     await row.click();
-    await page.waitForTimeout(150);
+    await settled(page);
     await page.screenshot({ path: 'e2e/screenshots/mask-filter-clouds-1150.png' });
   });
 
   test('#1150 mask edit mode ends when undo removes the mask', async ({ page }) => {
     await createDocument(page, 400, 300, false);
-    await page.waitForTimeout(300);
+    await settled(page);
     await page.locator('[aria-label="Add Mask"]').click();
     await page.locator('[aria-label="Edit mask for Layer 1"]').click();
-    await page.waitForTimeout(100);
+    await settled(page);
     expect(await maskMode(page)).toBe('layerMask');
 
     await page.keyboard.press('Control+z');
-    await page.waitForTimeout(200);
+    await settled(page);
     await expect(page.locator('[aria-label="Edit mask for Layer 1"]')).toHaveCount(0);
     expect(await maskMode(page)).toBe('off');
   });
 
   test('#1150 Liquify and Tilt-Shift are unavailable in mask edit mode', async ({ page }) => {
     await createDocument(page, 400, 300, false);
-    await page.waitForTimeout(300);
+    await settled(page);
     await page.locator('[aria-label="Add Mask"]').click();
     await page.locator('[aria-label="Edit mask for Layer 1"]').click();
-    await page.waitForTimeout(100);
+    await settled(page);
 
     await page.click('text=Filter');
     await expect(page.getByRole('menuitem', { name: /^Liquify/ })).toHaveAttribute('aria-disabled', 'true');
