@@ -437,6 +437,11 @@ function gridMovement(expected: readonly string[], got: readonly string[]): stri
  * that offers the switch must have them).
  */
 async function checkSample(page: Page, name: string, path: string, queries: readonly string[], requiresLensOff = false): Promise<void> {
+  // A sample with no record at all is not one of the recorded samples (a folder of other RAFs): there is nothing to compare it with.
+  test.skip(
+    !isUpdate && !isUpdateLensOff && !existsSync(storePath(name)),
+    `no fingerprints are stored for ${name} (e2e/raw-parity/): it is not one of the recorded samples. Record it with LOPSY_RAW_PARITY_UPDATE=1, or point the variable at the recorded samples' folder`,
+  );
   await page.setViewportSize({ width: 1280, height: 800 });
   await keepLensSectionOpen(page);
   const stored = readStore(name);
