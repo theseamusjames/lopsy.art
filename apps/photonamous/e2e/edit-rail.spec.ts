@@ -24,10 +24,10 @@ test('the rail shows one group at a time, names it in a band, and marks the grou
   const panel = page.getByTestId('edit-panel');
 
   // Icons only, every one named, and a tooltip that lists what the group holds.
-  // The six groups with Framing first, Mask, Spot fixes, Edit in Lopsy and Hide.
-  await expect(rail(page).getByRole('button')).toHaveText(Array(GROUPS.length + 4).fill(''));
+  // Starred, the six groups with Framing first, Mask, Spot fixes, Edit in Lopsy and Hide.
+  await expect(rail(page).getByRole('button')).toHaveText(Array(GROUPS.length + 5).fill(''));
   const order = await rail(page).locator('button[data-tool]').evaluateAll((buttons) => buttons.map((b) => b.getAttribute('data-tool')));
-  expect(order).toEqual(['framing', 'light', 'color', 'detail', 'lens', 'finish', 'mask', 'spot', 'column']);
+  expect(order).toEqual(['starred', 'framing', 'light', 'color', 'detail', 'lens', 'finish', 'mask', 'spot', 'column']);
   for (const group of GROUPS) await expect(railButton(page, group)).toBeVisible();
   await expect(railButton(page, 'Light')).toHaveAttribute('title', 'Light: Tone, Curves');
   await expect(railButton(page, 'Detail')).toHaveAttribute('title', 'Detail: Local contrast, Sharpening, Denoise');

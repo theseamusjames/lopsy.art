@@ -4,7 +4,7 @@ import { axeViolations } from './axe';
 import { generatedJpeg, importStrip, tiles, toast } from './library';
 import { newMask } from './masks';
 import { exportTab } from './export-dialog';
-import { showGroup, type PanelGroupName } from './edit-panel';
+import { railButton, showGroup, type PanelGroupName } from './edit-panel';
 import { SYNTHETIC_PRINT_PROFILE } from './print-profiles';
 
 /**
@@ -292,9 +292,24 @@ test('every view, as a user reaches it', async ({ page }) => {
     });
   }
 
-  await step(page, 'edit view, the right column hidden', async () => {
+  await step(page, 'edit view, Starred with nothing starred', async () => {
+    await railButton(page, 'Starred').click();
+    await expect(edit.getByText('Nothing starred yet.', { exact: false })).toBeVisible();
+  });
+
+  await step(page, 'edit view, Starred with a copy of Tone', async () => {
+    await showGroup(page, 'Light');
+    await edit.getByRole('button', { name: 'Star Tone', exact: true }).click();
+    await railButton(page, 'Starred').click();
+    await expect(edit.getByTestId('edit-panel').getByRole('region', { name: 'Tone', exact: true })).toBeVisible();
+  });
+  await showGroup(page, 'Light');
+  await edit.getByRole('button', { name: 'Star Tone', exact: true }).click();
+
+  await step(page, 'edit view, the right column hidden, the picture by hue on the rail', async () => {
     await edit.getByRole('button', { name: 'Hide the right column', exact: true }).click();
     await expect(edit.getByRole('button', { name: 'Show the right column', exact: true })).toBeVisible();
+    await expect(edit.getByTestId('hue-bar')).toBeVisible({ timeout: 30_000 });
   });
   await edit.getByRole('button', { name: 'Show the right column', exact: true }).click();
 
