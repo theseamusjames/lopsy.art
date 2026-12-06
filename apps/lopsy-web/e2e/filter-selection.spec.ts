@@ -1,7 +1,7 @@
 import { test, expect, type Page } from './fixtures';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { drawRect } from './helpers';
+import { drawRect, settled } from './helpers';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -63,7 +63,7 @@ async function createRectSelection(page: Page, x: number, y: number, w: number, 
     { x, y, w, h },
   );
   // Wait for render cycle to sync selection mask to GPU
-  await page.waitForTimeout(500);
+  await settled(page);
 }
 
 async function fitToView(page: Page) {
@@ -73,7 +73,7 @@ async function fitToView(page: Page) {
     };
     store.getState().fitToView();
   });
-  await page.waitForTimeout(300);
+  await settled(page);
 }
 
 async function getPixelAt(
@@ -132,7 +132,7 @@ test.describe('Filter + Selection Mask (Issue #138)', () => {
     // Create a selection on the left half only (0,0 to 100,200)
     await createRectSelection(page, 0, 0, 100, 200);
     await fitToView(page);
-    await page.waitForTimeout(300);
+    await settled(page);
 
     // Screenshot before filter
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'filter-selection-before.png') });
@@ -170,7 +170,7 @@ test.describe('Filter + Selection Mask (Issue #138)', () => {
         state.notifyRender();
       }
     });
-    await page.waitForTimeout(500);
+    await settled(page);
 
     // Screenshot after filter
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'filter-selection-after.png') });
@@ -201,7 +201,7 @@ test.describe('Filter + Selection Mask (Issue #138)', () => {
     // Select only the left half
     await createRectSelection(page, 0, 0, 100, 200);
     await fitToView(page);
-    await page.waitForTimeout(300);
+    await settled(page);
 
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'pixelate-selection-before.png') });
 
@@ -238,7 +238,7 @@ test.describe('Filter + Selection Mask (Issue #138)', () => {
         state.notifyRender();
       }
     });
-    await page.waitForTimeout(500);
+    await settled(page);
 
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'pixelate-selection-after.png') });
 
@@ -267,9 +267,9 @@ test.describe('Filter Preview Checkbox (Issue #139)', () => {
 
     // Open Filter > Pixelate dialog
     await page.click('text=Filter');
-    await page.waitForTimeout(200);
+    await settled(page);
     await page.click('text=Pixelate...');
-    await page.waitForTimeout(300);
+    await settled(page);
 
     // The dialog should be visible
     const dialogHeading = page.locator('h2:has-text("Pixelate")');
@@ -286,7 +286,8 @@ test.describe('Filter Preview Checkbox (Issue #139)', () => {
     await previewCheckbox.check();
     await expect(previewCheckbox).toBeChecked();
 
-    // Wait for debounced preview to apply
+    // The dialog debounces its preview (150 ms, FilterDialog), and nothing
+    // signals that the timer has fired: this stays a sleep.
     await page.waitForTimeout(500);
 
     // Screenshot with preview active
@@ -294,7 +295,7 @@ test.describe('Filter Preview Checkbox (Issue #139)', () => {
 
     // Click Apply
     await page.locator('button:has-text("Apply")').click();
-    await page.waitForTimeout(500);
+    await settled(page);
 
     // Screenshot after applying
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'preview-applied.png') });
@@ -315,9 +316,9 @@ test.describe('Filter Preview Checkbox (Issue #139)', () => {
 
     // Open Filter > Brightness/Contrast dialog
     await page.click('text=Filter');
-    await page.waitForTimeout(200);
+    await settled(page);
     await page.click('text=Brightness/Contrast...');
-    await page.waitForTimeout(300);
+    await settled(page);
 
     const dialogHeading = page.locator('h2:has-text("Brightness")');
     await expect(dialogHeading).toBeVisible({ timeout: 3000 });
@@ -325,11 +326,11 @@ test.describe('Filter Preview Checkbox (Issue #139)', () => {
     // Enable preview
     const previewCheckbox = page.locator('input[type="checkbox"]');
     await previewCheckbox.check();
-    await page.waitForTimeout(500);
+    await settled(page);
 
     // Cancel the dialog
     await page.locator('button:has-text("Cancel")').click();
-    await page.waitForTimeout(500);
+    await settled(page);
 
     // Screenshot after cancel
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'preview-cancelled.png') });

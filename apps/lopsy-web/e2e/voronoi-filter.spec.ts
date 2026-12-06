@@ -1,7 +1,7 @@
 import { test, expect, type Page } from './fixtures';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { waitForStore, createDocument, getPixelAt, applyFilter, addLayer, drawEllipse } from './helpers';
+import { waitForStore, createDocument, getPixelAt, applyFilter, addLayer, drawEllipse, settled } from './helpers';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -14,7 +14,7 @@ async function fitToView(page: Page) {
     };
     store.getState().fitToView();
   });
-  await page.waitForTimeout(300);
+  await settled(page);
 }
 
 async function readCompositedAt(page: Page, docX: number, docY: number) {
@@ -63,7 +63,7 @@ async function expandColorPanel(page: Page) {
     const header = page.locator('text=Color').first();
     if (await header.isVisible({ timeout: 500 }).catch(() => false)) {
       await header.click();
-      await page.waitForTimeout(200);
+      await settled(page);
     }
   }
 }
@@ -96,7 +96,7 @@ async function paintFourQuadrants(page: Page, size: number) {
     }
     s.updateLayerPixelData(id, img);
   }, { size, half });
-  await page.waitForTimeout(200);
+  await settled(page);
 }
 
 async function paintSolidColor(page: Page, size: number, r: number, g: number, b: number) {
@@ -115,7 +115,7 @@ async function paintSolidColor(page: Page, size: number, r: number, g: number, b
     }
     s.updateLayerPixelData(id, img);
   }, { size, r, g, b });
-  await page.waitForTimeout(200);
+  await settled(page);
 }
 
 test.describe('Voronoi Filter', () => {
@@ -150,7 +150,7 @@ test.describe('Voronoi Filter', () => {
       'Edge Width': 5,
       'Seed': 42,
     });
-    await page.waitForTimeout(500);
+    await settled(page);
 
     // Screenshot after
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'voronoi-after.png') });
@@ -197,7 +197,7 @@ test.describe('Voronoi Filter', () => {
       'Edge Width': 4,
       'Seed': 7,
     });
-    await page.waitForTimeout(300);
+    await settled(page);
 
     // The filter with edges should change some pixels on a solid color
     // (the black edges create dark lines)
@@ -205,7 +205,7 @@ test.describe('Voronoi Filter', () => {
 
     // Undo
     await page.keyboard.press('Control+z');
-    await page.waitForTimeout(300);
+    await settled(page);
 
     const undonePixel = await getPixelAt(page, 100, 100, activeLayerId);
     expect(Math.abs(undonePixel.r - beforePixel.r)).toBeLessThan(5);
@@ -220,9 +220,9 @@ test.describe('Voronoi Filter', () => {
 
     // Open the filter dialog
     await page.click('text=Filter');
-    await page.waitForTimeout(200);
+    await settled(page);
     await page.click('text=Voronoi...');
-    await page.waitForTimeout(300);
+    await settled(page);
 
     // The dialog should be visible
     const dialogHeading = page.locator('h2:has-text("Voronoi")');
@@ -237,7 +237,7 @@ test.describe('Voronoi Filter', () => {
 
     // Click Apply
     await applyButton.click();
-    await page.waitForTimeout(300);
+    await settled(page);
 
     // Dialog should close
     await expect(dialogHeading).not.toBeVisible({ timeout: 3000 });
@@ -277,7 +277,7 @@ test.describe('Voronoi Filter', () => {
       'Edge Width': 4,
       'Seed': 11,
     });
-    await page.waitForTimeout(500);
+    await settled(page);
 
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'voronoi-transparency-after.png') });
 

@@ -9,6 +9,8 @@ import {
   docToScreen,
   addAdjustment,
   getRootGroupId,
+  gestureSettled,
+  settled,
 } from './helpers';
 
 test.beforeEach(async ({ page, isMobile }) => {
@@ -46,7 +48,7 @@ async function historyLabels(page: Page): Promise<string[]> {
 
 async function clickHistoryRow(page: Page, index: number): Promise<void> {
   await historyRows(page).nth(index).click();
-  await page.waitForTimeout(150);
+  await settled(page);
 }
 
 async function dragOnDoc(
@@ -60,7 +62,7 @@ async function dragOnDoc(
   await page.mouse.down();
   await page.mouse.move(b.x, b.y, { steps: 8 });
   await page.mouse.up();
-  await page.waitForTimeout(200);
+  await gestureSettled(page);
 }
 
 /**
@@ -183,7 +185,7 @@ test.describe('#1545: Add Mask with an active selection', () => {
     expect(before).toBe(true);
 
     await page.locator('[aria-label="Add Mask"]').click();
-    await page.waitForTimeout(200);
+    await settled(page);
 
     const result = await page.evaluate(() => {
       const store = (window as unknown as Record<string, unknown>).__editorStore as {
@@ -212,7 +214,7 @@ test.describe('#1545: Add Mask with an active selection', () => {
     // the layer row to leave it and see the mask applied.
     const maskedId = (await getEditorState(page)).document.activeLayerId!;
     await page.locator(`[data-layer-id="${maskedId}"]`).click();
-    await page.waitForTimeout(150);
+    await settled(page);
 
     // The composite keeps a red disc on the white Background: about pi/4
     // of the document stays red instead of all of it.
@@ -240,7 +242,7 @@ test.describe('#1545: Add Mask with an active selection', () => {
 
     // Undo brings back the selection and removes the mask.
     await page.keyboard.press('Control+z');
-    await page.waitForTimeout(200);
+    await settled(page);
     const undone = await page.evaluate(() => {
       const store = (window as unknown as Record<string, unknown>).__editorStore as {
         getState: () => {

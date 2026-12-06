@@ -2,6 +2,7 @@ import { test, expect, type Page } from './fixtures';
 import type { ReadLayerInDocument } from './fixtures';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { settled } from './helpers';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -38,7 +39,7 @@ async function fitToView(page: Page) {
     };
     store.getState().fitToView();
   });
-  await page.waitForTimeout(300);
+  await settled(page);
 }
 
 test.describe('Chromatic Aberration Filter', () => {
@@ -88,10 +89,10 @@ test.describe('Chromatic Aberration Filter', () => {
       }
       state.updateLayerPixelData(id, data);
     });
-    await page.waitForTimeout(300);
+    await settled(page);
 
     await fitToView(page);
-    await page.waitForTimeout(300);
+    await settled(page);
 
     // Read pixels before filter — at the right edge of the white rectangle,
     // the pixel should be pure white
@@ -120,9 +121,9 @@ test.describe('Chromatic Aberration Filter', () => {
 
     // Open Filter menu and click Chromatic Aberration
     await page.click('text=Filter');
-    await page.waitForTimeout(200);
+    await settled(page);
     await page.click('text=Chromatic Aberration...');
-    await page.waitForTimeout(300);
+    await settled(page);
 
     // The filter dialog should be visible
     const dialogHeading = page.locator('h2:has-text("Chromatic Aberration")');
@@ -137,11 +138,11 @@ test.describe('Chromatic Aberration Filter', () => {
     // Set amount to a strong value (20px) for clear visibility
     const amountSlider = page.locator('input[type="range"]').first();
     await amountSlider.fill('20');
-    await page.waitForTimeout(200);
+    await settled(page);
 
     // Click Apply
     await page.locator('button:has-text("Apply")').click();
-    await page.waitForTimeout(500);
+    await settled(page);
 
     // Take screenshot after filter
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'chromatic-aberration-after.png') });
@@ -242,7 +243,7 @@ test.describe('Chromatic Aberration Filter', () => {
       }
       state.updateLayerPixelData(id, data);
     });
-    await page.waitForTimeout(300);
+    await settled(page);
 
     // Read a pixel before filter
     const before = await page.evaluate(async () => {
@@ -261,15 +262,15 @@ test.describe('Chromatic Aberration Filter', () => {
 
     // Apply filter via menu
     await page.click('text=Filter');
-    await page.waitForTimeout(200);
+    await settled(page);
     await page.click('text=Chromatic Aberration...');
-    await page.waitForTimeout(300);
+    await settled(page);
     await page.locator('button:has-text("Apply")').click();
-    await page.waitForTimeout(500);
+    await settled(page);
 
     // Undo
     await page.keyboard.press('Control+z');
-    await page.waitForTimeout(500);
+    await settled(page);
 
     // Read the same pixel — should match the original
     const afterUndo = await page.evaluate(async () => {

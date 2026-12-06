@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures';
-import { waitForStore, createDocument, drawRect, getPixelAt } from './helpers';
+import { waitForStore, createDocument, drawRect, getPixelAt, settled } from './helpers';
 
 test.describe('Canvas renders visibly', () => {
   test.beforeEach(async ({ page }) => {
@@ -12,7 +12,7 @@ test.describe('Canvas renders visibly', () => {
     page.on('pageerror', (err) => errors.push(err.message));
 
     await createDocument(page, 400, 300, false);
-    await page.waitForTimeout(1000);
+    await settled(page);
 
     // Use the composited pixels helper which does sync+render+readPixels
     // in a single rAF (avoids preserveDrawingBuffer timing issues)
@@ -41,7 +41,7 @@ test.describe('Canvas renders visibly', () => {
 
     await createDocument(page, 400, 300, true);
     await drawRect(page, 100, 100, 50, 50, { r: 255, g: 0, b: 0 });
-    await page.waitForTimeout(500);
+    await settled(page);
 
     const pixel = await getPixelAt(page, 125, 125);
 

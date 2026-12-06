@@ -15,6 +15,8 @@ import {
   docToScreen,
   getEditorState,
   addAdjustment,
+  gestureSettled,
+  settled,
 } from './helpers';
 
 type Rgb = [number, number, number];
@@ -30,13 +32,13 @@ async function fillWholeLayer(page: Page, rgb: Rgb): Promise<void> {
   await page.mouse.down();
   await page.mouse.move(end.x, end.y, { steps: 6 });
   await page.mouse.up();
-  await page.waitForTimeout(100);
+  await gestureSettled(page);
   await setForegroundColor(page, ...rgb);
   await page.click('button:has-text("Edit")');
   await page.getByRole('menuitem', { name: 'Fill', exact: true }).click();
-  await page.waitForTimeout(100);
+  await settled(page);
   await page.keyboard.press('Control+d');
-  await page.waitForTimeout(100);
+  await settled(page);
 }
 
 async function compositeAt(page: Page, x: number, y: number): Promise<Rgb> {
@@ -89,20 +91,20 @@ test.describe('Photo Filter with Black & White (#1277)', () => {
     await page.goto('/');
     await waitForStore(page);
     await createDocument(page, 400, 300, false);
-    await page.waitForTimeout(300);
+    await settled(page);
   });
 
   test('Photo Filter listed before Black & White tints the monochrome', async ({ page }) => {
     const groupId = await setUpBlueGroup(page);
 
     await addAdjustment(page, groupId, 'photo-filter', { density: 70 });
-    await page.waitForTimeout(300);
+    await settled(page);
     const tintedOnly = await compositeAt(page, PROBE.x, PROBE.y);
     // Amber on blue alone: the olive the issue describes (blue pulled down).
     expect(tintedOnly[2]).toBeLessThan(SOURCE[2] - 40);
 
     await addAdjustment(page, groupId, 'black-white');
-    await page.waitForTimeout(300);
+    await settled(page);
     await page.screenshot({ path: 'e2e/screenshots/photo-filter-after-bw-pf-first.png' });
 
     expectAmberMonochrome(await compositeAt(page, PROBE.x, PROBE.y));
@@ -112,12 +114,12 @@ test.describe('Photo Filter with Black & White (#1277)', () => {
     const groupId = await setUpBlueGroup(page);
 
     await addAdjustment(page, groupId, 'black-white');
-    await page.waitForTimeout(300);
+    await settled(page);
     const grey = await compositeAt(page, PROBE.x, PROBE.y);
     expect(Math.max(...grey) - Math.min(...grey)).toBeLessThanOrEqual(3);
 
     await addAdjustment(page, groupId, 'photo-filter', { density: 70 });
-    await page.waitForTimeout(300);
+    await settled(page);
     await page.screenshot({ path: 'e2e/screenshots/photo-filter-after-bw-bw-first.png' });
 
     expectAmberMonochrome(await compositeAt(page, PROBE.x, PROBE.y));

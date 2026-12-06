@@ -1,4 +1,5 @@
 import { test, expect, type Page } from './fixtures';
+import { gestureSettled, settled } from './helpers';
 
 // ---------------------------------------------------------------------------
 // Local helpers
@@ -141,7 +142,7 @@ async function paintDocRect(
     { x, y, w, h, color },
   );
   // Wait for GPU upload
-  await page.waitForTimeout(150);
+  await settled(page);
 }
 
 // ---------------------------------------------------------------------------
@@ -164,20 +165,20 @@ test.describe('Healing Brush Tool', () => {
 
   test('keyboard shortcut h activates healing brush', async ({ page }) => {
     await page.keyboard.press('h');
-    await page.waitForTimeout(100);
+    await settled(page);
     expect(await getActiveTool(page)).toBe('healing');
     await page.screenshot({ path: 'e2e/screenshots/healing-brush-02-active-options.png' });
   });
 
   test('clicking healing brush button in toolbox activates it', async ({ page }) => {
     await page.locator('[data-tool-id="healing"]').click();
-    await page.waitForTimeout(100);
+    await settled(page);
     expect(await getActiveTool(page)).toBe('healing');
   });
 
   test('options bar shows Size and Opacity sliders when healing brush is active', async ({ page }) => {
     await page.keyboard.press('h');
-    await page.waitForTimeout(100);
+    await settled(page);
 
     // The Slider component renders the label as a <span>, not <label>
     const sizeSlider = page.locator('input[aria-label="Size"]');
@@ -189,7 +190,7 @@ test.describe('Healing Brush Tool', () => {
 
   test('options bar shows Alt+click hint when healing brush is active', async ({ page }) => {
     await page.keyboard.press('h');
-    await page.waitForTimeout(100);
+    await settled(page);
 
     const hint = page.locator('[class*="hint"]', { hasText: 'Alt' });
     await expect(hint).toBeVisible();
@@ -237,11 +238,11 @@ test.describe('Healing Brush Tool', () => {
       state.pushHistory();
       state.updateLayerPixelData(id, data);
     });
-    await page.waitForTimeout(300);
+    await settled(page);
 
     // Activate the healing brush
     await page.keyboard.press('h');
-    await page.waitForTimeout(100);
+    await settled(page);
     expect(await getActiveTool(page)).toBe('healing');
 
     // Alt+click to set source point at doc (50, 50) — the blue area
@@ -251,7 +252,7 @@ test.describe('Healing Brush Tool', () => {
     await page.mouse.down();
     await page.mouse.up();
     await page.keyboard.up('Alt');
-    await page.waitForTimeout(100);
+    await gestureSettled(page);
 
     // Take a before screenshot of the layer
     const activeLayerId = await page.evaluate(() => {
@@ -268,6 +269,7 @@ test.describe('Healing Brush Tool', () => {
     const healEnd = await docToScreen(page, 210, 160);
     await page.mouse.move(healStart.x, healStart.y);
     await page.mouse.down();
+    // The press is held a moment before the drag, as a hand does.
     await page.waitForTimeout(50);
     for (let i = 1; i <= 5; i++) {
       const t = i / 5;
@@ -275,10 +277,10 @@ test.describe('Healing Brush Tool', () => {
         healStart.x + (healEnd.x - healStart.x) * t,
         healStart.y + (healEnd.y - healStart.y) * t,
       );
-      await page.waitForTimeout(30);
+      await settled(page);
     }
     await page.mouse.up();
-    await page.waitForTimeout(500);
+    await gestureSettled(page);
 
     // Push history to merge pending GPU/JS writes
     await page.evaluate(() => {
@@ -287,7 +289,7 @@ test.describe('Healing Brush Tool', () => {
       };
       store.getState().pushHistory();
     });
-    await page.waitForTimeout(200);
+    await settled(page);
 
     const after = await readLayer(page, activeLayerId);
 

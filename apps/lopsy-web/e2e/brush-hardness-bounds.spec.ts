@@ -1,5 +1,5 @@
 import { test, expect, type Page } from './fixtures';
-import { setToolOption, setForegroundColor, addLayer, configureEffect, closeEffectsPanel, setEffectColor } from './helpers';
+import { setToolOption, setForegroundColor, addLayer, configureEffect, closeEffectsPanel, setEffectColor, gestureSettled, settled } from './helpers';
 
 async function waitForStore(page: Page) {
   await page.waitForFunction(() => !!(window as unknown as Record<string, unknown>).__editorStore);
@@ -56,7 +56,7 @@ async function pushHistory(page: Page) {
     };
     store.getState().pushHistory('test');
   });
-  await page.waitForTimeout(200);
+  await settled(page);
 }
 
 async function selectTriangleBrush(page: Page) {
@@ -80,7 +80,7 @@ async function setHardness(page: Page, value: number) {
     };
     store.getState().setBrushSetting('hardness', v);
   }, value);
-  await page.waitForTimeout(100);
+  await settled(page);
 }
 
 async function readLayerPixels(page: Page, layerId: string) {
@@ -110,7 +110,7 @@ test.describe('Brush Hardness Bounds', () => {
 
     // Select brush tool, diamond tip, white color, size 150
     await page.keyboard.press('b');
-    await page.waitForTimeout(200);
+    await settled(page);
     await selectTriangleBrush(page);
     await setForegroundColor(page, 255, 255, 255);
     await setToolOption(page, 'Size', 150);
@@ -119,21 +119,21 @@ test.describe('Brush Hardness Bounds', () => {
     await setHardness(page, 100);
     const p1 = await docToScreen(page, 100, 125);
     await page.mouse.click(p1.x, p1.y);
-    await page.waitForTimeout(300);
+    await gestureSettled(page);
 
     // Dab 2: hardness 50
     await setHardness(page, 50);
-    await page.waitForTimeout(200);
+    await settled(page);
     const p2 = await docToScreen(page, 300, 125);
     await page.mouse.click(p2.x, p2.y);
-    await page.waitForTimeout(300);
+    await gestureSettled(page);
 
     // Dab 3: hardness 0
     await setHardness(page, 0);
-    await page.waitForTimeout(200);
+    await settled(page);
     const p3 = await docToScreen(page, 500, 125);
     await page.mouse.click(p3.x, p3.y);
-    await page.waitForTimeout(300);
+    await gestureSettled(page);
 
     await pushHistory(page);
 
@@ -142,7 +142,7 @@ test.describe('Brush Hardness Bounds', () => {
     await configureEffect(page, 'Stroke', { 'Width': 1 });
     await setEffectColor(page, 'Stroke color', 0, 0, 0);
     await closeEffectsPanel(page);
-    await page.waitForTimeout(300);
+    await settled(page);
 
     // Add a new layer and paint the same 3 dabs in black
     const newLayerId = await addLayer(page);
@@ -150,19 +150,19 @@ test.describe('Brush Hardness Bounds', () => {
     await setForegroundColor(page, 0, 0, 0);
 
     await setHardness(page, 100);
-    await page.waitForTimeout(200);
+    await settled(page);
     await page.mouse.click(p1.x, p1.y);
-    await page.waitForTimeout(300);
+    await gestureSettled(page);
 
     await setHardness(page, 50);
-    await page.waitForTimeout(200);
+    await settled(page);
     await page.mouse.click(p2.x, p2.y);
-    await page.waitForTimeout(300);
+    await gestureSettled(page);
 
     await setHardness(page, 0);
-    await page.waitForTimeout(200);
+    await settled(page);
     await page.mouse.click(p3.x, p3.y);
-    await page.waitForTimeout(300);
+    await gestureSettled(page);
 
     await pushHistory(page);
 

@@ -1,5 +1,5 @@
 import { test, expect, type Page } from './fixtures';
-import { createDocument, getEditorState, drawRect } from './helpers';
+import { createDocument, getEditorState, drawRect, gestureSettled, settled } from './helpers';
 
 const isMac = process.platform === 'darwin';
 
@@ -59,7 +59,7 @@ async function countActiveLayerPixelsGPU(page: Page) {
 async function cmdClickThumbnail(page: Page) {
   const thumbnail = page.locator('[class*="thumbnail"]').first();
   await thumbnail.click({ modifiers: [isMac ? 'Meta' : 'Control'] });
-  await page.waitForTimeout(300);
+  await settled(page);
 }
 
 async function assertSelectionActive(page: Page) {
@@ -199,7 +199,7 @@ async function dragRotate(page: Page, angleRadians: number) {
     await page.mouse.move(screenPt.x, screenPt.y);
   }
   await page.mouse.up();
-  await page.waitForTimeout(200);
+  await gestureSettled(page);
 }
 
 /** Drag a scale handle to a new doc position. Transform handles only respond
@@ -208,7 +208,7 @@ async function dragRotate(page: Page, angleRadians: number) {
  */
 async function dragScaleHandle(page: Page, handle: string, toDocX: number, toDocY: number) {
   await page.keyboard.press('v');
-  await page.waitForTimeout(50);
+  await settled(page);
   const pos = await getScaleHandleInfo(page, handle);
   if (!pos) throw new Error(`No handle position for ${handle}`);
 
@@ -218,34 +218,34 @@ async function dragScaleHandle(page: Page, handle: string, toDocX: number, toDoc
   await page.mouse.down();
   await page.mouse.move(end.x, end.y, { steps: 10 });
   await page.mouse.up();
-  await page.waitForTimeout(200);
+  await gestureSettled(page);
 }
 
 /** Move selected content via the move tool */
 async function moveViaMouse(page: Page, fromX: number, fromY: number, toX: number, toY: number) {
   await page.keyboard.press('v');
-  await page.waitForTimeout(100);
+  await settled(page);
   const start = await docToScreen(page, fromX, fromY);
   const end = await docToScreen(page, toX, toY);
   await page.mouse.move(start.x, start.y);
   await page.mouse.down();
   await page.mouse.move(end.x, end.y, { steps: 5 });
   await page.mouse.up();
-  await page.waitForTimeout(300);
+  await gestureSettled(page);
 }
 
 /** Click the Rotate 90° CW button in the options bar */
 async function clickRotate90CW(page: Page) {
   const btn = page.locator('button[aria-label="Rotate 90° CW"]').first();
   await btn.click();
-  await page.waitForTimeout(300);
+  await settled(page);
 }
 
 /** Click the Flip Horizontal button in the options bar */
 async function clickFlipHorizontal(page: Page) {
   const btn = page.locator('button[aria-label="Flip Horizontal"]');
   await btn.click();
-  await page.waitForTimeout(300);
+  await settled(page);
 }
 
 /** Enable snap to grid */
@@ -257,7 +257,7 @@ async function enableGrid(page: Page) {
     return uiStore.getState().showGrid;
   });
   if (!showGrid) await page.keyboard.press("Control+'");
-  await page.waitForTimeout(100);
+  await settled(page);
 }
 
 /** Disable grid */
@@ -269,7 +269,7 @@ async function disableGrid(page: Page) {
     return uiStore.getState().showGrid;
   });
   if (showGrid) await page.keyboard.press("Control+'");
-  await page.waitForTimeout(100);
+  await settled(page);
 }
 
 test.describe('Transform stray pixels (UI interactions)', { tag: '@chromium' }, () => {
@@ -290,7 +290,7 @@ test.describe('Transform stray pixels (UI interactions)', { tag: '@chromium' }, 
     await assertSelectionActive(page);
     await moveViaMouse(page, 200, 200, 300, 100);
     await page.keyboard.press('Delete');
-    await page.waitForTimeout(300);
+    await settled(page);
 
     expect(await countActiveLayerPixelsGPU(page)).toBe(0);
   });
@@ -307,7 +307,7 @@ test.describe('Transform stray pixels (UI interactions)', { tag: '@chromium' }, 
 
     // Need to be on move tool to see TransformControls
     await page.keyboard.press('v');
-    await page.waitForTimeout(100);
+    await settled(page);
     await clickRotate90CW(page);
 
     // Re-select from new shape
@@ -319,7 +319,7 @@ test.describe('Transform stray pixels (UI interactions)', { tag: '@chromium' }, 
 
     // Delete
     await page.keyboard.press('Delete');
-    await page.waitForTimeout(300);
+    await settled(page);
 
     expect(await countActiveLayerPixelsGPU(page)).toBe(0);
   });
@@ -338,7 +338,7 @@ test.describe('Transform stray pixels (UI interactions)', { tag: '@chromium' }, 
 
     // Commit transform by pressing Escape
     await page.keyboard.press('Escape');
-    await page.waitForTimeout(300);
+    await settled(page);
 
     // Re-select from rotated alpha
     await cmdClickThumbnail(page);
@@ -349,7 +349,7 @@ test.describe('Transform stray pixels (UI interactions)', { tag: '@chromium' }, 
 
     // Delete
     await page.keyboard.press('Delete');
-    await page.waitForTimeout(300);
+    await settled(page);
 
     expect(await countActiveLayerPixelsGPU(page)).toBe(0);
   });
@@ -368,7 +368,7 @@ test.describe('Transform stray pixels (UI interactions)', { tag: '@chromium' }, 
 
     // Commit
     await page.keyboard.press('Escape');
-    await page.waitForTimeout(300);
+    await settled(page);
 
     // Re-select
     await cmdClickThumbnail(page);
@@ -379,7 +379,7 @@ test.describe('Transform stray pixels (UI interactions)', { tag: '@chromium' }, 
 
     // Delete
     await page.keyboard.press('Delete');
-    await page.waitForTimeout(300);
+    await settled(page);
 
     expect(await countActiveLayerPixelsGPU(page)).toBe(0);
   });
@@ -393,11 +393,11 @@ test.describe('Transform stray pixels (UI interactions)', { tag: '@chromium' }, 
     await cmdClickThumbnail(page);
     await assertSelectionActive(page);
     await page.keyboard.press('v');
-    await page.waitForTimeout(100);
+    await settled(page);
 
     // Rotate 90° via button (GPU: float → flip → drop → rebuild mask)
     await clickRotate90CW(page);
-    await page.waitForTimeout(200);
+    await settled(page);
 
     // Verify content still exists
     const afterRotate = await countActiveLayerPixelsGPU(page);
@@ -412,13 +412,13 @@ test.describe('Transform stray pixels (UI interactions)', { tag: '@chromium' }, 
 
     // Commit
     await page.keyboard.press('Escape');
-    await page.waitForTimeout(300);
+    await settled(page);
 
     // Re-select and delete
     await cmdClickThumbnail(page);
     await assertSelectionActive(page);
     await page.keyboard.press('Delete');
-    await page.waitForTimeout(300);
+    await settled(page);
 
     expect(await countActiveLayerPixelsGPU(page)).toBe(0);
   });
@@ -431,7 +431,7 @@ test.describe('Transform stray pixels (UI interactions)', { tag: '@chromium' }, 
     await cmdClickThumbnail(page);
     await assertSelectionActive(page);
     await page.keyboard.press('v');
-    await page.waitForTimeout(100);
+    await settled(page);
     await clickFlipHorizontal(page);
 
     // Move
@@ -439,12 +439,12 @@ test.describe('Transform stray pixels (UI interactions)', { tag: '@chromium' }, 
 
     // Delete
     await page.keyboard.press('Delete');
-    await page.waitForTimeout(300);
+    await settled(page);
     const count1 = await countActiveLayerPixelsGPU(page);
 
     // Clear selection to drop any remaining state
     await page.keyboard.press('Escape');
-    await page.waitForTimeout(300);
+    await settled(page);
     const count2 = await countActiveLayerPixelsGPU(page);
 
     expect(count1).toBe(0);
@@ -464,21 +464,21 @@ test.describe('Transform stray pixels (UI interactions)', { tag: '@chromium' }, 
 
     // Commit the move (Escape drops the float + clears selection)
     await page.keyboard.press('Escape');
-    await page.waitForTimeout(500);
+    await settled(page);
 
     // Re-select, then flip
     await cmdClickThumbnail(page);
     await assertSelectionActive(page);
     await page.keyboard.press('v');
-    await page.waitForTimeout(200);
+    await settled(page);
     await clickFlipHorizontal(page);
-    await page.waitForTimeout(200);
+    await settled(page);
 
     // Re-select and delete
     await cmdClickThumbnail(page);
     await assertSelectionActive(page);
     await page.keyboard.press('Delete');
-    await page.waitForTimeout(500);
+    await settled(page);
 
     expect(await countActiveLayerPixelsGPU(page)).toBe(0);
   });
@@ -492,30 +492,30 @@ test.describe('Transform stray pixels (UI interactions)', { tag: '@chromium' }, 
     await cmdClickThumbnail(page);
     await assertSelectionActive(page);
     await page.keyboard.press('v');
-    await page.waitForTimeout(200);
+    await settled(page);
     await clickFlipHorizontal(page);
-    await page.waitForTimeout(200);
+    await settled(page);
 
     // Move
     await moveViaMouse(page, 175, 200, 250, 150);
 
     // Commit move
     await page.keyboard.press('Escape');
-    await page.waitForTimeout(500);
+    await settled(page);
 
     // Re-select, flip vertical
     await cmdClickThumbnail(page);
     await page.keyboard.press('v');
-    await page.waitForTimeout(200);
+    await settled(page);
     const flipVBtn = page.locator('button[aria-label="Flip Vertical"]');
     await flipVBtn.click();
-    await page.waitForTimeout(200);
+    await settled(page);
 
     // Re-select and delete
     await cmdClickThumbnail(page);
     await assertSelectionActive(page);
     await page.keyboard.press('Delete');
-    await page.waitForTimeout(500);
+    await settled(page);
 
     expect(await countActiveLayerPixelsGPU(page)).toBe(0);
   });
@@ -540,7 +540,7 @@ test.describe('Transform stray pixels (UI interactions)', { tag: '@chromium' }, 
 
     // Commit
     await page.keyboard.press('Escape');
-    await page.waitForTimeout(300);
+    await settled(page);
 
     // Re-select
     await cmdClickThumbnail(page);
@@ -551,7 +551,7 @@ test.describe('Transform stray pixels (UI interactions)', { tag: '@chromium' }, 
 
     // Delete
     await page.keyboard.press('Delete');
-    await page.waitForTimeout(300);
+    await settled(page);
 
     expect(await countActiveLayerPixelsGPU(page)).toBe(0);
   });
@@ -578,13 +578,13 @@ test.describe('Transform stray pixels (UI interactions)', { tag: '@chromium' }, 
 
     // Commit
     await page.keyboard.press('Escape');
-    await page.waitForTimeout(300);
+    await settled(page);
 
     // Re-select and delete
     await cmdClickThumbnail(page);
     await assertSelectionActive(page);
     await page.keyboard.press('Delete');
-    await page.waitForTimeout(300);
+    await settled(page);
 
     expect(await countActiveLayerPixelsGPU(page)).toBe(0);
   });
@@ -613,7 +613,7 @@ test.describe('Transform stray pixels (UI interactions)', { tag: '@chromium' }, 
 
     // Commit
     await page.keyboard.press('Escape');
-    await page.waitForTimeout(300);
+    await settled(page);
 
     // Re-select and move
     await cmdClickThumbnail(page);
@@ -622,7 +622,7 @@ test.describe('Transform stray pixels (UI interactions)', { tag: '@chromium' }, 
 
     // Delete
     await page.keyboard.press('Delete');
-    await page.waitForTimeout(300);
+    await settled(page);
 
     expect(await countActiveLayerPixelsGPU(page)).toBe(0);
   });
@@ -642,7 +642,7 @@ test.describe('Transform stray pixels (UI interactions)', { tag: '@chromium' }, 
 
     // Commit first rotation
     await page.keyboard.press('Escape');
-    await page.waitForTimeout(300);
+    await settled(page);
 
     // Re-select and move
     await cmdClickThumbnail(page);
@@ -651,7 +651,7 @@ test.describe('Transform stray pixels (UI interactions)', { tag: '@chromium' }, 
 
     // Commit move
     await page.keyboard.press('Escape');
-    await page.waitForTimeout(300);
+    await settled(page);
 
     // Re-select and rotate again
     await cmdClickThumbnail(page);
@@ -660,13 +660,13 @@ test.describe('Transform stray pixels (UI interactions)', { tag: '@chromium' }, 
 
     // Commit second rotation
     await page.keyboard.press('Escape');
-    await page.waitForTimeout(300);
+    await settled(page);
 
     // Re-select and delete
     await cmdClickThumbnail(page);
     await assertSelectionActive(page);
     await page.keyboard.press('Delete');
-    await page.waitForTimeout(300);
+    await settled(page);
 
     expect(await countActiveLayerPixelsGPU(page)).toBe(0);
   });
@@ -685,7 +685,7 @@ test.describe('Transform stray pixels (UI interactions)', { tag: '@chromium' }, 
     await assertSelectionActive(page);
     await dragRotate(page, Math.PI / 4);
     await page.keyboard.press('Escape');
-    await page.waitForTimeout(300);
+    await settled(page);
 
     // After rotate+deselect, pixel count should be close to original
     // (GPU bilinear filtering may change count slightly but shouldn't add stray pixels)

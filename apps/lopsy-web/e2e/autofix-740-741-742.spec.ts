@@ -10,6 +10,8 @@ import {
   docToScreen,
   addLayer,
   setActiveLayer,
+  gestureSettled,
+  settled,
 } from './helpers';
 
 // Coverage for the nightly autofix batch:
@@ -187,7 +189,7 @@ test.describe('#742 — fill on a moved layer still lands at the click, without 
     // on a moved layer. The re-land only stays green if
     // syncLayerAfterFullSize runs after each fill path.
     await drawRect(page, 40, 40, 80, 60, { r: 220, g: 30, b: 30 });
-    await page.waitForTimeout(80);
+    await settled(page);
 
     await selectTool(page, 'move');
     const dragStart = await docToScreen(page, 80, 70);
@@ -196,7 +198,7 @@ test.describe('#742 — fill on a moved layer still lands at the click, without 
     await page.mouse.down();
     await page.mouse.move(dragEnd.x, dragEnd.y, { steps: 6 });
     await page.mouse.up();
-    await page.waitForTimeout(120);
+    await gestureSettled(page);
 
     // Sanity: layer offset really is non-zero.
     const st = await getEditorState(page);
@@ -218,7 +220,7 @@ test.describe('#742 — fill on a moved layer still lands at the click, without 
     await page.mouse.move(fillClick.x, fillClick.y);
     await page.mouse.down();
     await page.mouse.up();
-    await page.waitForTimeout(150);
+    await gestureSettled(page);
 
     const filled = await getPixelAt(page, 80, 70);
     expect(filled.g).toBeGreaterThan(180);
@@ -235,7 +237,7 @@ test.describe('#742 — fill on a moved layer still lands at the click, without 
     // ensure_layer_full_size inside applyFillToLayer and needs the same
     // bounds reconciliation.
     await drawRect(page, 40, 40, 80, 60, { r: 220, g: 30, b: 30 });
-    await page.waitForTimeout(80);
+    await settled(page);
 
     await selectTool(page, 'move');
     const start = await docToScreen(page, 80, 70);
@@ -244,7 +246,7 @@ test.describe('#742 — fill on a moved layer still lands at the click, without 
     await page.mouse.down();
     await page.mouse.move(end.x, end.y, { steps: 6 });
     await page.mouse.up();
-    await page.waitForTimeout(120);
+    await gestureSettled(page);
 
     await selectTool(page, 'fill');
     await page.evaluate(() => {
@@ -260,7 +262,7 @@ test.describe('#742 — fill on a moved layer still lands at the click, without 
     await page.mouse.move(fillClick.x, fillClick.y);
     await page.mouse.down();
     await page.mouse.up();
-    await page.waitForTimeout(200);
+    await gestureSettled(page);
 
     const filled = await getPixelAt(page, 80, 70);
     expect(filled.b).toBeGreaterThan(180);
@@ -312,7 +314,7 @@ test.describe('#742 — fill on a moved layer still lands at the click, without 
     await page.mouse.move(fillClick.x, fillClick.y);
     await page.mouse.down();
     await page.mouse.up();
-    await page.waitForTimeout(150);
+    await gestureSettled(page);
 
     const cacheAfterFill = await page.evaluate(() => {
       const store = (window as unknown as Record<string, unknown>).__editorStore as {

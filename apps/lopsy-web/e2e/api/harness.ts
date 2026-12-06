@@ -424,7 +424,7 @@ async function freshSide(
   await openCommandApi(page);
   await createDocument(page, options.width ?? 200, options.height ?? 150, options.transparent ?? false);
   await page.waitForSelector('[data-testid="canvas-container"]');
-  await settle(page, 300);
+  await settle(page);
   if (options.setup) await options.setup(page);
   await operation(page);
   return snapshot(page);

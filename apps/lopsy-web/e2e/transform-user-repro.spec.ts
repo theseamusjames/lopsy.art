@@ -3,7 +3,7 @@
  * Uses the actual shape tool, actual UI interactions, and GPU pixel readback.
  */
 import { test, expect, type Page } from './fixtures';
-import { createDocument, waitForStore, selectTool, setForegroundColor, getPixelAt } from './helpers';
+import { createDocument, waitForStore, selectTool, setForegroundColor, getPixelAt, gestureSettled, settled } from './helpers';
 
 const isMac = process.platform === 'darwin';
 
@@ -87,13 +87,13 @@ async function drawShape(page: Page, fromX: number, fromY: number, toX: number, 
   await page.mouse.down();
   await page.mouse.move(end.x, end.y, { steps: 5 });
   await page.mouse.up();
-  await page.waitForTimeout(300);
+  await gestureSettled(page);
 }
 
 async function cmdClickThumbnail(page: Page) {
   const thumbnail = page.locator('[class*="thumbnail"]').first();
   await thumbnail.click({ modifiers: [isMac ? 'Meta' : 'Control'] });
-  await page.waitForTimeout(300);
+  await settled(page);
 }
 
 /**
@@ -164,7 +164,7 @@ async function dragRotate(page: Page, angleRadians: number) {
     await page.mouse.move(screenPt.x, screenPt.y);
   }
   await page.mouse.up();
-  await page.waitForTimeout(300);
+  await gestureSettled(page);
 }
 
 test.describe('User repro: shape tool + transform', { tag: '@chromium' }, () => {
@@ -175,7 +175,7 @@ test.describe('User repro: shape tool + transform', { tag: '@chromium' }, () => 
     await waitForStore(page);
     await createDocument(page, 600, 600);
     await page.waitForSelector('[data-testid="canvas-container"]');
-    await page.waitForTimeout(200);
+    await settled(page);
   });
 
   test('shape tool polygon → cmd+click select → rotate 45° → commit → should have content', async ({ page }) => {
@@ -195,7 +195,7 @@ test.describe('User repro: shape tool + transform', { tag: '@chromium' }, () => 
 
     // Cmd+click to select content
     await cmdClickThumbnail(page);
-    await page.waitForTimeout(200);
+    await settled(page);
 
     // Verify selection active
     const selActive = await page.evaluate(() => {
@@ -217,7 +217,7 @@ test.describe('User repro: shape tool + transform', { tag: '@chromium' }, () => 
 
     // Commit (Escape)
     await page.keyboard.press('Escape');
-    await page.waitForTimeout(300);
+    await settled(page);
 
     // Content should still be there after commit
     const afterCommit = await countActiveLayerPixelsGPU(page);
@@ -242,7 +242,7 @@ test.describe('User repro: shape tool + transform', { tag: '@chromium' }, () => 
     await selectTool(page, 'move');
     await dragRotate(page, Math.PI / 4);
     await page.keyboard.press('Escape');
-    await page.waitForTimeout(300);
+    await settled(page);
     await expectSquareRotated(page);
 
     // Re-select the rotated content
@@ -250,18 +250,18 @@ test.describe('User repro: shape tool + transform', { tag: '@chromium' }, () => 
 
     // Move
     await selectTool(page, 'move');
-    await page.waitForTimeout(100);
+    await settled(page);
     const start = await docToScreen(page, 300, 300);
     const end = await docToScreen(page, 400, 200);
     await page.mouse.move(start.x, start.y);
     await page.mouse.down();
     await page.mouse.move(end.x, end.y, { steps: 5 });
     await page.mouse.up();
-    await page.waitForTimeout(300);
+    await gestureSettled(page);
 
     // Delete
     await page.keyboard.press('Delete');
-    await page.waitForTimeout(300);
+    await settled(page);
 
     // Should be empty
     const finalPixels = await countActiveLayerPixelsGPU(page);
@@ -295,14 +295,14 @@ test.describe('User repro: shape tool + transform', { tag: '@chromium' }, () => 
     await page.mouse.down();
     await page.mouse.move(end.x, end.y, { steps: 5 });
     await page.mouse.up();
-    await page.waitForTimeout(300);
+    await gestureSettled(page);
 
     // The move carries the rotated piece, not the original square
     await expectSquareRotated(page, 100, -100);
 
     // Delete
     await page.keyboard.press('Delete');
-    await page.waitForTimeout(300);
+    await settled(page);
 
     const finalPixels = await countActiveLayerPixelsGPU(page);
     expect(finalPixels).toBe(0);
@@ -330,14 +330,14 @@ test.describe('User repro: shape tool + transform', { tag: '@chromium' }, () => 
 
     // Move the selection: only the selected square travels
     await selectTool(page, 'move');
-    await page.waitForTimeout(100);
+    await settled(page);
     const start = await docToScreen(page, 300, 300);
     const end = await docToScreen(page, 400, 200);
     await page.mouse.move(start.x, start.y);
     await page.mouse.down();
     await page.mouse.move(end.x, end.y, { steps: 5 });
     await page.mouse.up();
-    await page.waitForTimeout(300);
+    await gestureSettled(page);
 
     expect((await getPixelAt(page, 400, 200)).a).toBeGreaterThan(0);
     expect((await getPixelAt(page, 300, 350)).a).toBe(0);
@@ -346,7 +346,7 @@ test.describe('User repro: shape tool + transform', { tag: '@chromium' }, () => 
 
     // Delete clears the moved square and leaves the second shape in place
     await page.keyboard.press('Delete');
-    await page.waitForTimeout(300);
+    await settled(page);
 
     expect((await getPixelAt(page, 400, 200)).a).toBe(0);
     expect((await getPixelAt(page, 500, 500)).a).toBeGreaterThan(0);
@@ -362,7 +362,7 @@ test.describe('Perspective mode', { tag: '@chromium' }, () => {
     await waitForStore(page);
     await createDocument(page, 600, 600);
     await page.waitForSelector('[data-testid="canvas-container"]');
-    await page.waitForTimeout(200);
+    await settled(page);
   });
 
   test('perspective mode is set correctly after clicking button', async ({ page }) => {
@@ -375,12 +375,12 @@ test.describe('Perspective mode', { tag: '@chromium' }, () => {
 
     await cmdClickThumbnail(page);
     await selectTool(page, 'move');
-    await page.waitForTimeout(100);
+    await settled(page);
 
     // Click Perspective button
     const perspBtn = page.locator('button:has-text("Perspective")');
     await perspBtn.click();
-    await page.waitForTimeout(200);
+    await settled(page);
 
     // Check the transform state mode
     const mode = await page.evaluate(() => {

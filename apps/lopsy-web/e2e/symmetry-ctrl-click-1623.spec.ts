@@ -7,6 +7,8 @@ import {
   docToScreen,
   selectTool,
   setToolOption,
+  gestureSettled,
+  settled,
 } from './helpers';
 
 interface SymmetryState {
@@ -43,7 +45,7 @@ test.describe('Ctrl+click moves the symmetry centre (#1623)', () => {
     await page.goto('/');
     await waitForStore(page);
     await createDocument(page, 400, 300, false);
-    await page.waitForTimeout(300);
+    await settled(page);
 
     await selectTool(page, 'brush');
     await setToolOption(page, 'Size', 30);
@@ -59,7 +61,7 @@ test.describe('Ctrl+click moves the symmetry centre (#1623)', () => {
     await page.mouse.down();
     await page.mouse.up();
     await page.keyboard.up('Control');
-    await page.waitForTimeout(200);
+    await gestureSettled(page);
 
     await page.screenshot({ path: 'e2e/screenshots/symmetry-ctrl-click-center.png' });
 

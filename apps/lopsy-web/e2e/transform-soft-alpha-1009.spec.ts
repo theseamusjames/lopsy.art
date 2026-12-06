@@ -8,6 +8,7 @@ import {
   setToolOption,
   setForegroundColor,
   getEditorState,
+  settled,
 } from './helpers';
 
 /**
@@ -86,13 +87,13 @@ function histogramDistance(a: number[], b: number[]): number {
 
 async function paintSoftStroke(page: Page): Promise<void> {
   await createDocument(page, 800, 600, false);
-  await page.waitForTimeout(300);
+  await settled(page);
   await selectTool(page, 'brush');
   await setToolOption(page, 'Size', 80);
   await setToolOption(page, 'Hardness', 0);
   await setForegroundColor(page, 0, 0, 0);
   await dragDoc(page, 150, 300, 650, 300);
-  await page.waitForTimeout(200);
+  await settled(page);
 }
 
 async function marqueeThenMove(page: Page): Promise<void> {
@@ -101,7 +102,7 @@ async function marqueeThenMove(page: Page): Promise<void> {
   // pixel centres onto pixel centres, and the stroke is fully inside.
   await dragDoc(page, 100, 240, 700, 360);
   await selectTool(page, 'move');
-  await page.waitForTimeout(200);
+  await settled(page);
 }
 
 test.describe('#1009 — quick transforms keep soft alpha intact', () => {
@@ -123,10 +124,10 @@ test.describe('#1009 — quick transforms keep soft alpha intact', () => {
     for (let i = 0; i < 4; i++) {
       await page.locator('button[aria-label="Flip Horizontal"]').click();
       // Let the post-flip prefloat (setTimeout 0) run.
-      await page.waitForTimeout(250);
+      await settled(page);
     }
     await page.keyboard.press('Control+d');
-    await page.waitForTimeout(300);
+    await settled(page);
     await page.screenshot({ path: 'e2e/screenshots/transform-soft-alpha-flip4.png' });
 
     // Four flips is the identity. Before the fix the falloff collapsed to
@@ -143,7 +144,7 @@ test.describe('#1009 — quick transforms keep soft alpha intact', () => {
 
     await marqueeThenMove(page);
     await page.locator('button[aria-label="Rotate 90° CW"]').click();
-    await page.waitForTimeout(300);
+    await settled(page);
     await page.screenshot({ path: 'e2e/screenshots/transform-soft-alpha-rot90.png' });
 
     const after = await readLayerAlpha(page);
@@ -161,7 +162,7 @@ test.describe('#1009 — quick transforms keep soft alpha intact', () => {
     await page.locator(`[data-layer-id="${doc.activeLayerId}"]`).locator('canvas').first()
       .click({ modifiers: ['Meta'] });
     // Loading the alpha schedules a prefloat that lifts the pixels.
-    await page.waitForTimeout(400);
+    await settled(page);
     const after = await readLayerAlpha(page);
     expect(histogramDistance(before.histogram, after.histogram)).toBeLessThanOrEqual(8);
   });

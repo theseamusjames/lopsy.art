@@ -1,5 +1,5 @@
 import { test, expect, type Page } from './fixtures';
-import { setToolOption, setBrushModalOption, openBrushModal, closeBrushModal } from './helpers';
+import { setToolOption, setBrushModalOption, openBrushModal, closeBrushModal, gestureSettled, settled } from './helpers';
 
 async function waitForStore(page: Page) {
   await page.waitForFunction(() => !!(window as unknown as Record<string, unknown>).__editorStore);
@@ -85,10 +85,11 @@ async function countPaintedPixels(page: Page, y: number, xStart: number, xEnd: n
   );
 }
 
-function selectBrushTab(page: Page, tabName: string) {
-  return openBrushModal(page).then(() =>
-    page.locator(`[role="dialog"][aria-label="Brushes"] [role="option"]:has-text("${tabName}")`).click()
-  ).then(() => page.waitForTimeout(50));
+async function selectBrushTab(page: Page, tabName: string): Promise<void> {
+  await openBrushModal(page);
+  const tab = page.locator(`[role="dialog"][aria-label="Brushes"] [role="option"]:has-text("${tabName}")`);
+  await tab.click();
+  await expect(tab).toHaveAttribute('aria-selected', 'true');
 }
 
 test('shift-click taper density matches drag taper density (round brush)', async ({ page, isMobile }) => {
@@ -97,11 +98,11 @@ test('shift-click taper density matches drag taper density (round brush)', async
   await waitForStore(page);
   await createDocument(page, 600, 300);
   await page.waitForSelector('[data-testid="canvas-container"]');
-  await page.waitForTimeout(500);
+  await settled(page);
 
   // Select brush, set up with spacing and taper
   await page.keyboard.press('b');
-  await page.waitForTimeout(100);
+  await settled(page);
   await setToolOption(page, 'Size', 30);
   await setToolOption(page, 'Opacity', 100);
   await setToolOption(page, 'Hardness', 100);
@@ -125,23 +126,23 @@ test('shift-click taper density matches drag taper density (round brush)', async
   await page.mouse.down();
   await page.mouse.move(dragEnd.x, dragEnd.y, { steps: 40 });
   await page.mouse.up();
-  await page.waitForTimeout(500);
+  await gestureSettled(page);
 
   const dragPixels = await countPaintedPixels(page, 80, 50, 550);
 
   // Undo
   await page.keyboard.press('Control+z');
-  await page.waitForTimeout(300);
+  await settled(page);
 
   // Shift-click stroke at y=80: click at start, shift-click at end
   const shiftStart = await docToScreen(page, 50, 80);
   const shiftEnd = await docToScreen(page, 550, 80);
   await page.mouse.click(shiftStart.x, shiftStart.y);
-  await page.waitForTimeout(200);
+  await gestureSettled(page);
   await page.keyboard.down('Shift');
   await page.mouse.click(shiftEnd.x, shiftEnd.y);
   await page.keyboard.up('Shift');
-  await page.waitForTimeout(500);
+  await gestureSettled(page);
 
   const shiftPixels = await countPaintedPixels(page, 80, 50, 550);
 
@@ -161,11 +162,11 @@ test('shift-click taper density matches drag with custom bitmap tip', async ({ p
   await waitForStore(page);
   await createDocument(page, 600, 300);
   await page.waitForSelector('[data-testid="canvas-container"]');
-  await page.waitForTimeout(1000);
+  await settled(page);
 
   // Select the Star bitmap preset (loaded async after WASM init)
   await page.keyboard.press('b');
-  await page.waitForTimeout(100);
+  await settled(page);
   await page.evaluate(() => {
     const ts = (window as unknown as Record<string, unknown>).__toolSettingsStore as {
       getState: () => {
@@ -184,7 +185,7 @@ test('shift-click taper density matches drag with custom bitmap tip', async ({ p
     s.setBrushSetting('scatter', 20);
     s.setForegroundColor({ r: 0, g: 0, b: 0, a: 1 });
   });
-  await page.waitForTimeout(200);
+  await settled(page);
 
   // Drag stroke at y=80
   const dragStart = await docToScreen(page, 50, 80);
@@ -193,23 +194,23 @@ test('shift-click taper density matches drag with custom bitmap tip', async ({ p
   await page.mouse.down();
   await page.mouse.move(dragEnd.x, dragEnd.y, { steps: 40 });
   await page.mouse.up();
-  await page.waitForTimeout(500);
+  await gestureSettled(page);
 
   const dragPixels = await countPaintedPixels(page, 80, 50, 550);
 
   // Undo
   await page.keyboard.press('Control+z');
-  await page.waitForTimeout(300);
+  await settled(page);
 
   // Shift-click
   const shiftStart = await docToScreen(page, 50, 80);
   const shiftEnd = await docToScreen(page, 550, 80);
   await page.mouse.click(shiftStart.x, shiftStart.y);
-  await page.waitForTimeout(200);
+  await gestureSettled(page);
   await page.keyboard.down('Shift');
   await page.mouse.click(shiftEnd.x, shiftEnd.y);
   await page.keyboard.up('Shift');
-  await page.waitForTimeout(500);
+  await gestureSettled(page);
 
   const shiftPixels = await countPaintedPixels(page, 80, 50, 550);
 
@@ -258,7 +259,7 @@ test('shift-click taper density matches drag with custom bitmap tip', async ({ p
 
   // Undo shift-click, redo drag for dab counting
   await page.keyboard.press('Control+z');
-  await page.waitForTimeout(300);
+  await settled(page);
 
   // Redraw drag
   const dragStart2 = await docToScreen(page, 50, 80);
@@ -267,21 +268,21 @@ test('shift-click taper density matches drag with custom bitmap tip', async ({ p
   await page.mouse.down();
   await page.mouse.move(dragEnd2.x, dragEnd2.y, { steps: 40 });
   await page.mouse.up();
-  await page.waitForTimeout(500);
+  await gestureSettled(page);
   const dragDabs = await countDabs(80);
 
   await page.keyboard.press('Control+z');
-  await page.waitForTimeout(300);
+  await settled(page);
 
   // Redraw shift-click
   const ss2 = await docToScreen(page, 50, 80);
   const se2 = await docToScreen(page, 550, 80);
   await page.mouse.click(ss2.x, ss2.y);
-  await page.waitForTimeout(200);
+  await gestureSettled(page);
   await page.keyboard.down('Shift');
   await page.mouse.click(se2.x, se2.y);
   await page.keyboard.up('Shift');
-  await page.waitForTimeout(500);
+  await gestureSettled(page);
   const shiftDabs = await countDabs(80);
 
   console.log(`Star taper — drag pixels: ${dragPixels}, shift pixels: ${shiftPixels}`);

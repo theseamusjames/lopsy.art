@@ -1,7 +1,7 @@
 import { test, expect, type Page } from './fixtures';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { waitForStore, createDocument, drawRect, getPixelAt, applyFilter } from './helpers';
+import { waitForStore, createDocument, drawRect, getPixelAt, applyFilter, settled } from './helpers';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -14,7 +14,7 @@ async function fitToView(page: Page) {
     };
     store.getState().fitToView();
   });
-  await page.waitForTimeout(300);
+  await settled(page);
 }
 
 test.describe('Emboss Filter', () => {
@@ -37,7 +37,7 @@ test.describe('Emboss Filter', () => {
     await drawRect(page, 150, 100, 100, 100, { r: 255, g: 255, b: 0 });
 
     await fitToView(page);
-    await page.waitForTimeout(300);
+    await settled(page);
 
     // Read pixels before filter at edges where emboss will create highlights/shadows
     const beforeCenter = await getPixelAt(page, 200, 150);
@@ -47,7 +47,7 @@ test.describe('Emboss Filter', () => {
 
     // Apply emboss filter via menu
     await applyFilter(page, 'Emboss...', { 'Angle': 135, 'Strength': 80 });
-    await page.waitForTimeout(500);
+    await settled(page);
 
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'emboss-after.png') });
 
@@ -96,9 +96,9 @@ test.describe('Emboss Filter', () => {
     await drawRect(page, 0, 0, 200, 200, { r: 128, g: 128, b: 128 });
 
     await page.click('text=Filter');
-    await page.waitForTimeout(200);
+    await settled(page);
     await page.click('text=Emboss...');
-    await page.waitForTimeout(300);
+    await settled(page);
 
     const dialogHeading = page.locator('h2:has-text("Emboss")');
     await expect(dialogHeading).toBeVisible({ timeout: 3000 });
@@ -114,7 +114,7 @@ test.describe('Emboss Filter', () => {
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'emboss-dialog.png') });
 
     await page.locator('button:has-text("Cancel")').click();
-    await page.waitForTimeout(200);
+    await settled(page);
   });
 
   test('emboss filter can be undone', async ({ page }) => {
@@ -129,7 +129,7 @@ test.describe('Emboss Filter', () => {
 
     // Apply emboss via the menu helper
     await applyFilter(page, 'Emboss...', { 'Angle': 135, 'Strength': 70 });
-    await page.waitForTimeout(300);
+    await settled(page);
 
     const afterEmboss = await getPixelAt(page, 100, 100);
     const embossDiff = Math.abs(afterEmboss.r - beforeEdge.r)
@@ -139,7 +139,7 @@ test.describe('Emboss Filter', () => {
 
     // Undo
     await page.keyboard.press('Control+z');
-    await page.waitForTimeout(300);
+    await settled(page);
 
     const afterUndo = await getPixelAt(page, 100, 100);
     expect(afterUndo.r).toBe(beforeEdge.r);

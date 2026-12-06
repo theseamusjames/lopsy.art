@@ -9,6 +9,8 @@ import {
   moveLayerTo,
   drawRect,
   setForegroundColor,
+  gestureSettled,
+  settled,
 } from './helpers';
 
 interface SelectionInfo {
@@ -55,7 +57,7 @@ async function setActiveTool(page: Page, tool: string): Promise<void> {
   } else {
     await page.locator(`[data-tool-id="${tool}"]`).click();
   }
-  await page.waitForTimeout(50);
+  await settled(page);
 }
 
 async function docToScreen(page: Page, docX: number, docY: number) {
@@ -84,7 +86,7 @@ async function clickAtDoc(page: Page, docX: number, docY: number): Promise<void>
   await page.mouse.move(x, y);
   await page.mouse.down();
   await page.mouse.up();
-  await page.waitForTimeout(150);
+  await gestureSettled(page);
 }
 
 // Read a single composited screen pixel at a doc coordinate.
@@ -216,14 +218,14 @@ test.describe('Selection coordinates with layer offset', () => {
       s.pushHistory();
       s.updateLayerPixelData(s.document.activeLayerId, data);
     });
-    await page.waitForTimeout(200);
+    await settled(page);
 
     const s0 = await getEditorState(page);
     const bgId = s0.document.layers[0]!.id;
 
     // Add a new layer ABOVE so the fill goes onto an empty layer.
     await addLayer(page);
-    await page.waitForTimeout(100);
+    await settled(page);
     const s1 = await getEditorState(page);
     const fillLayerId = s1.document.activeLayerId;
     expect(fillLayerId).not.toBe(bgId);
@@ -231,11 +233,11 @@ test.describe('Selection coordinates with layer offset', () => {
     // Use the wand to select the white area on the background layer.
     // Click outside the red square to wand-select the white region.
     await page.locator(`[data-layer-id="${bgId}"]`).click();
-    await page.waitForTimeout(50);
+    await settled(page);
 
     await setActiveTool(page, 'wand');
     await clickAtDoc(page, 5, 5);
-    await page.waitForTimeout(150);
+    await settled(page);
 
     const sWand = await getSelection(page);
     expect(sWand.active).toBe(true);
@@ -244,7 +246,7 @@ test.describe('Selection coordinates with layer offset', () => {
     // the bucket tool. The fill must respect the active selection mask
     // (selection-handlers.ts intersects fillMask with selection mask).
     await page.locator(`[data-layer-id="${fillLayerId}"]`).click();
-    await page.waitForTimeout(200); // let engine sync the layer
+    await settled(page); // let engine sync the layer
 
     await setForegroundColor(page, 0, 255, 0);
     await setActiveTool(page, 'fill');
@@ -258,10 +260,10 @@ test.describe('Selection coordinates with layer offset', () => {
       };
       ui.getState().setTransform(null);
     });
-    await page.waitForTimeout(50);
+    await settled(page);
     // Click outside the red square (in the area selected by the wand).
     await clickAtDoc(page, 5, 5);
-    await page.waitForTimeout(300);
+    await settled(page);
 
     // Pixels OUTSIDE the red square (in the selection) must now be green
     // on the fill layer. Read via getPixelAt against the fill layer.
@@ -298,21 +300,21 @@ test.describe('Selection coordinates with layer offset', () => {
     await page.mouse.down();
     await page.mouse.move(end.x, end.y, { steps: 10 });
     await page.mouse.up();
-    await page.waitForTimeout(150);
+    await gestureSettled(page);
 
     const sSel = await getSelection(page);
     expect(sSel.active).toBe(true);
 
     // Add a new layer above and use the bucket tool with green to fill it.
     await addLayer(page);
-    await page.waitForTimeout(50);
+    await settled(page);
     const s1 = await getEditorState(page);
     const fillLayerId = s1.document.activeLayerId;
 
     await setForegroundColor(page, 0, 0, 255);
     await setActiveTool(page, 'fill');
     await clickAtDoc(page, 50, 50);
-    await page.waitForTimeout(200);
+    await settled(page);
 
     // Every corner and the centre of the new layer must be blue.
     for (const [x, y] of [[0, 0], [99, 0], [0, 99], [99, 99], [50, 50]]) {

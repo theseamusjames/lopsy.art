@@ -7,6 +7,8 @@ import {
   addAdjustment,
   openGroupEffectsPanel,
   setGroupBlendMode,
+  gestureSettled,
+  settled,
 } from './helpers';
 
 interface PixelSnap {
@@ -87,7 +89,7 @@ async function dragHandleAlongTrack(
   await page.mouse.down();
   await page.mouse.move(targetX, targetY, { steps: 10 });
   await page.mouse.up();
-  await page.waitForTimeout(150);
+  await gestureSettled(page);
 }
 
 test.describe('Visual levels editor', () => {
@@ -106,20 +108,20 @@ test.describe('Visual levels editor', () => {
     await page.goto('/');
     await waitForStore(page);
     await createDocument(page, 200, 200, false);
-    await page.waitForTimeout(300);
+    await settled(page);
   });
 
   test('handle drag remaps pixels and renders histogram + handles in panel', async ({ page }) => {
     // Mid-gray fill so the histogram has a single dominant column and
     // a handle drag has a deterministic effect on the rendered pixels.
     await drawRect(page, 0, 0, 200, 200, { r: 128, g: 128, b: 128 });
-    await page.waitForTimeout(200);
+    await settled(page);
 
     const rootGroupId = await getRootGroupId(page);
     await setGroupBlendMode(page, rootGroupId, 'normal');
     await openGroupEffectsPanel(page, rootGroupId);
     await addAdjustment(page, rootGroupId, 'levels');
-    await page.waitForTimeout(400);
+    await settled(page);
 
     // Sanity: histogram + handles are present.
     const drawer = page.getByTestId('effects-drawer');
@@ -176,7 +178,7 @@ test.describe('Visual levels editor', () => {
 
     // Reset button restores identity — pixel returns close to baseline.
     await drawer.getByTestId('levels-reset').click();
-    await page.waitForTimeout(200);
+    await settled(page);
     const afterReset = await readCompositedAtDoc(page, 100, 100);
     expect(Math.abs(afterReset.r - baseline.r)).toBeLessThan(8);
   });
@@ -243,13 +245,14 @@ test.describe('Visual levels editor', () => {
       s.pushHistory('Seed scene');
       s.updateLayerPixelData(s.document.activeLayerId, data);
     });
-    await page.waitForTimeout(300);
+    await settled(page);
 
     const rootGroupId = await getRootGroupId(page);
     await setGroupBlendMode(page, rootGroupId, 'normal');
     await openGroupEffectsPanel(page, rootGroupId);
     await addAdjustment(page, rootGroupId, 'levels');
-    // Give the histogram a few rAFs to read the layer texture.
+    // Give the histogram a few rAFs to read the layer texture. Its reads go
+    // through the idle-time read queue, which nothing signals: a sleep.
     await page.waitForTimeout(600);
 
     const drawer = page.getByTestId('effects-drawer');
@@ -261,13 +264,13 @@ test.describe('Visual levels editor', () => {
     // Switch to each single-channel tab so the screenshot also documents
     // how a single channel reads against the muted others.
     await drawer.getByTestId('levels-channel-tab-r').click();
-    await page.waitForTimeout(100);
+    await settled(page);
     await drawer.getByTestId('levels-editor').screenshot({
       path: 'e2e/screenshots/visual-levels-editor-red-channel.png',
     });
 
     await drawer.getByTestId('levels-channel-tab-b').click();
-    await page.waitForTimeout(100);
+    await settled(page);
 
     // Drag a few handles inward so the screenshot also shows non-identity state.
     await drawer.getByTestId('levels-channel-tab-rgb').click();
@@ -298,13 +301,13 @@ test.describe('Visual levels editor', () => {
 
   test('switching channel tabs updates the active handle values', async ({ page }) => {
     await drawRect(page, 0, 0, 200, 200, { r: 200, g: 80, b: 40 });
-    await page.waitForTimeout(200);
+    await settled(page);
 
     const rootGroupId = await getRootGroupId(page);
     await setGroupBlendMode(page, rootGroupId, 'normal');
     await openGroupEffectsPanel(page, rootGroupId);
     await addAdjustment(page, rootGroupId, 'levels');
-    await page.waitForTimeout(300);
+    await settled(page);
 
     const drawer = page.getByTestId('effects-drawer');
 

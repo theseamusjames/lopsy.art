@@ -8,6 +8,8 @@ import {
   getPixelAt,
   selectTool,
   waitForStore,
+  gestureSettled,
+  settled,
 } from './helpers';
 
 // Several layers selected in the Layers panel, Move tool, no marquee: the
@@ -49,7 +51,7 @@ async function setUp(page: Page): Promise<Layers> {
 async function selectRange(page: Page, top: string, bottom: string): Promise<void> {
   await page.locator(`[data-layer-id="${top}"] span[class*="name"]`).first().click();
   await page.locator(`[data-layer-id="${bottom}"] span[class*="name"]`).first().click({ modifiers: ['Shift'] });
-  await page.waitForTimeout(100);
+  await settled(page);
 }
 
 async function drag(page: Page, from: { x: number; y: number }, to: { x: number; y: number }, meta = false): Promise<void> {
@@ -61,7 +63,7 @@ async function drag(page: Page, from: { x: number; y: number }, to: { x: number;
   await page.mouse.move(b.x, b.y, { steps: 12 });
   await page.mouse.up();
   if (meta) await page.keyboard.up('Meta');
-  await page.waitForTimeout(150);
+  await gestureSettled(page);
 }
 
 function expectColor(px: Rgba, color: 'red' | 'green' | 'blue' | 'yellow'): void {
@@ -127,12 +129,12 @@ test.describe('multi-layer transform', () => {
 
     // ⌘D commits the transform; the layers keep the rotated pixels.
     await page.keyboard.press('Control+d');
-    await page.waitForTimeout(150);
+    await settled(page);
     expectColor(await getPixelAt(page, 200, 30, l.red), 'red');
     expectColor(await getPixelAt(page, 200, 270, l.blue), 'blue');
 
     await page.keyboard.press('Control+z');
-    await page.waitForTimeout(200);
+    await settled(page);
     await expectOriginalLayout(page, l);
     expectEmpty(await getPixelAt(page, 200, 30, l.red));
     expectEmpty(await getPixelAt(page, 200, 270, l.blue));
@@ -160,7 +162,7 @@ test.describe('multi-layer transform', () => {
     expect((await getEditorState(page)).undoStackLength).toBe(undoBefore + 1);
 
     await page.keyboard.press('Control+z');
-    await page.waitForTimeout(200);
+    await settled(page);
     await expectOriginalLayout(page, l);
     expectEmpty(await getPixelAt(page, 470, 185, l.blue));
     expectEmpty(await getPixelAt(page, 110, 180, l.red));
@@ -198,7 +200,7 @@ test.describe('multi-layer transform', () => {
 
     // Mirrored about x = 200: red and blue swap places.
     await page.getByRole('button', { name: 'Flip Horizontal' }).click();
-    await page.waitForTimeout(150);
+    await settled(page);
     expectColor(await getPixelAt(page, 320, 150, l.red), 'red');
     expectEmpty(await getPixelAt(page, 80, 150, l.red));
     expectColor(await getPixelAt(page, 80, 150, l.blue), 'blue');
@@ -208,7 +210,7 @@ test.describe('multi-layer transform', () => {
     // A quarter turn clockwise about (200, 150): blue (now left) goes to
     // the top, red (now right) to the bottom.
     await page.getByRole('button', { name: 'Rotate 90° CW' }).click();
-    await page.waitForTimeout(150);
+    await settled(page);
     expectColor(await getPixelAt(page, 200, 30, l.blue), 'blue');
     expectColor(await getPixelAt(page, 200, 270, l.red), 'red');
     expectColor(await getPixelAt(page, 200, 135, l.green), 'green');
@@ -217,7 +219,7 @@ test.describe('multi-layer transform', () => {
 
     await page.keyboard.press('Control+z');
     await page.keyboard.press('Control+z');
-    await page.waitForTimeout(200);
+    await settled(page);
     await expectOriginalLayout(page, l);
   });
 
@@ -225,7 +227,7 @@ test.describe('multi-layer transform', () => {
     const l = await setUp(page);
     await selectRange(page, l.blue, l.red);
     await page.getByRole('button', { name: 'Group Layers' }).click();
-    await page.waitForTimeout(200);
+    await settled(page);
     const groupId = await page.evaluate((ids) => {
       const s = (window as unknown as {
         __editorStore: { getState: () => { document: { layers: Array<{ id: string; type: string; children?: string[] }> } } };

@@ -1,5 +1,5 @@
 import { test, expect, type Page } from './fixtures';
-import { waitForStore, createDocument } from './helpers';
+import { waitForStore, createDocument, gestureSettled, settled, waitForTextInput, waitForTextCommitted } from './helpers';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -246,7 +246,7 @@ test.describe('Text — add, move, layer, duplicate', () => {
     await waitForStore(page);
     // 800×600 white-background document
     await createDocument(page, 800, 600, false);
-    await page.waitForTimeout(200);
+    await settled(page);
   });
 
   test('adding text renders pixel content at the clicked position', async ({ page }) => {
@@ -255,12 +255,12 @@ test.describe('Text — add, move, layer, duplicate', () => {
     // Click at doc (200, 150) — this creates a new text layer at that position.
     const clickPos = await docToScreen(page, 200, 150);
     await page.mouse.click(clickPos.x, clickPos.y);
-    await page.waitForTimeout(100);
+    await waitForTextInput(page);
 
     // Type text and commit.
     await page.keyboard.type('Hello');
     await page.keyboard.press('Shift+Enter');
-    await page.waitForTimeout(300);
+    await waitForTextCommitted(page);
 
     await page.screenshot({ path: 'e2e/screenshots/text-add.png' });
 
@@ -291,10 +291,10 @@ test.describe('Text — add, move, layer, duplicate', () => {
     // Create and commit text at doc (150, 120).
     const clickPos = await docToScreen(page, 150, 120);
     await page.mouse.click(clickPos.x, clickPos.y);
-    await page.waitForTimeout(100);
+    await waitForTextInput(page);
     await page.keyboard.type('Move me');
     await page.keyboard.press('Shift+Enter');
-    await page.waitForTimeout(300);
+    await waitForTextCommitted(page);
 
     const { layers: before } = await getTextLayers(page);
     expect(before.length).toBe(1);
@@ -310,7 +310,7 @@ test.describe('Text — add, move, layer, duplicate', () => {
 
     // Switch to the move tool. The text layer remains active.
     await selectMoveTool(page);
-    await page.waitForTimeout(50);
+    await settled(page);
 
     // Drag the text body by (+250, +180) using real mouse events. Start
     // inside the text, clear of its corner and edge transform handles — the
@@ -321,7 +321,7 @@ test.describe('Text — add, move, layer, duplicate', () => {
     await page.mouse.down();
     await page.mouse.move(dragEnd.x, dragEnd.y, { steps: 15 });
     await page.mouse.up();
-    await page.waitForTimeout(300);
+    await gestureSettled(page);
 
     await page.screenshot({ path: 'e2e/screenshots/text-move-after.png' });
 
@@ -355,10 +355,10 @@ test.describe('Text — add, move, layer, duplicate', () => {
     // Create and commit first text at doc (100, 100).
     const firstPos = await docToScreen(page, 100, 100);
     await page.mouse.click(firstPos.x, firstPos.y);
-    await page.waitForTimeout(100);
+    await waitForTextInput(page);
     await page.keyboard.type('First');
     await page.keyboard.press('Shift+Enter');
-    await page.waitForTimeout(300);
+    await waitForTextCommitted(page);
 
     // Verify first text layer exists.
     const { layers: afterFirst } = await getTextLayers(page);
@@ -370,10 +370,10 @@ test.describe('Text — add, move, layer, duplicate', () => {
     // the text tool creates a new layer.
     const secondPos = await docToScreen(page, 450, 350);
     await page.mouse.click(secondPos.x, secondPos.y);
-    await page.waitForTimeout(100);
+    await waitForTextInput(page);
     await page.keyboard.type('Second');
     await page.keyboard.press('Shift+Enter');
-    await page.waitForTimeout(300);
+    await waitForTextCommitted(page);
 
     await page.screenshot({ path: 'e2e/screenshots/text-two-layers.png' });
 
@@ -415,10 +415,10 @@ test.describe('Text — add, move, layer, duplicate', () => {
     // Create and commit text at doc (120, 100).
     const origPos = await docToScreen(page, 120, 100);
     await page.mouse.click(origPos.x, origPos.y);
-    await page.waitForTimeout(100);
+    await waitForTextInput(page);
     await page.keyboard.type('Original');
     await page.keyboard.press('Shift+Enter');
-    await page.waitForTimeout(300);
+    await waitForTextCommitted(page);
 
     const { layers: beforeDup } = await getTextLayers(page);
     expect(beforeDup.length).toBe(1);
@@ -432,7 +432,7 @@ test.describe('Text — add, move, layer, duplicate', () => {
 
     // Duplicate the text layer. The duplicate becomes the active layer.
     await duplicateActiveLayer(page);
-    await page.waitForTimeout(200);
+    await settled(page);
 
     const { layers: afterDup } = await getTextLayers(page);
     expect(afterDup.length).toBe(2);
@@ -458,7 +458,7 @@ test.describe('Text — add, move, layer, duplicate', () => {
     // Ensure the duplicate is the active layer, then switch to move tool.
     await setActiveLayer(page, duplicateId);
     await selectMoveTool(page);
-    await page.waitForTimeout(50);
+    await settled(page);
 
     // Drag the duplicate by its body (clear of the text's corner and edge
     // transform handles) to doc (500, 400).
@@ -468,7 +468,7 @@ test.describe('Text — add, move, layer, duplicate', () => {
     await page.mouse.down();
     await page.mouse.move(dupEndScreen.x, dupEndScreen.y, { steps: 15 });
     await page.mouse.up();
-    await page.waitForTimeout(300);
+    await gestureSettled(page);
 
     await page.screenshot({ path: 'e2e/screenshots/text-duplicate-after-move.png' });
 

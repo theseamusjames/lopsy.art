@@ -8,6 +8,8 @@ import {
   closeEffectsPanel,
   configureEffect,
   setEffectColor,
+  gestureSettled,
+  settled,
 } from './helpers';
 
 test.describe('Brush symmetry renders immediately (#119)', () => {
@@ -16,13 +18,13 @@ test.describe('Brush symmetry renders immediately (#119)', () => {
     await page.goto('/');
     await waitForStore(page);
     await createDocument(page, 200, 200, true);
-    await page.waitForTimeout(300);
+    await settled(page);
   });
 
   test('symmetry strokes are committed when switching layers', async ({ page }) => {
     // Select brush tool first so symmetry buttons are visible
     await page.keyboard.press('b');
-    await page.waitForTimeout(100);
+    await settled(page);
 
     // Enable both symmetry axes via toolbar buttons
     await page.locator('[aria-label="Symmetry Horizontal"]').click();
@@ -40,7 +42,7 @@ test.describe('Brush symmetry renders immediately (#119)', () => {
 
     // Select brush tool
     await page.keyboard.press('b');
-    await page.waitForTimeout(100);
+    await settled(page);
 
     // Draw a stroke in the top-left quadrant
     const docToScreen = async (docX: number, docY: number) => {
@@ -77,13 +79,13 @@ test.describe('Brush symmetry renders immediately (#119)', () => {
     await page.mouse.down();
     await page.mouse.move(end.x, end.y, { steps: 10 });
     await page.mouse.up();
-    await page.waitForTimeout(300);
+    await gestureSettled(page);
 
     await page.screenshot({ path: 'e2e/screenshots/brush-symmetry-render.png' });
 
     // Now switch to a different layer — this should finalize the pending stroke
     await page.locator('[aria-label="Add Layer"]').click();
-    await page.waitForTimeout(300);
+    await settled(page);
 
     // Switch back to the original layer
     const originalLayerId = await page.evaluate(() => {
@@ -99,7 +101,7 @@ test.describe('Brush symmetry renders immediately (#119)', () => {
     });
 
     await page.locator(`[data-layer-id="${originalLayerId}"]`).click();
-    await page.waitForTimeout(200);
+    await settled(page);
 
     // The stroke should be committed to the layer texture now
     // Verify there's content in the top-left quadrant
@@ -112,7 +114,7 @@ test.describe('Brush symmetry renders immediately (#119)', () => {
   test('effects apply to brush strokes after layer switch', async ({ page }) => {
     // Select brush tool first so symmetry buttons are visible
     await page.keyboard.press('b');
-    await page.waitForTimeout(100);
+    await settled(page);
 
     // Enable symmetry via toolbar buttons
     await page.locator('[aria-label="Symmetry Horizontal"]').click();
@@ -159,7 +161,7 @@ test.describe('Brush symmetry renders immediately (#119)', () => {
     await page.mouse.down();
     await page.mouse.move(end.x, end.y, { steps: 8 });
     await page.mouse.up();
-    await page.waitForTimeout(200);
+    await gestureSettled(page);
 
     // Apply effects — this should finalize the pending stroke first
     await configureEffect(page, 'Drop Shadow', {
@@ -167,7 +169,7 @@ test.describe('Brush symmetry renders immediately (#119)', () => {
     });
     await setEffectColor(page, 'Shadow color', 0, 0, 0);
     await closeEffectsPanel(page);
-    await page.waitForTimeout(300);
+    await settled(page);
 
     await page.screenshot({ path: 'e2e/screenshots/brush-symmetry-effects.png' });
 

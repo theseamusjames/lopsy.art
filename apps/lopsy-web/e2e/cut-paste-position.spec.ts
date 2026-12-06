@@ -20,6 +20,11 @@ import {
   setActiveLayer,
   undo,
   redo,
+  gestureSettled,
+  settled,
+  waitForTextInput,
+  waitForTextCommitted,
+  pasteAndWait,
 } from './helpers';
 
 // ---------------------------------------------------------------------------
@@ -173,6 +178,7 @@ async function countLayerOpaquePixels(page: Page, layerId: string): Promise<numb
 const isMac = process.platform === 'darwin';
 const mod = isMac ? 'Meta' : 'Control';
 
+
 // ---------------------------------------------------------------------------
 // Setup
 // ---------------------------------------------------------------------------
@@ -205,7 +211,7 @@ test.describe('Cut/paste ellipse positioning', () => {
   test('paste places content at the original cut position, not at 0,0', async ({ page }) => {
     // 1. New transparent doc
     await createDocument(page, 600, 400, true);
-    await page.waitForTimeout(300);
+    await settled(page);
 
     // 2. Draw three ellipses on separate layers so they all survive.
     //    Each drawEllipse call draws on the active layer, so add a fresh
@@ -222,11 +228,11 @@ test.describe('Cut/paste ellipse positioning', () => {
     // Merge all layers down so cut captures content from all three shapes.
     // Ctrl+E merges active layer into the one below; repeat to flatten.
     await page.keyboard.press(`${mod}+KeyE`);
-    await page.waitForTimeout(200);
+    await settled(page);
     await page.keyboard.press(`${mod}+KeyE`);
-    await page.waitForTimeout(200);
+    await settled(page);
     await page.keyboard.press(`${mod}+KeyE`);
-    await page.waitForTimeout(200);
+    await settled(page);
 
     await page.screenshot({ path: 'e2e/screenshots/cut-paste-position-initial.png' });
 
@@ -239,11 +245,11 @@ test.describe('Cut/paste ellipse positioning', () => {
 
     // 3. Marquee around center and right ellipses (x=250..550, y=160..240)
     await setSelection(page, 250, 160, 300, 80);
-    await page.waitForTimeout(200);
+    await settled(page);
 
     // 4. Cut — removes center + right ellipses from the layer
     await page.keyboard.press(`${mod}+KeyX`);
-    await page.waitForTimeout(300);
+    await settled(page);
 
     // Verify clipboard offset matches the selection area, not 0,0
     const stateAfterCut = await getEditorState(page);
@@ -254,8 +260,7 @@ test.describe('Cut/paste ellipse positioning', () => {
     await page.screenshot({ path: 'e2e/screenshots/cut-paste-position-after-cut.png' });
 
     // 5. Paste (selection/marquee is still visible)
-    await page.keyboard.press(`${mod}+KeyV`);
-    await page.waitForTimeout(500);
+    await pasteAndWait(page, `${mod}+KeyV`);
 
     await page.screenshot({ path: 'e2e/screenshots/cut-paste-position-after-paste.png' });
 
@@ -290,7 +295,7 @@ test.describe('Cut/paste ellipse positioning', () => {
 
   test('paste without explicit position centers on artboard, not at 0,0', async ({ page }) => {
     await createDocument(page, 600, 400, true);
-    await page.waitForTimeout(300);
+    await settled(page);
 
     // Draw a single ellipse off-center
     await drawEllipse(page, 450, 300, 40, 30, { r: 255, g: 128, b: 0 });
@@ -298,15 +303,14 @@ test.describe('Cut/paste ellipse positioning', () => {
     // Select and copy just the ellipse
     await setSelection(page, 410, 270, 80, 60);
     await page.keyboard.press(`${mod}+KeyC`);
-    await page.waitForTimeout(200);
+    await settled(page);
 
     // Clear selection so paste has no target region
     await page.keyboard.press(`${mod}+KeyD`);
-    await page.waitForTimeout(200);
+    await settled(page);
 
     // Paste — should land at original offset (410, 270), NOT at 0,0
-    await page.keyboard.press(`${mod}+KeyV`);
-    await page.waitForTimeout(500);
+    await pasteAndWait(page, `${mod}+KeyV`);
 
     const state = await getEditorState(page);
     const pastedLayer = state.document.layers.find((l) => l.name === 'Pasted Layer');
@@ -332,14 +336,14 @@ test.describe('Cut/paste ellipse positioning', () => {
     // place, not drop a fresh layer at 0,0.
     await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
     await createDocument(page, 600, 400, true);
-    await page.waitForTimeout(300);
+    await settled(page);
 
     await drawEllipse(page, 450, 300, 40, 30, { r: 255, g: 128, b: 0 });
 
     await setSelection(page, 410, 270, 80, 60);
-    await page.waitForTimeout(100);
+    await settled(page);
     await page.keyboard.press(`${mod}+KeyC`);
-    await page.waitForTimeout(200);
+    await settled(page);
 
     const afterCopy = await getEditorState(page);
     expect(afterCopy.clipboard).not.toBeNull();
@@ -408,13 +412,13 @@ test.describe('Cut/paste ellipse positioning', () => {
     // shares the copied dimensions must NOT be substituted with the internal
     // clipboard's pixels — it is genuinely external and pastes at 0,0.
     await createDocument(page, 600, 400, true);
-    await page.waitForTimeout(300);
+    await settled(page);
 
     await drawEllipse(page, 450, 300, 40, 30, { r: 255, g: 128, b: 0 });
     await setSelection(page, 410, 270, 80, 60);
-    await page.waitForTimeout(100);
+    await settled(page);
     await page.keyboard.press(`${mod}+KeyC`);
-    await page.waitForTimeout(200);
+    await settled(page);
 
     const afterCopy = await getEditorState(page);
     expect(afterCopy.clipboard).not.toBeNull();
@@ -463,7 +467,7 @@ test.describe('Cut text then paste preserves correct clipboard', () => {
   test('cut text content and paste returns the same content, not stale data', async ({ page }) => {
     // 1. New doc
     await createDocument(page, 800, 400, true);
-    await page.waitForTimeout(300);
+    await settled(page);
 
     // 2. Draw an initial shape (this will be "old" clipboard content)
     await drawEllipse(page, 200, 200, 60, 40, { r: 255, g: 0, b: 0 });
@@ -471,11 +475,11 @@ test.describe('Cut text then paste preserves correct clipboard', () => {
     // Copy the ellipse to populate clipboard with "old" content
     await setSelection(page, 140, 160, 120, 80);
     await page.keyboard.press(`${mod}+KeyC`);
-    await page.waitForTimeout(200);
+    await settled(page);
 
     // Clear selection
     await page.keyboard.press(`${mod}+KeyD`);
-    await page.waitForTimeout(200);
+    await settled(page);
 
     await page.screenshot({ path: 'e2e/screenshots/cut-paste-text-initial.png' });
 
@@ -495,10 +499,10 @@ test.describe('Cut text then paste preserves correct clipboard', () => {
 
     const textPos = await docToScreen(page, 400, 150);
     await page.mouse.click(textPos.x, textPos.y);
-    await page.waitForTimeout(200);
+    await waitForTextInput(page);
     await page.keyboard.type('HELLO');
     await page.keyboard.press('Shift+Enter');
-    await page.waitForTimeout(500);
+    await waitForTextCommitted(page);
 
     // Find the text layer
     const textLayerId = await page.evaluate(() => {
@@ -514,7 +518,7 @@ test.describe('Cut text then paste preserves correct clipboard', () => {
 
     // Select the text layer
     await page.locator(`[data-layer-id="${textLayerId}"]`).click();
-    await page.waitForTimeout(200);
+    await settled(page);
 
     // Count text pixels before cut
     const textPixelsBefore = await countLayerOpaquePixels(page, textLayerId);
@@ -524,11 +528,11 @@ test.describe('Cut text then paste preserves correct clipboard', () => {
 
     // 4. Marquee around part of the text
     await setSelection(page, 350, 100, 200, 150);
-    await page.waitForTimeout(200);
+    await settled(page);
 
     // 5. Cut the selected text region
     await page.keyboard.press(`${mod}+KeyX`);
-    await page.waitForTimeout(300);
+    await settled(page);
 
     // Verify clipboard was updated (not still the old ellipse data)
     const stateAfterCut = await getEditorState(page);
@@ -537,8 +541,7 @@ test.describe('Cut text then paste preserves correct clipboard', () => {
     await page.screenshot({ path: 'e2e/screenshots/cut-paste-text-after-cut.png' });
 
     // 6. Paste
-    await page.keyboard.press(`${mod}+KeyV`);
-    await page.waitForTimeout(500);
+    await pasteAndWait(page, `${mod}+KeyV`);
 
     await page.screenshot({ path: 'e2e/screenshots/cut-paste-text-after-paste.png' });
 
@@ -559,7 +562,7 @@ test.describe('Cut text then paste preserves correct clipboard', () => {
   test('undo after cut does not corrupt clipboard on subsequent paste', async ({ page, browserName }) => {
     const isChromium = browserName === 'chromium';
     await createDocument(page, 600, 400, true);
-    await page.waitForTimeout(300);
+    await settled(page);
 
     // Draw a green ellipse on layer 1
     await drawEllipse(page, 150, 200, 50, 40, { r: 0, g: 200, b: 0 });
@@ -573,7 +576,7 @@ test.describe('Cut text then paste preserves correct clipboard', () => {
     // Select and cut the red ellipse from the active layer
     await setSelection(page, 350, 160, 100, 80);
     await page.keyboard.press(`${mod}+KeyX`);
-    await page.waitForTimeout(300);
+    await settled(page);
 
     // The system-clipboard mirror is async; with the clipboard cleared above,
     // an image appearing can only be this cut's.
@@ -596,12 +599,11 @@ test.describe('Cut text then paste preserves correct clipboard', () => {
 
     // Undo the cut (restores the red ellipse to the layer)
     await page.keyboard.press(`${mod}+KeyZ`);
-    await page.waitForTimeout(300);
+    await settled(page);
 
     // Paste — should still paste the cut content (red ellipse region),
     // not some other stale data
-    await page.keyboard.press(`${mod}+KeyV`);
-    await page.waitForTimeout(500);
+    await pasteAndWait(page, `${mod}+KeyV`);
 
     await page.screenshot({ path: 'e2e/screenshots/cut-paste-undo-after-paste.png' });
 
@@ -626,7 +628,7 @@ test.describe('Undo/redo stress test', () => {
     test.setTimeout(600_000);
     // 1. New transparent doc
     await createDocument(page, 500, 400, true);
-    await page.waitForTimeout(300);
+    await settled(page);
 
     // --- Action 1: draw red ellipse ---
     await drawEllipse(page, 120, 150, 50, 40, { r: 255, g: 0, b: 0 });
@@ -647,17 +649,16 @@ test.describe('Undo/redo stress test', () => {
 
     // --- Action 6: select part of canvas and cut ---
     await setSelection(page, 340, 160, 90, 80);
-    await page.waitForTimeout(100);
+    await settled(page);
     await page.keyboard.press(`${mod}+KeyX`);
-    await page.waitForTimeout(200);
+    await settled(page);
 
     // --- Action 7: paste ---
-    await page.keyboard.press(`${mod}+KeyV`);
-    await page.waitForTimeout(300);
+    await pasteAndWait(page, `${mod}+KeyV`);
 
     // --- Action 8: deselect ---
     await page.keyboard.press(`${mod}+KeyD`);
-    await page.waitForTimeout(100);
+    await settled(page);
 
     // --- Action 9: move the pasted layer ---
     const pastedId = await page.evaluate(() => {
@@ -667,11 +668,11 @@ test.describe('Undo/redo stress test', () => {
       return store.getState().document.activeLayerId;
     });
     await moveLayerTo(page, pastedId, 50, 300);
-    await page.waitForTimeout(200);
+    await settled(page);
 
     // --- Action 10: merge down ---
     await page.keyboard.press(`${mod}+KeyE`);
-    await page.waitForTimeout(200);
+    await settled(page);
 
     // --- Action 11: add another layer ---
     await addLayer(page);
@@ -683,17 +684,16 @@ test.describe('Undo/redo stress test', () => {
 
     // --- Action 13: select part and copy ---
     await setSelection(page, 310, 260, 60, 40);
-    await page.waitForTimeout(100);
+    await settled(page);
     await page.keyboard.press(`${mod}+KeyC`);
-    await page.waitForTimeout(200);
+    await settled(page);
 
     // --- Action 14: paste ---
-    await page.keyboard.press(`${mod}+KeyV`);
-    await page.waitForTimeout(300);
+    await pasteAndWait(page, `${mod}+KeyV`);
 
     // --- Action 15: merge down ---
     await page.keyboard.press(`${mod}+KeyE`);
-    await page.waitForTimeout(200);
+    await settled(page);
 
     // --- Final actions: add layer on top, fill with red ---
     await addLayer(page);
@@ -706,14 +706,14 @@ test.describe('Undo/redo stress test', () => {
     await page.mouse.down();
     await page.mouse.move(botRight.x, botRight.y, { steps: 5 });
     await page.mouse.up();
-    await page.waitForTimeout(100);
+    await gestureSettled(page);
     await selectTool(page, 'fill');
     const center = await docToScreen(page, 250, 200);
     await page.mouse.click(center.x, center.y);
-    await page.waitForTimeout(200);
+    await gestureSettled(page);
     // Deselect
     await page.keyboard.press(`${mod}+KeyD`);
-    await page.waitForTimeout(100);
+    await settled(page);
 
     await page.screenshot({ path: 'e2e/screenshots/undo-redo-stress-filled-red.png' });
 
@@ -745,9 +745,9 @@ test.describe('Undo/redo stress test', () => {
     // --- Undo ALL the way back to the original blank document ---
     for (let i = 0; i < undoDepth; i++) {
       await undo(page);
-      await page.waitForTimeout(80);
+      await settled(page);
     }
-    await page.waitForTimeout(300);
+    await settled(page);
 
     await page.screenshot({ path: 'e2e/screenshots/undo-redo-stress-undone.png' });
 
@@ -777,9 +777,9 @@ test.describe('Undo/redo stress test', () => {
     // --- Redo ALL the way back to the red-filled end state ---
     for (let i = 0; i < redoDepth; i++) {
       await redo(page);
-      await page.waitForTimeout(80);
+      await settled(page);
     }
-    await page.waitForTimeout(300);
+    await settled(page);
 
     await page.screenshot({ path: 'e2e/screenshots/undo-redo-stress-redone.png' });
 

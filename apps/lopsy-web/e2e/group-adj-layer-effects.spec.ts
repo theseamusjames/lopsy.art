@@ -25,6 +25,8 @@ import {
   getRootGroupId,
   undo,
   redo,
+  gestureSettled,
+  settled,
 } from './helpers';
 
 interface Rgba { r: number; g: number; b: number; a: number }
@@ -67,7 +69,7 @@ async function readCompositedAt(page: Page, points: Array<[number, number]>): Pr
 async function exportPixelsAt(page: Page, points: Array<[number, number]>): Promise<Rgba[]> {
   const downloadPromise = page.waitForEvent('download');
   await page.getByRole('button', { name: 'File' }).click();
-  await page.waitForTimeout(150);
+  await settled(page);
   await page.getByRole('menuitem', { name: 'Quick Export PNG' }).click();
   const download = await downloadPromise;
   const stream = await download.createReadStream();
@@ -150,21 +152,21 @@ async function drawRedDiscWithGlowAndStroke(page: Page): Promise<string> {
   await page.mouse.down();
   await page.mouse.move(b.x, b.y, { steps: 6 });
   await page.mouse.up();
-  await page.waitForTimeout(150);
+  await gestureSettled(page);
 
   await setForegroundColor(page, 0xe0, 0x20, 0x40);
   await page.getByRole('button', { name: /^Edit$/ }).click();
   await page.getByRole('menuitem', { name: /^Fill$/ }).click();
-  await page.waitForTimeout(150);
+  await settled(page);
   await page.keyboard.press('Control+d');
-  await page.waitForTimeout(100);
+  await settled(page);
 
   await configureEffect(page, 'Outer Glow', { Size: 40, Spread: 10, Opacity: 100 });
   await setEffectColor(page, 'Glow color', 255, 255, 0);
   await configureEffect(page, 'Stroke', { Width: 6 });
   await setEffectColor(page, 'Stroke color', 0, 0, 255);
   await closeEffectsPanel(page);
-  await page.waitForTimeout(200);
+  await settled(page);
   return layerId;
 }
 
@@ -214,7 +216,7 @@ test.describe('#796 — group adjustments keep child layer effects', () => {
     await page.goto('/');
     await waitForStore(page);
     await createDocument(page, 800, 600, false);
-    await page.waitForTimeout(200);
+    await settled(page);
   });
 
   test('glow and stroke survive a Vignette node on the parent group, live and in export', async ({ page }) => {
@@ -225,7 +227,7 @@ test.describe('#796 — group adjustments keep child layer effects', () => {
     const rootId = await getRootGroupId(page);
     await addAdjustment(page, rootId, 'vignette', { vignette: 30 });
     await closeEffectsPanel(page);
-    await page.waitForTimeout(300);
+    await settled(page);
 
     await page.screenshot({ path: 'e2e/screenshots/group-adj-layer-effects.png' });
 
@@ -238,7 +240,7 @@ test.describe('#796 — group adjustments keep child layer effects', () => {
 
     // A second frame takes the cached pre-adjustment scratch path (#663) —
     // the effects must be part of that cache too.
-    await page.waitForTimeout(300);
+    await settled(page);
     const [strokeCached, glowCached] = await readCompositedAt(page, [stroke, glow]);
     expectClose(strokeCached!, strokeBefore!, 12, 'stroke ring (cached group scratch)');
     expectClose(glowCached!, glowBefore!, 12, 'glow halo (cached group scratch)');
@@ -261,7 +263,7 @@ test.describe('#796 — group adjustments keep child layer effects', () => {
 
     await addAdjustment(page, rootId, 'vignette', { vignette: 30 });
     await closeEffectsPanel(page);
-    await page.waitForTimeout(200);
+    await settled(page);
     expect(await groupAdjustmentCount(page, rootId)).toBe(countBefore + 1);
     const [cornerVignetted] = await readCompositedAt(page, [[4, 4]]);
     expect(cornerVignetted!.r).toBeLessThan(230);
@@ -271,11 +273,11 @@ test.describe('#796 — group adjustments keep child layer effects', () => {
     // and keeps the node, the second removes the node.
     expect(await lastHistoryLabel(page)).toBe('Edit Vignette');
     await undo(page);
-    await page.waitForTimeout(200);
+    await settled(page);
     expect(await groupAdjustmentCount(page, rootId)).toBe(countBefore + 1);
     expect(await lastHistoryLabel(page)).toBe('Add Adjustment');
     await undo(page);
-    await page.waitForTimeout(200);
+    await settled(page);
     expect(await groupAdjustmentCount(page, rootId)).toBe(countBefore);
     // Only the adjustment was undone — not the step before it (creating
     // this 800×600 document).
@@ -284,7 +286,7 @@ test.describe('#796 — group adjustments keep child layer effects', () => {
     expect(cornerUndone!.r).toBeGreaterThan(245);
 
     await redo(page);
-    await page.waitForTimeout(200);
+    await settled(page);
     expect(await groupAdjustmentCount(page, rootId)).toBe(countBefore + 1);
   });
 });

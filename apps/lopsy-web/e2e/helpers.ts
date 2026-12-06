@@ -26,6 +26,144 @@ export async function withEditorStore<T>(
 }
 
 // ---------------------------------------------------------------------------
+// Waiting — for the condition a fixed sleep stood in for
+// ---------------------------------------------------------------------------
+
+/**
+ * How long a wait for something the app does at once (a store update, a
+ * rendered frame, a readback) may take before the test fails. Long enough
+ * for a loaded CI machine, short enough that a hang fails well inside the
+ * test timeout.
+ */
+export const SETTLE_TIMEOUT_MS = 30_000;
+
+/**
+ * Wait until `condition` is true in the page, checked now and then on each
+ * animation frame, and fail after `timeout` ms with a message that says
+ * `what` was awaited. Resolves to the condition's value. The condition runs
+ * in the page: pass anything it needs from the test as `arg`.
+ */
+export async function waitForCondition<Arg, R>(
+  page: Page,
+  what: string,
+  condition: (arg: Arg) => R,
+  arg?: Arg,
+  timeout = SETTLE_TIMEOUT_MS,
+): Promise<R> {
+  try {
+    // Playwright types the page-side argument as its serialised form.
+    const inPage = condition as unknown as (serialised: unknown) => R;
+    const handle = await page.waitForFunction(inPage, arg as unknown, { timeout, polling: 'raf' });
+    return (await handle.jsonValue()) as R;
+  } catch (error) {
+    if (error instanceof Error && error.name === 'TimeoutError') {
+      throw new Error(`Timed out after ${timeout} ms waiting for ${what}`, { cause: error });
+    }
+    throw error;
+  }
+}
+
+/**
+ * Wait until the engine has caught up with everything asked of it so far:
+ * it has started, no GPU readback is out (a bucket fill, a crop or a
+ * thumbnail that follows one has not happened until it answers, on WebGL
+ * for a few reads and on wgpu for all of them), and the render loop has had
+ * a pass since, so every change made before the call is on the canvas. This
+ * is what the short sleeps after an action stood in for: use it where a spec
+ * acts and then looks (a screenshot, a composite read, the DOM the change
+ * re-renders). It does not wait for a press to be released, so it works mid-drag.
+ */
+export async function settled(page: Page, timeout = SETTLE_TIMEOUT_MS): Promise<void> {
+  await page.evaluate(async (timeoutMs) => {
+    const w = window as unknown as { __parkedReadbacks?: () => number; __engineStarted?: () => Promise<unknown> };
+    const frame = (): Promise<unknown> => new Promise((resolve) => requestAnimationFrame(resolve));
+    await w.__engineStarted?.();
+    // The render loop runs on animation frames, and a frame's callbacks run in
+    // the order they were asked for: the loop asked for this frame before we did.
+    await frame();
+    const parked = w.__parkedReadbacks;
+    if (!parked || parked() === 0) return;
+    const deadline = performance.now() + timeoutMs;
+    // What a readback's answer sets off may read back in turn.
+    while (parked() > 0) {
+      if (performance.now() > deadline) {
+        throw new Error(`settled: a GPU readback was still out after ${timeoutMs} ms`);
+      }
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+    await frame();
+  }, timeout);
+}
+
+/**
+ * Wait until the press the spec just released has finished on the canvas:
+ * the pointer-up has been handled (the UI store no longer counts a press as
+ * under way) and no readback the release waits on is out (on wgpu a Move
+ * drag finishes only once the read its press asked for answers).
+ */
+export async function waitForReleaseHandled(page: Page, what = 'the canvas press to be released'): Promise<void> {
+  await waitForCondition(page, `${what} (uiStore.isInteracting false, no GPU readback out)`, () => {
+    const w = window as unknown as {
+      __uiStore?: { getState: () => { isInteracting: boolean } };
+      __parkedReadbacks?: () => number;
+    };
+    return w.__uiStore?.getState().isInteracting === false && (w.__parkedReadbacks?.() ?? 0) === 0;
+  });
+}
+
+/**
+ * After a click or drag on the canvas, before the spec looks: the release
+ * handled (`waitForReleaseHandled`), then drawn (`settled`).
+ */
+export async function gestureSettled(page: Page, what?: string): Promise<void> {
+  await waitForReleaseHandled(page, what);
+  await settled(page);
+}
+
+/**
+ * After a Text-tool click that opens a text box: the box is open and its
+ * hidden input has focus, so what the spec types lands in the layer.
+ */
+export async function waitForTextInput(page: Page): Promise<void> {
+  await waitForCondition(page, 'the text box to open with its input focused (uiStore.textEditing set, "Text input" focused)', () => {
+    const w = window as unknown as { __uiStore: { getState: () => { textEditing: unknown } } };
+    return w.__uiStore.getState().textEditing !== null
+      && document.activeElement?.getAttribute('aria-label') === 'Text input';
+  });
+}
+
+/**
+ * Press a paste key (`key`, e.g. `Control+KeyV`) and wait for the paste to
+ * land: it reads the system clipboard asynchronously and then adds the
+ * pasted layer.
+ */
+export async function pasteAndWait(page: Page, key: string): Promise<void> {
+  const before = await page.evaluate(() => {
+    const store = (window as unknown as Record<string, unknown>).__editorStore as {
+      getState: () => { document: { layers: unknown[] } };
+    };
+    return store.getState().document.layers.length;
+  });
+  await page.keyboard.press(key);
+  await waitForCondition(page, `${key} to paste a new layer`, (count) => {
+    const store = (window as unknown as Record<string, unknown>).__editorStore as {
+      getState: () => { document: { layers: unknown[] } };
+    };
+    return store.getState().document.layers.length > count;
+  }, before);
+  await settled(page);
+}
+
+/** After committing a text edit (Shift+Enter, Escape, a tool key): the box closed, then drawn. */
+export async function waitForTextCommitted(page: Page): Promise<void> {
+  await waitForCondition(page, 'the text edit to commit (uiStore.textEditing back to null)', () => {
+    const w = window as unknown as { __uiStore: { getState: () => { textEditing: unknown } } };
+    return w.__uiStore.getState().textEditing === null;
+  });
+  await settled(page);
+}
+
+// ---------------------------------------------------------------------------
 // GPU detection — for benchmarks that only mean something on real hardware
 // ---------------------------------------------------------------------------
 
@@ -64,7 +202,7 @@ export async function createDocument(page: Page, width = 400, height = 300, tran
     },
     { w: width, h: height, t: transparent },
   );
-  await page.waitForFunction(() => {
+  await waitForCondition(page, `the ${width}x${height} document to open and render its first frame (a layer and the New Document history entry)`, () => {
     const store = (window as unknown as Record<string, unknown>).__editorStore as {
       getState: () => { document: { layers: unknown[] }; undoStack: unknown[] };
     } | undefined;
@@ -77,7 +215,11 @@ export async function createDocument(page: Page, width = 400, height = 300, tran
 export async function waitForStore(page: Page): Promise<void> {
   // Specs that take `test` straight from Playwright get no fixture.
   installSettledWaits(page);
-  await page.waitForFunction(() => !!(window as unknown as Record<string, unknown>).__editorStore);
+  await waitForCondition(
+    page,
+    'window.__editorStore: the editor did not boot (is this a dev build, and did the page load?)',
+    () => !!(window as unknown as Record<string, unknown>).__editorStore,
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -267,15 +409,21 @@ export async function paintCircle(
 }
 
 export async function addLayer(page: Page): Promise<string> {
-  await page.locator('[aria-label="Add Layer"]').click();
-  await page.waitForTimeout(200);
-  const id = await page.evaluate(() => {
+  const before = await page.evaluate(() => {
     const store = (window as unknown as Record<string, unknown>).__editorStore as {
-      getState: () => { document: { activeLayerId: string } };
+      getState: () => { document: { layers: Array<{ id: string }> } };
     };
-    return store.getState().document.activeLayerId;
+    return store.getState().document.layers.map((l) => l.id);
   });
-  return id;
+  await page.locator('[aria-label="Add Layer"]').click();
+  return waitForCondition(page, 'Add Layer to add a layer and make it the active one', (existing) => {
+    const store = (window as unknown as Record<string, unknown>).__editorStore as {
+      getState: () => { document: { activeLayerId: string | null; layers: Array<{ id: string }> } };
+    };
+    const { activeLayerId, layers } = store.getState().document;
+    const isNew = !!activeLayerId && !existing.includes(activeLayerId) && layers.some((l) => l.id === activeLayerId);
+    return isNew ? activeLayerId : false;
+  }, before) as Promise<string>;
 }
 
 export async function setActiveLayer(page: Page, layerId: string): Promise<void> {
@@ -392,7 +540,7 @@ export async function openBrushModal(page: Page): Promise<void> {
   const dialog = page.locator('[role="dialog"][aria-label="Brushes"]');
   if (!(await dialog.isVisible())) {
     await page.locator('[aria-label="Open brush presets"]').click();
-    await page.waitForTimeout(100);
+    await dialog.waitFor({ state: 'visible', timeout: SETTLE_TIMEOUT_MS });
   }
 }
 
@@ -420,7 +568,7 @@ export async function setBrushModalOption(page: Page, label: string, value: numb
   const tab = dialog.locator(`[role="option"]:has-text("${tabName}")`);
   if (!(await tab.getAttribute('aria-selected'))?.includes('true')) {
     await tab.click();
-    await page.waitForTimeout(50);
+    await expect(tab).toHaveAttribute('aria-selected', 'true', { timeout: SETTLE_TIMEOUT_MS });
   }
 
   const input = dialog.locator(`[aria-label="${label} value"]`);
@@ -440,7 +588,7 @@ export async function setBlendMode(page: Page, mode: string): Promise<void> {
     const layerRow = page.locator(`[data-layer-id="${activeLayerId}"]`);
     await layerRow.scrollIntoViewIfNeeded();
     await layerRow.locator('button[aria-label*="effects"]').click();
-    await page.waitForTimeout(100);
+    await select.waitFor({ state: 'visible', timeout: SETTLE_TIMEOUT_MS });
   }
   await select.selectOption(mode);
 }
@@ -449,7 +597,6 @@ export async function setLayerOpacity(page: Page, layerId: string, percent: numb
   await setActiveLayer(page, layerId);
   const row = page.locator(`[data-layer-id="${layerId}"]`);
   await row.locator('button[aria-label*="Opacity"]').click();
-  await page.waitForTimeout(100);
   const slider = page.locator(`input[type="range"][aria-label*="opacity"]`);
   await slider.waitFor({ state: 'visible', timeout: 3000 });
   await page.evaluate(({ lid, pct }) => {
@@ -481,8 +628,11 @@ export async function applyFilter(
       await slider.fill(String(value));
     }
     await page.locator('button:has-text("Apply")').click();
+    await modal.waitFor({ state: 'detached', timeout: SETTLE_TIMEOUT_MS });
   }
-  await page.waitForTimeout(200);
+  // Apply (or a filter without a dialog) runs the filter in the click; a
+  // filter with a dialog and no params leaves the dialog open for the caller.
+  await settled(page);
 }
 
 export async function setAdjustment(page: Page, label: string, value: number): Promise<void> {
@@ -581,13 +731,22 @@ export async function drawRect(
   await page.mouse.down();
   await page.mouse.move(end.x, end.y, { steps: 5 });
   await page.mouse.up();
-  await page.waitForTimeout(100);
+  await waitForCondition(page, `drawRect: the marquee from (${x}, ${y}) to (${x + w}, ${y + h}) to make a selection`, () => {
+    const win = window as unknown as {
+      __editorStore: { getState: () => { selection: { active: boolean } } };
+      __uiStore: { getState: () => { isInteracting: boolean } };
+    };
+    return win.__editorStore.getState().selection.active && !win.__uiStore.getState().isInteracting;
+  });
   await selectTool(page, 'fill');
   const center = await docToScreen(page, x + w / 2, y + h / 2);
   await page.mouse.click(center.x, center.y);
-  await page.waitForTimeout(100);
+  await waitForReleaseHandled(page, 'drawRect: the bucket fill click to fill the selection');
   await page.keyboard.press('Control+d');
-  await page.waitForTimeout(100);
+  await waitForCondition(page, 'drawRect: Ctrl+D to drop the selection', () => {
+    const win = window as unknown as { __editorStore: { getState: () => { selection: { active: boolean } } } };
+    return !win.__editorStore.getState().selection.active;
+  });
   await page.evaluate(async () => {
     const store = (window as unknown as Record<string, unknown>).__editorStore as {
       getState: () => {
@@ -627,7 +786,7 @@ export async function drawEllipse(
   await page.mouse.down();
   await page.mouse.move(end.x, end.y, { steps: 5 });
   await page.mouse.up();
-  await page.waitForTimeout(200);
+  await waitForReleaseHandled(page, 'drawEllipse: the Shape drag to draw the ellipse');
   await page.evaluate(async () => {
     const store = (window as unknown as Record<string, unknown>).__editorStore as {
       getState: () => {
@@ -688,7 +847,7 @@ export async function moveLayerTo(
   await page.mouse.down();
   await page.mouse.move(start.x + dx, start.y + dy, { steps: 10 });
   await page.mouse.up();
-  await page.waitForTimeout(100);
+  await gestureSettled(page, 'moveLayerTo: the Move drag to finish');
 }
 
 // ---------------------------------------------------------------------------
@@ -724,7 +883,7 @@ export async function closeEffectsPanel(page: Page): Promise<void> {
   const close = page.locator('[aria-label="Close effects"]');
   if (await close.isVisible()) {
     await close.click();
-    await page.waitForTimeout(50);
+    await close.waitFor({ state: 'hidden', timeout: SETTLE_TIMEOUT_MS });
   }
 }
 
@@ -737,7 +896,7 @@ export async function enableEffect(page: Page, effectName: string): Promise<void
   }
   const row = page.locator(`[role="option"]`).filter({ hasText: effectName });
   await row.click();
-  await page.waitForTimeout(50);
+  await expect(row).toHaveAttribute('aria-selected', 'true', { timeout: SETTLE_TIMEOUT_MS });
 }
 
 export async function configureEffect(
@@ -816,6 +975,15 @@ const ADJUSTMENT_SLIDER_LABELS: Record<string, Record<string, string>> = {
   },
 };
 
+async function adjustmentCount(page: Page, groupId: string): Promise<number> {
+  return page.evaluate((gid) => {
+    const store = (window as unknown as Record<string, unknown>).__editorStore as {
+      getState: () => { document: { layers: Array<{ id: string; adjustments?: unknown[] }> } };
+    };
+    return store.getState().document.layers.find((l) => l.id === gid)?.adjustments?.length ?? 0;
+  }, groupId);
+}
+
 export async function openGroupEffectsPanel(page: Page, groupId: string): Promise<void> {
   await setActiveLayer(page, groupId);
   const drawer = page.getByTestId('effects-drawer');
@@ -836,10 +1004,19 @@ export async function addAdjustment(
   const menuLabel = ADJUSTMENT_MENU_LABELS[nodeType];
   if (!menuLabel) throw new Error(`Unknown adjustment type: ${nodeType}`);
 
+  const nodesBefore = await adjustmentCount(page, groupId);
   await page.locator('[aria-label="Add Adjustment"]').click();
   const menuItem = page.getByRole('menuitem', { name: menuLabel, exact: true });
   await menuItem.click({ timeout: 3000 });
-  await page.waitForTimeout(200);
+  await waitForCondition(page, `the ${menuLabel} adjustment to be added to group ${groupId}`, ({ gid, before }) => {
+    const store = (window as unknown as Record<string, unknown>).__editorStore as {
+      getState: () => { document: { layers: Array<{ id: string; adjustments?: unknown[] }> } };
+    };
+    const group = store.getState().document.layers.find((l) => l.id === gid);
+    return (group?.adjustments?.length ?? 0) > before;
+  }, { gid: groupId, before: nodesBefore });
+  // The drawer re-renders with the new node on the next frame.
+  await settled(page);
 
   if (values) {
     const drawer = page.getByTestId('effects-drawer');
@@ -854,7 +1031,6 @@ export async function addAdjustment(
         const expandBtn = drawer.locator('[aria-label="Expand"]').last();
         if (await expandBtn.isVisible().catch(() => false)) {
           await expandBtn.click();
-          await page.waitForTimeout(100);
         }
       }
     }
@@ -988,6 +1164,8 @@ export async function loseAndRestoreGraphics(page: Page, settleMs = 1500): Promi
     ext.restoreContext();
     await restored;
   });
+  // The rebuild after a restore (layers re-uploaded from the backup) has no
+  // signal a spec can wait on, so this stays a sleep.
   await page.waitForTimeout(settleMs);
 }
 

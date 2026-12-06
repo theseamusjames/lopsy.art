@@ -1,6 +1,6 @@
 import { test, expect, type Page } from './fixtures';
 import type { ReadLayerImage, ReadLayerInDocument } from './fixtures';
-import { addAdjustment, setGroupBlendMode } from './helpers';
+import { addAdjustment, setGroupBlendMode, settled } from './helpers';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -378,7 +378,7 @@ test.describe('Group Effects Rendering', () => {
       }
       state.updateLayerPixelData(bgLayer.id, data);
     });
-    await page.waitForTimeout(200);
+    await settled(page);
 
     // Set contrast adjustment on root group via the AdjustmentsPanel UI
     const rootGroupId = await page.evaluate(() => {
@@ -389,7 +389,7 @@ test.describe('Group Effects Rendering', () => {
     });
     await setGroupBlendMode(page, rootGroupId, 'normal');
     await addAdjustment(page, rootGroupId, 'contrast', { contrast: 50 });
-    await page.waitForTimeout(300);
+    await settled(page);
 
     // Verify the adjustments are stored (node-based)
     const adj = await page.evaluate(() => {
@@ -437,7 +437,7 @@ test.describe('Group Effects Rendering', () => {
     // Set exposure on the SUB-GROUP (not root) via the AdjustmentsPanel UI
     await setGroupBlendMode(page, subGroupId, 'normal');
     await addAdjustment(page, subGroupId, 'exposure', { exposure: 2 });
-    await page.waitForTimeout(300);
+    await settled(page);
 
     // Verify the sub-group adjustments are stored (node-based)
     const adj = await page.evaluate(
@@ -842,7 +842,7 @@ test.describe('Engine descriptor verification', () => {
     await callStore(page, 'toggleLayerVisibility', groupId);
 
     // Wait for a render frame
-    await page.waitForTimeout(200);
+    await settled(page);
 
     // Force a re-render by bumping renderVersion
     await page.evaluate(() => {
@@ -851,7 +851,7 @@ test.describe('Engine descriptor verification', () => {
       };
       store.getState().notifyRender();
     });
-    await page.waitForTimeout(200);
+    await settled(page);
 
     // Check the actual descriptor JSON that syncLayers would generate
     const descVisible = await page.evaluate(
@@ -921,11 +921,11 @@ test.describe('Visual rendering after group move', () => {
 
     // Move layer into group
     await callStore(page, 'moveLayerToGroup', layer1.id, groupId);
-    await page.waitForTimeout(100);
+    await settled(page);
 
     // Move layer back out to root
     await callStore(page, 'moveLayerToGroup', layer1.id, rootId);
-    await page.waitForTimeout(100);
+    await settled(page);
 
     // Verify data: layer is NOT in group's children
     const doc3 = await getDocInfo(page);
@@ -934,7 +934,7 @@ test.describe('Visual rendering after group move', () => {
 
     // Hide the group
     await page.locator(`[data-layer-id="${groupId}"]`).locator('button[aria-label="Hide layer"], button[aria-label="Show layer"]').click();
-    await page.waitForTimeout(300);
+    await settled(page);
 
     // Take a screenshot and check that the canvas is NOT all white
     // (Layer 1 has red content, it should be visible)
@@ -972,7 +972,7 @@ test.describe('GPU rendering verification', () => {
       }
       s.updateLayerPixelData(layerId, d);
     }, { layerId: layer1.id });
-    await page.waitForTimeout(300);
+    await settled(page);
 
     // Add group
     await callStore(page, 'addGroup', 'Group');
@@ -981,15 +981,15 @@ test.describe('GPU rendering verification', () => {
 
     // Move layer into group
     await callStore(page, 'moveLayerToGroup', layer1.id, groupId);
-    await page.waitForTimeout(200);
+    await settled(page);
 
     // Move layer back out to root
     await callStore(page, 'moveLayerToGroup', layer1.id, rootId);
-    await page.waitForTimeout(200);
+    await settled(page);
 
     // Hide group
     await callStore(page, 'toggleLayerVisibility', groupId);
-    await page.waitForTimeout(500);
+    await settled(page);
 
     // Verify the data model is correct
     const debug = await page.evaluate(() => {

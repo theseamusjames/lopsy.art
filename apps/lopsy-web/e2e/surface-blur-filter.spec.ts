@@ -2,7 +2,7 @@ import { test, expect } from './fixtures';
 import type { Page } from './fixtures';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { waitForStore, getPixelAt } from './helpers';
+import { waitForStore, getPixelAt, settled } from './helpers';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -126,7 +126,7 @@ test.describe('Surface Blur Filter', () => {
 
     await page.locator('button:has-text("Apply")').click();
     await expect(page.locator('h2:has-text("Surface Blur")')).toHaveCount(0, { timeout: 3000 });
-    await page.waitForTimeout(200);
+    await settled(page);
 
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'surface-blur-after-uniform.png') });
 
@@ -163,7 +163,7 @@ test.describe('Surface Blur Filter', () => {
 
     await page.locator('button:has-text("Apply")').click();
     await expect(page.locator('h2:has-text("Surface Blur")')).toHaveCount(0, { timeout: 3000 });
-    await page.waitForTimeout(200);
+    await settled(page);
 
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'surface-blur-edge-preserved.png') });
 
@@ -230,7 +230,7 @@ test.describe('Surface Blur Filter', () => {
 
     await page.locator('button:has-text("Apply")').click();
     await expect(page.locator('h2:has-text("Surface Blur")')).toHaveCount(0, { timeout: 3000 });
-    await page.waitForTimeout(200);
+    await settled(page);
 
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'surface-blur-gradient.png') });
 
@@ -263,11 +263,11 @@ test.describe('Surface Blur Filter', () => {
 
     await page.locator('button:has-text("Apply")').click();
     await expect(page.locator('h2:has-text("Surface Blur")')).toHaveCount(0, { timeout: 3000 });
-    await page.waitForTimeout(200);
+    await settled(page);
 
     // Undo
     await page.keyboard.press('Control+z');
-    await page.waitForTimeout(200);
+    await settled(page);
 
     const afterUndo = await getPixelAt(page, 5, 10);
     expect(Math.abs(afterUndo.r - beforeInterior.r)).toBeLessThan(5);

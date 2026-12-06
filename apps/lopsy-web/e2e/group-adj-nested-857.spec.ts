@@ -8,6 +8,7 @@ import {
   addLayer,
   getEditorState,
   setGroupBlendMode,
+  settled,
 } from './helpers';
 
 /**
@@ -102,7 +103,7 @@ test.describe('#857 nested group adjustments survive a root-group adjustment', (
     // Step 1: with Layer 1 active (the default active layer after
     // createDocument), create a nested group and add a layer inside it.
     await page.locator('[aria-label="New Group"]').click();
-    await page.waitForTimeout(150);
+    await settled(page);
     const afterNewGroup = await getEditorState(page);
     const grpId = afterNewGroup.document.activeLayerId;
     const grp = afterNewGroup.document.layers.find((l) => l.id === grpId);
@@ -118,7 +119,7 @@ test.describe('#857 nested group adjustments survive a root-group adjustment', (
 
     // Step 2: marquee-select a rectangle on Pool and fill it red, deselect.
     await drawRect(page, 400, 300, 300, 120, { r: 255, g: 0, b: 0 });
-    await page.waitForTimeout(150);
+    await settled(page);
 
     const probeX = 550;
     const probeY = 360;
@@ -131,7 +132,7 @@ test.describe('#857 nested group adjustments survive a root-group adjustment', (
     // Step 3: add a Hue/Saturation node to the NESTED group with Hue = 120.
     // Rotating pure red by +120 degrees lands on pure green.
     await addAdjustment(page, grpId, 'hue-saturation', { hue: 120 });
-    await page.waitForTimeout(300);
+    await settled(page);
 
     const greenOnly = await readCompositedAtDoc(page, probeX, probeY);
     expect(greenOnly.r).toBeLessThan(40);
@@ -151,7 +152,7 @@ test.describe('#857 nested group adjustments survive a root-group adjustment', (
     // from Pool's UNADJUSTED (still red) content, desaturated to the red
     // luminance — i.e. a dark, not light, gray.
     await addAdjustment(page, rootGroupId, 'saturation', { saturation: -100 });
-    await page.waitForTimeout(300);
+    await settled(page);
 
     const composed = await readCompositedAtDoc(page, probeX, probeY);
 
@@ -177,12 +178,12 @@ test.describe('#857 nested group adjustments survive a root-group adjustment', (
     await setGroupBlendMode(page, rootGroupId, 'normal');
 
     await page.locator('[aria-label="New Group"]').click();
-    await page.waitForTimeout(150);
+    await settled(page);
     const grpId = (await getEditorState(page)).document.activeLayerId;
 
     await addLayer(page);
     await drawRect(page, 400, 300, 300, 120, { r: 255, g: 0, b: 0 });
-    await page.waitForTimeout(150);
+    await settled(page);
 
     const probeX = 550;
     const probeY = 360;
@@ -192,7 +193,7 @@ test.describe('#857 nested group adjustments survive a root-group adjustment', (
     // luminance is ~0.2126 * 255 ≈ 54, so the nested group alone should
     // turn the rectangle a dark gray.
     await addAdjustment(page, grpId, 'gradient-map');
-    await page.waitForTimeout(300);
+    await settled(page);
 
     const nestedOnly = await readCompositedAtDoc(page, probeX, probeY);
     expect(Math.abs(nestedOnly.r - nestedOnly.g)).toBeLessThan(15);
@@ -207,7 +208,7 @@ test.describe('#857 nested group adjustments survive a root-group adjustment', (
     // invert Pool's UNADJUSTED red (dropping the nested pass), landing
     // near (0, 255, 255) — cyan, not gray at all.
     await addAdjustment(page, rootGroupId, 'invert');
-    await page.waitForTimeout(300);
+    await settled(page);
 
     const composed = await readCompositedAtDoc(page, probeX, probeY);
 

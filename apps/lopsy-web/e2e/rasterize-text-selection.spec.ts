@@ -3,12 +3,16 @@ import {
   waitForStore,
   createDocument,
   docToScreen,
+  gestureSettled,
+  settled,
+  waitForTextInput,
+  waitForTextCommitted,
 } from './helpers';
 
 async function clickAtDoc(page: Page, docX: number, docY: number) {
   const pos = await docToScreen(page, docX, docY);
   await page.mouse.click(pos.x, pos.y);
-  await page.waitForTimeout(100);
+  await gestureSettled(page);
 }
 
 async function getDoc(page: Page) {
@@ -91,11 +95,11 @@ test.describe('rasterize text + cmd+click selection alignment', () => {
       };
       store.getState().fitToView();
     });
-    await page.waitForTimeout(300);
+    await settled(page);
 
     // 1. Select text tool and set 200px font, click near the bottom
     await page.keyboard.press('t');
-    await page.waitForTimeout(100);
+    await settled(page);
 
     // Set font size to 200px via tool settings store
     await page.evaluate(() => {
@@ -104,18 +108,17 @@ test.describe('rasterize text + cmd+click selection alignment', () => {
       };
       store.getState().setTextSetting('fontSize', 200);
     });
-    await page.waitForTimeout(100);
+    await settled(page);
 
     await clickAtDoc(page, 200, 480);
-    await page.waitForTimeout(200);
+    await waitForTextInput(page);
 
     // Type text
     await page.keyboard.type('Hello', { delay: 30 });
-    await page.waitForTimeout(200);
 
     // Commit text with Shift+Enter
     await page.keyboard.press('Shift+Enter');
-    await page.waitForTimeout(500);
+    await waitForTextCommitted(page);
 
     // Find the text layer
     let doc = await getDoc(page);
@@ -127,9 +130,9 @@ test.describe('rasterize text + cmd+click selection alignment', () => {
 
     // 2. Move text up toward the middle using the move tool
     await page.keyboard.press('v');
-    await page.waitForTimeout(100);
+    await settled(page);
     await page.locator(`[data-layer-id="${layerId}"]`).click();
-    await page.waitForTimeout(100);
+    await settled(page);
 
     // Use a real mouse drag to move the layer up
     const layerCenterX = textLayer!.x + 50;
@@ -142,7 +145,7 @@ test.describe('rasterize text + cmd+click selection alignment', () => {
     await page.mouse.down();
     await page.mouse.move(endPos.x, endPos.y, { steps: 10 });
     await page.mouse.up();
-    await page.waitForTimeout(300);
+    await gestureSettled(page);
 
     doc = await getDoc(page);
     const movedLayer = doc.layers.find((l) => l.id === layerId)!;
@@ -153,7 +156,7 @@ test.describe('rasterize text + cmd+click selection alignment', () => {
     // 3. Rasterize the text layer
     const rasterizeBtn = page.locator('[aria-label="Rasterize Layer"]');
     await rasterizeBtn.click();
-    await page.waitForTimeout(500);
+    await settled(page);
 
     doc = await getDoc(page);
     const rasterLayer = doc.layers.find((l) => l.id === layerId)!;
@@ -169,7 +172,7 @@ test.describe('rasterize text + cmd+click selection alignment', () => {
     const layerRow = page.locator(`[data-layer-id="${layerId}"]`);
     const thumbnail = layerRow.locator('canvas').first();
     await thumbnail.click({ modifiers: ['Meta'] });
-    await page.waitForTimeout(500);
+    await settled(page);
 
     const selBounds = await getSelectionBounds(page);
     expect(selBounds).not.toBeNull();
@@ -190,7 +193,7 @@ test.describe('rasterize text + cmd+click selection alignment', () => {
 
     // 5. Apply gradient across the text selection
     await page.locator('[data-tool-id="gradient"]').click();
-    await page.waitForTimeout(200);
+    await settled(page);
 
     // Drag gradient across the full text area (left to right)
     const gradStartX = selBounds!.x - 10;
@@ -202,7 +205,7 @@ test.describe('rasterize text + cmd+click selection alignment', () => {
     await page.mouse.down();
     await page.mouse.move(gradEnd.x, gradEnd.y, { steps: 10 });
     await page.mouse.up();
-    await page.waitForTimeout(500);
+    await gestureSettled(page);
 
     await page.screenshot({ path: 'e2e/screenshots/rasterize-text-sel-gradient.png' });
 
@@ -212,11 +215,11 @@ test.describe('rasterize text + cmd+click selection alignment', () => {
 
     // 6. Deselect
     await page.keyboard.press('Control+d');
-    await page.waitForTimeout(200);
+    await settled(page);
 
     // 7. Cmd+click again — this is where the bug manifests
     await thumbnail.click({ modifiers: ['Meta'] });
-    await page.waitForTimeout(500);
+    await settled(page);
 
     const selBounds2 = await getSelectionBounds(page);
     expect(selBounds2).not.toBeNull();

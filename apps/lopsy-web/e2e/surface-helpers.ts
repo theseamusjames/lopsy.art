@@ -40,7 +40,7 @@
  *   floatSelection(page, from, to)     Move-tool drag of the current selection,
  *                                      which leaves a live Move float.
  *   startTextEditing(page, x, y, text) Text tool click + typing, left uncommitted.
- *   settle(page)                       Short wait for React/engine to catch up.
+ *   settle(page)                       Wait for the engine and a frame (settled).
  */
 import { expect, type Locator, type Page } from '@playwright/test';
 import {
@@ -48,6 +48,7 @@ import {
   docToScreen,
   selectTool,
   setForegroundColor,
+  settled,
   waitForStore,
 } from './helpers';
 
@@ -113,9 +114,17 @@ export interface SurfaceState {
   redoLength: number;
 }
 
-const SETTLE_MS = 150;
-
-export async function settle(page: Page, ms = SETTLE_MS): Promise<void> {
+/**
+ * Let what the last action set off land before the spec looks: with no
+ * `ms`, wait for the engine to settle (`settled` in helpers.ts: no readback
+ * out and a render-loop pass since). A caller that passes `ms` sleeps that
+ * long instead, for a wait that has no signal to wait on.
+ */
+export async function settle(page: Page, ms?: number): Promise<void> {
+  if (ms === undefined) {
+    await settled(page);
+    return;
+  }
   await page.waitForTimeout(ms);
 }
 
@@ -128,7 +137,7 @@ export async function openDocument(page: Page, width = 200, height = 150, transp
   await waitForStore(page);
   await createDocument(page, width, height, transparent);
   await page.waitForSelector('[data-testid="canvas-container"]');
-  await settle(page, 300);
+  await settle(page);
 }
 
 // ---------------------------------------------------------------------------

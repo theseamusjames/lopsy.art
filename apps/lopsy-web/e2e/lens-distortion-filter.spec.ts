@@ -2,6 +2,7 @@ import { test, expect, type Page } from './fixtures';
 import type { ReadLayerInDocument } from './fixtures';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { settled } from './helpers';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -38,7 +39,7 @@ async function fitToView(page: Page) {
     };
     store.getState().fitToView();
   });
-  await page.waitForTimeout(300);
+  await settled(page);
 }
 
 async function readPixel(page: Page, x: number, y: number) {
@@ -96,9 +97,9 @@ test.describe('Lens Distortion Filter', () => {
   test('barrel distortion displaces corner pixels while preserving center', async ({ page }) => {
     await createDocument(page, 400, 400, true);
     await paintSolidColor(page, 200, 50, 50);
-    await page.waitForTimeout(300);
+    await settled(page);
     await fitToView(page);
-    await page.waitForTimeout(300);
+    await settled(page);
 
     const beforeCenter = await readPixel(page, 200, 200);
     const beforeCorner = await readPixel(page, 5, 5);
@@ -111,9 +112,9 @@ test.describe('Lens Distortion Filter', () => {
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'lens-distortion-before.png') });
 
     await page.click('text=Filter');
-    await page.waitForTimeout(200);
+    await settled(page);
     await page.click('text=Lens Distortion...');
-    await page.waitForTimeout(300);
+    await settled(page);
 
     const dialogHeading = page.locator('h2:has-text("Lens Distortion")');
     await expect(dialogHeading).toBeVisible({ timeout: 3000 });
@@ -128,10 +129,10 @@ test.describe('Lens Distortion Filter', () => {
     // Set strength to 100 (strong barrel distortion)
     const strengthSlider = page.locator('input[type="range"]').first();
     await strengthSlider.fill('100');
-    await page.waitForTimeout(200);
+    await settled(page);
 
     await page.locator('button:has-text("Apply")').click();
-    await page.waitForTimeout(500);
+    await settled(page);
 
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'lens-distortion-after.png') });
 
@@ -184,9 +185,9 @@ test.describe('Lens Distortion Filter', () => {
       }
       state.updateLayerPixelData(id, data);
     });
-    await page.waitForTimeout(300);
+    await settled(page);
     await fitToView(page);
-    await page.waitForTimeout(300);
+    await settled(page);
 
     // Verify center of white rect is white before filter
     const beforeWhiteCenter = await readPixel(page, 200, 200);
@@ -198,21 +199,21 @@ test.describe('Lens Distortion Filter', () => {
 
     // Apply lens distortion with moderate barrel + strong fringing
     await page.click('text=Filter');
-    await page.waitForTimeout(200);
+    await settled(page);
     await page.click('text=Lens Distortion...');
-    await page.waitForTimeout(300);
+    await settled(page);
 
     const sliders = page.locator('input[type="range"]');
     // Strength = 50 (moderate barrel)
     await sliders.nth(0).fill('50');
-    await page.waitForTimeout(100);
+    await settled(page);
     // Zoom = 100 (default)
     // Fringing = 100 (maximum)
     await sliders.nth(2).fill('100');
-    await page.waitForTimeout(200);
+    await settled(page);
 
     await page.locator('button:has-text("Apply")').click();
-    await page.waitForTimeout(500);
+    await settled(page);
 
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'lens-distortion-fringing-after.png') });
 

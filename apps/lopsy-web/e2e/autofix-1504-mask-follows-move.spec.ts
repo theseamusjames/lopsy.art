@@ -5,6 +5,8 @@ import {
   docToScreen,
   getEditorState,
   setForegroundColor,
+  gestureSettled,
+  settled,
 } from './helpers';
 
 /**
@@ -28,13 +30,13 @@ async function dragDoc(page: Page, x0: number, y0: number, x1: number, y1: numbe
   await page.mouse.down();
   await page.mouse.move(end.x, end.y, { steps: 10 });
   await page.mouse.up();
-  await page.waitForTimeout(200);
+  await gestureSettled(page);
 }
 
 async function editFill(page: Page): Promise<void> {
   await page.locator('nav[aria-label="Application menu"]').getByRole('button', { name: 'Edit', exact: true }).click();
   await page.locator('[role="menu"][aria-label="Edit"]').getByRole('menuitem', { name: /^Fill(\s*⇧F5)?$/ }).click();
-  await page.waitForTimeout(200);
+  await settled(page);
 }
 
 async function compositeAt(page: Page, x: number, y: number): Promise<[number, number, number]> {
@@ -78,14 +80,14 @@ async function buildMaskedCard(page: Page): Promise<string> {
 
   await page.locator('[aria-label="Add Mask"]').click();
   await page.locator('[aria-label="Edit mask for Layer 1"]').click();
-  await page.waitForTimeout(100);
+  await settled(page);
   await dragDoc(page, 50, 50, 200, 250);
   await setForegroundColor(page, 0, 0, 0);
   await editFill(page);
   await page.keyboard.press('Control+d');
   // Leave mask edit mode.
   await page.locator(`[data-layer-id="${layerId}"]`).click();
-  await page.waitForTimeout(150);
+  await settled(page);
 
   expectNear(await compositeAt(page, 120, 150), WHITE);
   expectNear(await compositeAt(page, 260, 150), RED);
@@ -99,7 +101,7 @@ test.describe('Layer mask follows a whole-layer move (#1504)', () => {
     await waitForStore(page);
     await createDocument(page, 400, 300, false);
     await page.waitForSelector('[data-testid="canvas-container"]');
-    await page.waitForTimeout(300);
+    await settled(page);
   });
 
   test('a Move drag and an arrow nudge carry the mask with the layer', async ({ page }) => {
@@ -119,16 +121,16 @@ test.describe('Layer mask follows a whole-layer move (#1504)', () => {
 
     // Shift+→ nudges 10 px: red now starts at x 260.
     await page.keyboard.press('Shift+ArrowRight');
-    await page.waitForTimeout(300);
+    await settled(page);
     await page.screenshot({ path: 'e2e/screenshots/mask-follows-move-1504-nudge.png' });
     expectNear(await compositeAt(page, 255, 150), WHITE);
     expectNear(await compositeAt(page, 265, 150), RED);
 
     // Undo both moves: mask and pixels go back together.
     await page.keyboard.press('Control+z');
-    await page.waitForTimeout(200);
+    await settled(page);
     await page.keyboard.press('Control+z');
-    await page.waitForTimeout(200);
+    await settled(page);
     expectNear(await compositeAt(page, 190, 150), WHITE);
     expectNear(await compositeAt(page, 210, 150), RED);
     expectNear(await compositeAt(page, 360, 150), WHITE);
@@ -139,7 +141,7 @@ test.describe('Layer mask follows a whole-layer move (#1504)', () => {
 
     await page.locator('nav[aria-label="Application menu"]').getByRole('button', { name: 'Layer', exact: true }).click();
     await page.getByRole('menuitem', { name: /^Group Layers/ }).click();
-    await page.waitForTimeout(200);
+    await settled(page);
     const groupId = (await getEditorState(page)).document.activeLayerId;
     const group = (await getEditorState(page)).document.layers.find((l) => l.id === groupId) as unknown as { type: string };
     expect(group.type).toBe('group');

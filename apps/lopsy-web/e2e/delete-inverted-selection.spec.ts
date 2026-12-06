@@ -5,6 +5,7 @@
  * but blitted back with UVs spanning the full (larger) texture.
  */
 import { test, expect, type Page } from './fixtures';
+import { gestureSettled, settled } from './helpers';
 
 const isMac = process.platform === 'darwin';
 const mod = isMac ? 'Meta' : 'Control';
@@ -141,7 +142,7 @@ test('delete with inverted selection clears only the correct region', async ({ p
     ts.getState().setShapeSetting('fillColor', { r: 0, g: 0, b: 0, a: 1 });
     ts.getState().setShapeSetting('output', 'pixels');
   });
-  await page.waitForTimeout(100);
+  await settled(page);
 
   // Draw circle: bounding box (100,100)→(300,300) — center (200,200), r≈100
   const drawStart = await docToScreen(page, 100, 100);
@@ -150,11 +151,11 @@ test('delete with inverted selection clears only the correct region', async ({ p
   await page.mouse.down();
   await page.mouse.move(drawEnd.x, drawEnd.y, { steps: 10 });
   await page.mouse.up();
-  await page.waitForTimeout(500);
+  await gestureSettled(page);
 
   // Switch to move tool, alt-drag 50px right to duplicate layer
   await page.keyboard.press('v');
-  await page.waitForTimeout(100);
+  await settled(page);
 
   const moveStart = await docToScreen(page, 200, 200);
   const moveEnd = await docToScreen(page, 250, 200);
@@ -164,7 +165,7 @@ test('delete with inverted selection clears only the correct region', async ({ p
   await page.mouse.move(moveEnd.x, moveEnd.y, { steps: 10 });
   await page.mouse.up();
   await page.keyboard.up('Alt');
-  await page.waitForTimeout(500);
+  await gestureSettled(page);
 
   // Verify duplicate was created
   const info = await getLayers(page);
@@ -179,7 +180,7 @@ test('delete with inverted selection clears only the correct region', async ({ p
     .filter({ has: page.getByText('Layer 1', { exact: true }) });
   const thumbnail = layer1Row.locator('div[class*="thumbnail"]');
   await thumbnail.click({ modifiers: [isMac ? 'Meta' : 'Control'] });
-  await page.waitForTimeout(300);
+  await settled(page);
 
   // Selection should be active
   const selActive = await page.evaluate(() => {
@@ -192,14 +193,14 @@ test('delete with inverted selection clears only the correct region', async ({ p
 
   // Invert the selection
   await page.keyboard.press(`Shift+${mod}+i`);
-  await page.waitForTimeout(200);
+  await settled(page);
 
   // Make copy layer active (click its name in the layers panel)
   const copyRow = page
     .locator('[class*="itemWrapper"]')
     .filter({ has: page.getByText('Layer 1 copy', { exact: true }) });
   await copyRow.locator('[class*="name"]').click();
-  await page.waitForTimeout(200);
+  await settled(page);
 
   // Confirm copy layer is now active
   const activeId = await page.evaluate(() => {
@@ -214,7 +215,7 @@ test('delete with inverted selection clears only the correct region', async ({ p
 
   // Press Backspace to delete selected region
   await page.keyboard.press('Backspace');
-  await page.waitForTimeout(500);
+  await settled(page);
 
   await page.screenshot({ path: 'e2e/screenshots/delete-inverted-selection-after.png' });
 

@@ -1,7 +1,7 @@
 import { test, expect, type Page } from './fixtures';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { waitForStore, createDocument, drawRect, docToScreen } from './helpers';
+import { waitForStore, createDocument, drawRect, docToScreen, gestureSettled, settled } from './helpers';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -18,7 +18,7 @@ async function fitToView(page: Page) {
     };
     store.getState().fitToView();
   });
-  await page.waitForTimeout(200);
+  await settled(page);
 }
 
 /** Read the current selection mask from the Zustand store (serialised). */
@@ -61,22 +61,22 @@ async function dragMarquee(
   await page.mouse.down();
   await page.mouse.move(end.x, end.y, { steps: 5 });
   await page.mouse.up();
-  await page.waitForTimeout(150);
+  await gestureSettled(page);
 }
 
 /** Click a magic wand at a given document coordinate. */
 async function wandClick(page: Page, docX: number, docY: number) {
   const pos = await docToScreen(page, docX, docY);
   await page.mouse.click(pos.x, pos.y);
-  await page.waitForTimeout(300);
+  await gestureSettled(page);
 }
 
 /** Open Select menu and click a named item. */
 async function selectMenuItem(page: Page, itemLabel: string) {
   await page.click('text=Select');
-  await page.waitForTimeout(100);
+  await settled(page);
   await page.click(`text=${itemLabel}`);
-  await page.waitForTimeout(200);
+  await settled(page);
 }
 
 /** Apply the open FilterDialog by setting the amount slider and clicking Apply. */
@@ -88,7 +88,7 @@ async function applyFeatherDialog(page: Page, radius: number) {
   const slider = modal.locator('input[type="range"]');
   await slider.fill(String(radius));
   await modal.locator('button:has-text("Apply")').click();
-  await page.waitForTimeout(200);
+  await settled(page);
 }
 
 // ---------------------------------------------------------------------------
@@ -156,7 +156,7 @@ test.describe('Feather Selection', () => {
 
     // Open the Select menu
     await page.click('text=Select');
-    await page.waitForTimeout(100);
+    await settled(page);
 
     // Screenshot the open Select menu
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'select-menu-with-feather.png') });
@@ -167,7 +167,7 @@ test.describe('Feather Selection', () => {
 
     // Click Feather to open the dialog
     await featherItem.click();
-    await page.waitForTimeout(200);
+    await settled(page);
 
     // The Feather Selection dialog should appear
     const dialog = page.locator('h2:has-text("Feather Selection")');
@@ -179,7 +179,7 @@ test.describe('Feather Selection', () => {
     // Cancel it
     const modal = dialog.locator('xpath=ancestor::*[contains(@class,"modal")][1]');
     await modal.locator('button:has-text("Cancel")').click();
-    await page.waitForTimeout(100);
+    await settled(page);
   });
 });
 
@@ -195,7 +195,7 @@ test.describe('Graduated Magic Wand', () => {
 
     // Activate the wand tool
     await page.keyboard.press('w');
-    await page.waitForTimeout(100);
+    await settled(page);
 
     // Screenshot the options bar
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'wand-options-graduated.png') });
@@ -244,23 +244,23 @@ test.describe('Graduated Magic Wand', () => {
       }
       s.updateLayerPixelData(id, img);
     });
-    await page.waitForTimeout(300);
+    await settled(page);
 
     // 1. Binary wand (graduated OFF) at tolerance 80 — wand clicks top-centre
     await page.keyboard.press('w');
-    await page.waitForTimeout(100);
+    await settled(page);
 
     // Set tolerance to 80 via the options bar
     const toleranceInput = page.locator('role=toolbar >> [aria-label="Tolerance value"]').first();
     await toleranceInput.fill('80');
     await toleranceInput.press('Enter');
-    await page.waitForTimeout(100);
+    await settled(page);
 
     // Ensure graduated is OFF
     const graduatedCheckbox = page.locator('label:has-text("Graduated") input[type="checkbox"]');
     if (await graduatedCheckbox.isChecked()) {
       await graduatedCheckbox.click();
-      await page.waitForTimeout(100);
+      await settled(page);
     }
 
     // Click at (50, 5) — near the top, pure red [255,0,0]
@@ -288,7 +288,7 @@ test.describe('Graduated Magic Wand', () => {
 
     // 2. Graduated wand (graduated ON) — same click position, same tolerance
     await graduatedCheckbox.click();
-    await page.waitForTimeout(100);
+    await settled(page);
     await expect(graduatedCheckbox).toBeChecked();
 
     await wandClick(page, 50, 5);

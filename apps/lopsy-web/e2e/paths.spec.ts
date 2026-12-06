@@ -2,6 +2,7 @@ import { test, expect, type Page } from './fixtures';
 import type { ReadLayerInDocument } from './fixtures';
 import * as path from 'path';
 import { fileURLToPath } from 'url';
+import { gestureSettled, settled } from './helpers';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -63,7 +64,7 @@ async function docToScreen(page: Page, docX: number, docY: number) {
 async function clickAtDoc(page: Page, docX: number, docY: number) {
   const pos = await docToScreen(page, docX, docY);
   await page.mouse.click(pos.x, pos.y);
-  await page.waitForTimeout(100);
+  await gestureSettled(page);
 }
 
 async function getPathsState(page: Page) {
@@ -252,7 +253,7 @@ async function openPathsPanel(page: Page) {
       state.togglePanel('paths');
     }
   });
-  await page.waitForTimeout(100);
+  await settled(page);
 }
 
 async function selectPathInPanel(page: Page, pathId: string) {
@@ -265,7 +266,7 @@ async function selectPathInPanel(page: Page, pathId: string) {
     },
     pathId,
   );
-  await page.waitForTimeout(100);
+  await settled(page);
 }
 
 async function deselectPath(page: Page) {
@@ -275,7 +276,7 @@ async function deselectPath(page: Page) {
     };
     store.getState().selectPath(null);
   });
-  await page.waitForTimeout(100);
+  await settled(page);
 }
 
 async function triggerNotifyRender(page: Page) {
@@ -285,7 +286,7 @@ async function triggerNotifyRender(page: Page) {
     };
     store.getState().notifyRender();
   });
-  await page.waitForTimeout(200);
+  await settled(page);
 }
 
 /** Draw a closed triangle path at the given doc-space vertices. */
@@ -300,7 +301,7 @@ async function drawTrianglePath(
   await clickAtDoc(page, v3.x, v3.y);
   // Close by clicking near first point
   await clickAtDoc(page, v1.x, v1.y);
-  await page.waitForTimeout(200);
+  await settled(page);
 }
 
 /** Draw an open path (no close) with the given points, then press Enter. */
@@ -309,7 +310,7 @@ async function drawOpenPath(page: Page, points: Array<{ x: number; y: number }>)
     await clickAtDoc(page, pt.x, pt.y);
   }
   await page.keyboard.press('Enter');
-  await page.waitForTimeout(200);
+  await settled(page);
 }
 
 /**
@@ -333,7 +334,7 @@ async function createNewDocumentViaMenu(page: Page, width: number, height: numbe
 
   await modal.locator('button:has-text("Create")').click();
   await modal.waitFor({ state: 'hidden', timeout: 5_000 });
-  await page.waitForTimeout(300);
+  await settled(page);
 }
 
 // ---------------------------------------------------------------------------
@@ -351,7 +352,7 @@ test.beforeEach(async ({ page, isMobile }) => {
   await openPathsPanel(page);
   // Select pen tool
   await page.keyboard.press('p');
-  await page.waitForTimeout(100);
+  await settled(page);
 });
 
 // ===========================================================================
@@ -446,12 +447,12 @@ test.describe('Paths Panel', () => {
       };
       uiStore.getState().setStrokeModalPathId(edStore.getState().selectedPathId);
     });
-    await page.waitForTimeout(200);
+    await settled(page);
 
     // Confirm stroke with default settings
     const confirmBtn = page.locator('button', { hasText: 'Stroke' });
     await confirmBtn.click();
-    await page.waitForTimeout(300);
+    await settled(page);
 
     // Verify pixels exist along each edge of the triangle
     // Top edge midpoint
@@ -497,7 +498,7 @@ test.describe('Paths Panel', () => {
       };
       uiStore.getState().setStrokeModalPathId(edStore.getState().selectedPathId);
     });
-    await page.waitForTimeout(200);
+    await settled(page);
 
     // Set width to 20px
     const widthInput = page.locator('input[type="number"]');
@@ -505,7 +506,7 @@ test.describe('Paths Panel', () => {
 
     const confirmBtn = page.locator('button', { hasText: 'Stroke' });
     await confirmBtn.click();
-    await page.waitForTimeout(300);
+    await settled(page);
 
     const opaqueCount = await countOpaquePixels(page);
     expect(opaqueCount).toBeGreaterThan(500);
@@ -529,11 +530,11 @@ test.describe('Paths Panel', () => {
 
     const state = await getPathsState(page);
     await selectPathInPanel(page, state.paths[0]!.id);
-    await page.waitForTimeout(200);
+    await settled(page);
 
     // Ensure pen tool is active for edit mode
     await page.keyboard.press('p');
-    await page.waitForTimeout(100);
+    await settled(page);
 
     // Drag the first anchor
     const firstAnchor = state.paths[0]!.firstAnchor!;
@@ -548,7 +549,7 @@ test.describe('Paths Panel', () => {
     await page.mouse.down();
     await page.mouse.move(endScreen.x, endScreen.y, { steps: 5 });
     await page.mouse.up();
-    await page.waitForTimeout(200);
+    await gestureSettled(page);
 
     const stateAfter = await getPathsState(page);
     const movedAnchor = stateAfter.paths[0]!.firstAnchor!;
@@ -568,11 +569,11 @@ test.describe('Paths Panel', () => {
     await selectPathInPanel(page, state.paths[0]!.id);
 
     await page.keyboard.press('p');
-    await page.waitForTimeout(100);
+    await settled(page);
 
     // Click on the midpoint of the segment
     await clickAtDoc(page, 200, 200);
-    await page.waitForTimeout(200);
+    await settled(page);
 
     const stateAfter = await getPathsState(page);
     expect(stateAfter.paths[0]!.anchorCount).toBe(3);
@@ -619,10 +620,10 @@ test.describe('Paths Panel', () => {
 
     const state = await getPathsState(page);
     await selectPathInPanel(page, state.paths[0]!.id);
-    await page.waitForTimeout(200);
+    await settled(page);
 
     await page.keyboard.press('p');
-    await page.waitForTimeout(100);
+    await settled(page);
 
     // Verify anchor has no handles initially
     const anchorsBefore = await page.evaluate(() => {
@@ -659,7 +660,7 @@ test.describe('Paths Panel', () => {
     await page.mouse.move(endScreen.x, endScreen.y, { steps: 5 });
     await page.mouse.up();
     await page.keyboard.up('Meta');
-    await page.waitForTimeout(200);
+    await gestureSettled(page);
 
     // Verify handles were created symmetrically
     const anchorsAfter = await page.evaluate(() => {
@@ -709,9 +710,9 @@ test.describe('Paths Panel', () => {
 
     const state = await getPathsState(page);
     await selectPathInPanel(page, state.paths[0]!.id);
-    await page.waitForTimeout(200);
+    await settled(page);
     await page.keyboard.press('p');
-    await page.waitForTimeout(100);
+    await settled(page);
 
     const firstAnchor = state.paths[0]!.firstAnchor!;
 
@@ -724,7 +725,7 @@ test.describe('Paths Panel', () => {
     await page.mouse.move(dragTarget.x, dragTarget.y, { steps: 5 });
     await page.mouse.up();
     await page.keyboard.up('Meta');
-    await page.waitForTimeout(200);
+    await gestureSettled(page);
 
     // Verify handles exist
     const anchorsWithHandles = await page.evaluate(() => {
@@ -749,7 +750,7 @@ test.describe('Paths Panel', () => {
     await page.keyboard.down('Meta');
     await page.mouse.click(startScreen.x, startScreen.y);
     await page.keyboard.up('Meta');
-    await page.waitForTimeout(200);
+    await gestureSettled(page);
 
     // Verify handles are gone
     const anchorsReverted = await page.evaluate(() => {
@@ -777,10 +778,10 @@ test.describe('Paths Panel', () => {
   test('escape discards uncommitted path', async ({ page }) => {
     await clickAtDoc(page, 100, 100);
     await clickAtDoc(page, 200, 200);
-    await page.waitForTimeout(100);
+    await settled(page);
 
     await page.keyboard.press('Escape');
-    await page.waitForTimeout(200);
+    await settled(page);
 
     const state = await getPathsState(page);
     expect(state.paths).toHaveLength(0);
@@ -793,7 +794,7 @@ test.describe('Paths Panel', () => {
     await clickAtDoc(page, 300, 300);
     await clickAtDoc(page, 500, 100);
     await page.locator('button[aria-label="Commit path"]').click();
-    await page.waitForTimeout(200);
+    await settled(page);
 
     const before = await getPathsState(page);
     expect(before.paths).toHaveLength(1);
@@ -816,7 +817,7 @@ test.describe('Paths Panel', () => {
     // The Text tool's Path dropdown must not offer the stale path — with
     // zero paths, the whole control is omitted from the options bar.
     await page.keyboard.press('t');
-    await page.waitForTimeout(100);
+    await settled(page);
     await expect(page.locator('select[aria-label="Text path"]')).toHaveCount(0);
 
     // The old path must not be drawn as an overlay on the new canvas.

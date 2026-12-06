@@ -6,6 +6,8 @@ import {
   addLayer,
   selectTool,
   setForegroundColor,
+  gestureSettled,
+  settled,
 } from './helpers';
 
 /**
@@ -98,13 +100,13 @@ async function dragDoc(page: Page, x0: number, y0: number, x1: number, y1: numbe
   await page.mouse.move(b.x, b.y, { steps: 12 });
   await page.mouse.up();
   if (modifier) await page.keyboard.up(modifier);
-  await page.waitForTimeout(250);
+  await gestureSettled(page);
 }
 
 async function editFill(page: Page): Promise<void> {
   await page.locator('nav[aria-label="Application menu"]').getByRole('button', { name: 'Edit', exact: true }).click();
   await page.locator('[role="menu"][aria-label="Edit"]').getByRole('menuitem', { name: /^Fill(\s*⇧F5)?$/ }).click();
-  await page.waitForTimeout(200);
+  await settled(page);
 }
 
 test.describe('Moving a layer-alpha selection frames all the moved pixels (#1801)', () => {
@@ -114,7 +116,7 @@ test.describe('Moving a layer-alpha selection frames all the moved pixels (#1801
     await waitForStore(page);
     await createDocument(page, 800, 600, false);
     await page.waitForSelector('[data-testid="canvas-container"]');
-    await page.waitForTimeout(300);
+    await settled(page);
   });
 
   test('the box frames the whole disc after the drag and a corner scale keeps it in one piece', async ({ page }) => {
@@ -124,7 +126,7 @@ test.describe('Moving a layer-alpha selection frames all the moved pixels (#1801
     await dragDoc(page, 300, 200, 500, 400);
     await editFill(page);
     await page.keyboard.press('Control+d');
-    await page.waitForTimeout(150);
+    await settled(page);
     const drawn = await opaqueBounds(page, layerId);
 
     // Push the disc half off the left edge.
@@ -137,7 +139,7 @@ test.describe('Moving a layer-alpha selection frames all the moved pixels (#1801
     // ⌘-click the thumbnail: the selection is the disc's on-canvas half.
     await page.locator(`[data-layer-id="${layerId}"]`).locator('[class*="thumbnail"]').first()
       .click({ modifiers: ['ControlOrMeta'] });
-    await page.waitForTimeout(300);
+    await settled(page);
     const clicked = await selectionFrames(page);
     expect(clicked.selection!.x).toBe(0);
     expect(clicked.selection!.width).toBeLessThanOrEqual(hanging.maxX + 1);
@@ -166,9 +168,9 @@ test.describe('Moving a layer-alpha selection frames all the moved pixels (#1801
     const top = framed.box!.y;
     await dragDoc(page, right, top, right + 60, top - 60, 'Control');
     await page.keyboard.press('Enter');
-    await page.waitForTimeout(300);
+    await settled(page);
     await page.keyboard.press('Control+d');
-    await page.waitForTimeout(300);
+    await settled(page);
 
     const scaled = await opaqueBounds(page, layerId);
     await page.screenshot({ path: 'e2e/screenshots/layer-alpha-move-box-off-canvas-1801-scaled.png' });

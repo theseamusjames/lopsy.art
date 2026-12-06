@@ -12,6 +12,8 @@ import {
   setForegroundColor,
   docToScreen,
   getEditorState,
+  gestureSettled,
+  settled,
 } from './helpers';
 
 async function dragMarquee(page: Page, x0: number, y0: number, x1: number, y1: number): Promise<void> {
@@ -21,7 +23,7 @@ async function dragMarquee(page: Page, x0: number, y0: number, x1: number, y1: n
   await page.mouse.down();
   await page.mouse.move(end.x, end.y, { steps: 6 });
   await page.mouse.up();
-  await page.waitForTimeout(100);
+  await gestureSettled(page);
 }
 
 async function fillRect(page: Page, x0: number, y0: number, x1: number, y1: number, rgb: [number, number, number]): Promise<void> {
@@ -30,9 +32,9 @@ async function fillRect(page: Page, x0: number, y0: number, x1: number, y1: numb
   await setForegroundColor(page, ...rgb);
   await page.click('button:has-text("Edit")');
   await page.getByRole('menuitem', { name: 'Fill', exact: true }).click();
-  await page.waitForTimeout(100);
+  await settled(page);
   await page.keyboard.press('Control+d');
-  await page.waitForTimeout(100);
+  await settled(page);
 }
 
 /** Composited (on-screen) colour at a document point, at the current viewport. */
@@ -75,7 +77,7 @@ test.describe('Group compositing and controls', () => {
     await page.goto('/');
     await waitForStore(page);
     await createDocument(page, 800, 600, false);
-    await page.waitForTimeout(300);
+    await settled(page);
   });
 
   test('#1029 a Normal group at 40% opacity renders its children at 40%', async ({ page }) => {
@@ -90,7 +92,7 @@ test.describe('Group compositing and controls', () => {
     await row.locator('button[aria-label^="Opacity"]').click();
     await page.locator('input[type="range"][aria-label="Group opacity"]').fill('40');
     await page.keyboard.press('Escape');
-    await page.waitForTimeout(200);
+    await settled(page);
     expect((await layerById(page, groupId)).opacity).toBeCloseTo(0.4, 2);
 
     // 40% green over white: 255 + 0.4 * (c - 255).
@@ -117,20 +119,20 @@ test.describe('Group compositing and controls', () => {
     await expect(select.locator('option[value="pass-through"]')).toHaveCount(1);
 
     await select.selectOption('multiply');
-    await page.waitForTimeout(200);
+    await settled(page);
     expect((await layerById(page, groupId)).blendMode).toBe('multiply');
     // Red multiplied with blue is black; red over white stays red.
     expectNear(await compositeAt(page, 325, 250), [0, 0, 0]);
     expectNear(await compositeAt(page, 500, 250), [255, 0, 0]);
 
     await select.selectOption('pass-through');
-    await page.waitForTimeout(200);
+    await settled(page);
     expect((await layerById(page, groupId)).blendMode).toBe('pass-through');
     expectNear(await compositeAt(page, 325, 250), [255, 0, 0]);
 
     // Undo restores the previous mode.
     await page.keyboard.press('Control+z');
-    await page.waitForTimeout(200);
+    await settled(page);
     expect((await layerById(page, groupId)).blendMode).toBe('multiply');
   });
 
@@ -148,7 +150,7 @@ test.describe('Group compositing and controls', () => {
     await page.locator(`[data-layer-id="${layer5}"]`).click({ modifiers: ['Shift'] });
     await page.click('button:has-text("Layer")');
     await page.getByRole('menuitem', { name: /^Group Layers/ }).click();
-    await page.waitForTimeout(200);
+    await settled(page);
     const innerGroup = await activeLayerId(page);
     expect((await layerById(page, innerGroup)).children).toEqual([layer4, layer5]);
 
@@ -160,7 +162,7 @@ test.describe('Group compositing and controls', () => {
 
     await page.click('button:has-text("Layer")');
     await page.getByRole('menuitem', { name: /^Group Layers/ }).click();
-    await page.waitForTimeout(200);
+    await settled(page);
 
     const outerGroup = await activeLayerId(page);
     expect((await layerById(page, outerGroup)).children).toEqual([layer1, innerGroup]);

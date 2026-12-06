@@ -2,7 +2,7 @@
 // pixels and text but left vector paths and guides at their old document
 // coordinates, off the moved artwork.
 import { test, expect, type Page } from './fixtures';
-import { createDocument, docToScreen, getEditorState, redo, undo, waitForStore } from './helpers';
+import { createDocument, docToScreen, getEditorState, redo, undo, waitForStore, gestureSettled, settled } from './helpers';
 
 interface PathSnap {
   anchors: Array<{ point: { x: number; y: number } }>;
@@ -50,13 +50,13 @@ function expectPointsAt(
 async function clickDoc(page: Page, x: number, y: number): Promise<void> {
   const p = await docToScreen(page, x, y);
   await page.mouse.click(p.x, p.y);
-  await page.waitForTimeout(120);
+  await gestureSettled(page);
 }
 
 async function menu(page: Page, top: string, item: RegExp): Promise<void> {
   await page.locator('nav[aria-label="Application menu"]').getByRole('button', { name: top, exact: true }).click();
   await page.locator(`[role="menu"][aria-label="${top}"]`).getByRole('menuitem', { name: item }).first().click();
-  await page.waitForTimeout(300);
+  await settled(page);
 }
 
 async function containerRect(page: Page): Promise<{ left: number; top: number }> {
@@ -70,9 +70,9 @@ async function containerRect(page: Page): Promise<{ left: number; top: number }>
 async function addGuides(page: Page, vx: number, hy: number): Promise<void> {
   const rect = await containerRect(page);
   await page.mouse.click((await docToScreen(page, vx, 0)).x, rect.top + 6);
-  await page.waitForTimeout(150);
+  await gestureSettled(page);
   await page.mouse.click(rect.left + 6, (await docToScreen(page, 0, hy)).y);
-  await page.waitForTimeout(150);
+  await gestureSettled(page);
 }
 
 interface Setup {
@@ -95,7 +95,7 @@ async function setUp(page: Page): Promise<Setup> {
   await clickDoc(page, 200, 300);
   await clickDoc(page, 600, 300);
   await page.locator('[aria-label="Commit path"]').click();
-  await page.waitForTimeout(200);
+  await settled(page);
   // Pointer coordinates can land a doc pixel short; later checks compare
   // against where the clicks actually landed.
   const anchors = anchorPoints(await readPaths(page));
@@ -132,7 +132,7 @@ test.describe('#1598 — canvas offsets move paths and guides', () => {
     await dialog.getByLabel('Border width (px)').fill('100');
     await dialog.getByLabel('Expand canvas').check();
     await dialog.getByRole('button', { name: 'Apply' }).click();
-    await page.waitForTimeout(300);
+    await settled(page);
     await page.screenshot({ path: 'e2e/screenshots/canvas-offset-overlays-border.png' });
 
     const doc = (await getEditorState(page)).document;
@@ -143,12 +143,12 @@ test.describe('#1598 — canvas offsets move paths and guides', () => {
 
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
     await undo(page);
-    await page.waitForTimeout(200);
+    await settled(page);
     expect((await getEditorState(page)).document.width).toBe(800);
     await expectOverlays(page, before.guides, before.anchors);
 
     await redo(page);
-    await page.waitForTimeout(200);
+    await settled(page);
     expect((await getEditorState(page)).document.width).toBe(1000);
     await expectOverlays(page, afterGuides, afterAnchors);
   });
@@ -162,7 +162,7 @@ test.describe('#1598 — canvas offsets move paths and guides', () => {
     await dialog.locator('input[type="number"]').first().fill('1000');
     await dialog.locator('input[type="number"]').nth(1).fill('800');
     await dialog.getByRole('button', { name: 'Apply' }).click();
-    await page.waitForTimeout(300);
+    await settled(page);
 
     const doc = (await getEditorState(page)).document;
     expect([doc.width, doc.height]).toEqual([1000, 800]);
@@ -170,7 +170,7 @@ test.describe('#1598 — canvas offsets move paths and guides', () => {
 
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
     await undo(page);
-    await page.waitForTimeout(200);
+    await settled(page);
     await expectOverlays(page, before.guides, before.anchors);
   });
 
@@ -184,7 +184,7 @@ test.describe('#1598 — canvas offsets move paths and guides', () => {
     await page.mouse.down();
     await page.mouse.move(b.x, b.y, { steps: 10 });
     await page.mouse.up();
-    await page.waitForTimeout(200);
+    await gestureSettled(page);
 
     // The marquee may land a doc pixel off; crop from where it landed.
     const bounds = await page.evaluate(() => {
@@ -210,7 +210,7 @@ test.describe('#1598 — canvas offsets move paths and guides', () => {
 
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
     await undo(page);
-    await page.waitForTimeout(200);
+    await settled(page);
     expect((await getEditorState(page)).document.width).toBe(800);
     await expectOverlays(page, before.guides, before.anchors);
   });

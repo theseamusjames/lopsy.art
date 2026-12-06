@@ -1,5 +1,6 @@
 import { test, expect, type Page } from './fixtures';
 import type { ReadLayerInDocument } from './fixtures';
+import { gestureSettled, settled } from './helpers';
 
 // Helper: access the editor store from the page context
 async function getEditorState(page: Page) {
@@ -159,7 +160,7 @@ test.describe('Free Transform', () => {
       await page.mouse.move(e.x, e.y);
     }
     await page.mouse.up();
-    await page.waitForTimeout(100);
+    await gestureSettled(page);
 
     // 2. Snapshot the layer pixels before any transforms
     const beforePixels = await snapshotLayerPixels(page);
@@ -173,7 +174,7 @@ test.describe('Free Transform', () => {
     await page.mouse.down();
     await page.mouse.move(selEnd.x, selEnd.y);
     await page.mouse.up();
-    await page.waitForTimeout(100);
+    await gestureSettled(page);
 
     const editorState = await getEditorState(page);
     expect(editorState.selection.active).toBe(true);
@@ -242,7 +243,7 @@ test.describe('Free Transform', () => {
         await page.mouse.move(screenPt.x, screenPt.y);
       }
       await page.mouse.up();
-      await page.waitForTimeout(50);
+      await gestureSettled(page);
 
       // After each rotation, pixel count must stay close (no clipping)
       const stepPixels = await countAllOpaquePixels(page);
@@ -254,7 +255,7 @@ test.describe('Free Transform', () => {
 
     // 5. Deselect (Escape) to commit the transform
     await page.keyboard.press('Escape');
-    await page.waitForTimeout(100);
+    await settled(page);
 
     // 7. After many rotations, pixel count should still be in the same ballpark
     // (interpolation across 6 rotations will shift some pixels, but should not
@@ -282,7 +283,7 @@ test.describe('Free Transform', () => {
       await page.mouse.move(e.x, e.y);
     }
     await page.mouse.up();
-    await page.waitForTimeout(200);
+    await gestureSettled(page);
 
     const initialPixels = await countAllOpaquePixels(page);
     expect(initialPixels).toBeGreaterThan(100);
@@ -295,7 +296,7 @@ test.describe('Free Transform', () => {
     await page.mouse.down();
     await page.mouse.move(selEnd.x, selEnd.y);
     await page.mouse.up();
-    await page.waitForTimeout(200);
+    await gestureSettled(page);
 
     const beforeSel = await getEditorState(page);
     expect(beforeSel.selection.active).toBe(true);
@@ -335,7 +336,7 @@ test.describe('Free Transform', () => {
     });
 
     expect(scaledBounds).not.toBeNull();
-    await page.waitForTimeout(100);
+    await settled(page);
 
     // After scaling up, should have MORE opaque pixels (stretched content)
     const afterScalePixels = await countAllOpaquePixels(page);
@@ -359,7 +360,7 @@ test.describe('Free Transform', () => {
       await page.mouse.move(e.x, e.y);
     }
     await page.mouse.up();
-    await page.waitForTimeout(100);
+    await gestureSettled(page);
 
     // Select the painted area with marquee
     await selectTool(page, 'm');
@@ -369,7 +370,7 @@ test.describe('Free Transform', () => {
     await page.mouse.down();
     await page.mouse.move(selEnd.x, selEnd.y);
     await page.mouse.up();
-    await page.waitForTimeout(100);
+    await gestureSettled(page);
 
     const beforeSel = await getEditorState(page);
     expect(beforeSel.selection.active).toBe(true);
@@ -390,7 +391,7 @@ test.describe('Free Transform', () => {
       );
     }
     await page.mouse.up();
-    await page.waitForTimeout(100);
+    await gestureSettled(page);
 
     // Selection bounds should have shifted by ~(100, 50)
     const afterSel = await getEditorState(page);
@@ -437,7 +438,7 @@ test.describe('Free Transform', () => {
       state.updateLayerPixelData(state.document.activeLayerId, imgData);
       state.notifyRender();
     });
-    await page.waitForTimeout(100);
+    await settled(page);
 
     // 2. Snapshot the filled canvas
     const beforePixels = await snapshotLayerPixels(page);
@@ -452,7 +453,7 @@ test.describe('Free Transform', () => {
     await page.mouse.down();
     await page.mouse.move(selEnd.x, selEnd.y);
     await page.mouse.up();
-    await page.waitForTimeout(100);
+    await gestureSettled(page);
 
     const sel = await getEditorState(page);
     expect(sel.selection.active).toBe(true);
@@ -471,7 +472,7 @@ test.describe('Free Transform', () => {
       );
     }
     await page.mouse.up();
-    await page.waitForTimeout(100);
+    await gestureSettled(page);
 
     // 5. Move the selection 100px back to the left
     const moveFrom2 = await docToScreen(page, 500, 300);
@@ -486,11 +487,11 @@ test.describe('Free Transform', () => {
       );
     }
     await page.mouse.up();
-    await page.waitForTimeout(100);
+    await gestureSettled(page);
 
     // 6. Deselect
     await page.keyboard.press('Escape');
-    await page.waitForTimeout(100);
+    await settled(page);
 
     // 7. Compare: canvas should be identical to the starting state
     const afterPixels = await snapshotLayerPixels(page);
@@ -526,7 +527,7 @@ test.describe('Free Transform', () => {
         state.updateLayerPixelData(state.document.activeLayerId, imgData);
         state.notifyRender();
       }, { r, g, b });
-      await page.waitForTimeout(50);
+      await settled(page);
     }
 
     // Helper: save a snapshot of a layer's pixels in the page context (reads from GPU)
@@ -593,7 +594,7 @@ test.describe('Free Transform', () => {
     // Helper: switch to a layer
     async function switchLayer(page: Page, layerId: string) {
       await page.locator(`[data-layer-id="${layerId}"]`).click();
-      await page.waitForTimeout(50);
+      await settled(page);
     }
 
     // Helper: drag a marquee selection
@@ -605,7 +606,7 @@ test.describe('Free Transform', () => {
       await page.mouse.down();
       await page.mouse.move(end.x, end.y);
       await page.mouse.up();
-      await page.waitForTimeout(100);
+      await gestureSettled(page);
     }
 
     // Helper: move selection by (dx, dy) in doc coords
@@ -623,7 +624,7 @@ test.describe('Free Transform', () => {
         );
       }
       await page.mouse.up();
-      await page.waitForTimeout(100);
+      await gestureSettled(page);
     }
 
     // Helper: rotate selection by a given angle via the rotation handle
@@ -682,7 +683,7 @@ test.describe('Free Transform', () => {
         await page.mouse.move(screenPt.x, screenPt.y);
       }
       await page.mouse.up();
-      await page.waitForTimeout(50);
+      await gestureSettled(page);
     }
 
     // --- Setup: Layer 1 (red), Layer 2 (blue) ---
@@ -709,7 +710,7 @@ test.describe('Free Transform', () => {
     await moveSelection(page, 400, 300, 500, 300);
     await moveSelection(page, 500, 300, 400, 300);
     await page.keyboard.press('Escape');
-    await page.waitForTimeout(100);
+    await settled(page);
 
     // Layer 2 should be identical after round-trip move
     const layer2AfterMove = await compareToSnapshot(page, layer2Id, 'layer2_before');
@@ -727,7 +728,7 @@ test.describe('Free Transform', () => {
     await rotateSelection(page, Math.PI / 2);  // 90° clockwise
     await rotateSelection(page, -Math.PI / 2); // 90° counter-clockwise
     await page.keyboard.press('Escape');
-    await page.waitForTimeout(100);
+    await settled(page);
 
     // Layer 1 should be very close after rotation round-trip
     const layer1AfterRotate = await compareToSnapshot(page, layer1Id, 'layer1_before');
@@ -747,7 +748,7 @@ test.describe('Free Transform', () => {
     await moveSelection(page, 200, 200, 300, 200); // move right
     await moveSelection(page, 300, 200, 200, 200); // move back
     await page.keyboard.press('Escape');
-    await page.waitForTimeout(100);
+    await settled(page);
 
     // Switch to Layer 1, make a different selection and round-trip it
     await switchLayer(page, layer1Id);
@@ -755,7 +756,7 @@ test.describe('Free Transform', () => {
     await moveSelection(page, 500, 400, 500, 300); // move up
     await moveSelection(page, 500, 300, 500, 400); // move back
     await page.keyboard.press('Escape');
-    await page.waitForTimeout(100);
+    await settled(page);
 
     // Both layers should be identical to originals after round-trip moves
     const layer1Final = await compareToSnapshot(page, layer1Id, 'layer1_before');
@@ -790,7 +791,7 @@ test.describe('Free Transform', () => {
       state.updateLayerPixelData(state.document.activeLayerId, imgData);
       state.notifyRender();
     });
-    await page.waitForTimeout(100);
+    await settled(page);
 
     // 2. Create a new layer
     const layer2Id = await page.evaluate(() => {
@@ -842,7 +843,7 @@ test.describe('Free Transform', () => {
       state.updateLayerPixelData(layerId, imgData);
       state.notifyRender();
     }, layer2Id);
-    await page.waitForTimeout(100);
+    await settled(page);
 
     // 4. Select only the horizontal bar portion (not the vertical part)
     await selectTool(page, 'm');
@@ -852,7 +853,7 @@ test.describe('Free Transform', () => {
     await page.mouse.down();
     await page.mouse.move(selEnd.x, selEnd.y);
     await page.mouse.up();
-    await page.waitForTimeout(100);
+    await gestureSettled(page);
 
     const sel = await getEditorState(page);
     expect(sel.selection.active).toBe(true);
@@ -871,12 +872,12 @@ test.describe('Free Transform', () => {
       );
     }
     await page.mouse.up();
-    await page.waitForTimeout(100);
+    await gestureSettled(page);
 
     // 6. Rotate the selection 90 degrees
     //    Selection tools only support scaling, so use the move tool for rotation
     await selectTool(page, 'v');
-    await page.waitForTimeout(50);
+    await settled(page);
 
     const handleInfo = await page.evaluate(() => {
       const uiStore = (window as unknown as Record<string, unknown>).__uiStore as {
@@ -934,7 +935,7 @@ test.describe('Free Transform', () => {
       await page.mouse.move(screenPt.x, screenPt.y);
     }
     await page.mouse.up();
-    await page.waitForTimeout(100);
+    await gestureSettled(page);
 
     // 7. Check via composited canvas: the canvas should still have content
     // and the transform should have been applied (rotation is non-zero)
@@ -990,7 +991,7 @@ test.describe('Free Transform', () => {
       state.updateLayerPixelData(state.document.activeLayerId, imgData);
       state.notifyRender();
     });
-    await page.waitForTimeout(100);
+    await settled(page);
 
     // Select the bar
     await selectTool(page, 'm');
@@ -1000,7 +1001,7 @@ test.describe('Free Transform', () => {
     await page.mouse.down();
     await page.mouse.move(e1.x, e1.y);
     await page.mouse.up();
-    await page.waitForTimeout(100);
+    await gestureSettled(page);
 
     // 1. Move selection 50px right
     await selectTool(page, 'v');
@@ -1015,11 +1016,11 @@ test.describe('Free Transform', () => {
       );
     }
     await page.mouse.up();
-    await page.waitForTimeout(100);
+    await gestureSettled(page);
 
     // 2. Rotate 90° — need to switch to marquee for handle access
     await selectTool(page, 'm');
-    await page.waitForTimeout(50);
+    await settled(page);
 
     const handleInfo = await page.evaluate(() => {
       const uiStore = (window as unknown as Record<string, unknown>).__uiStore as {
@@ -1069,7 +1070,7 @@ test.describe('Free Transform', () => {
       await page.mouse.move(sp.x, sp.y);
     }
     await page.mouse.up();
-    await page.waitForTimeout(100);
+    await gestureSettled(page);
 
     // Snapshot after rotate
     const afterRotate = await snapshotLayerPixels(page);
@@ -1088,7 +1089,7 @@ test.describe('Free Transform', () => {
       );
     }
     await page.mouse.up();
-    await page.waitForTimeout(100);
+    await gestureSettled(page);
 
     // After the second move, pixel data should be similar to afterRotate
     // (just shifted, not snapped back to pre-rotation)
@@ -1147,7 +1148,7 @@ test.describe('Free Transform', () => {
       state.updateLayerPixelData(state.document.activeLayerId, imgData);
       state.notifyRender();
     });
-    await page.waitForTimeout(100);
+    await settled(page);
 
     // 2. Select the RED block with the marquee tool
     await selectTool(page, 'm');
@@ -1157,7 +1158,7 @@ test.describe('Free Transform', () => {
     await page.mouse.down();
     await page.mouse.move(selEnd.x, selEnd.y);
     await page.mouse.up();
-    await page.waitForTimeout(100);
+    await gestureSettled(page);
 
     const sel = await getEditorState(page);
     expect(sel.selection.active).toBe(true);
@@ -1176,12 +1177,12 @@ test.describe('Free Transform', () => {
       );
     }
     await page.mouse.up();
-    await page.waitForTimeout(100);
+    await gestureSettled(page);
 
     // 4. Verify the composited canvas shows content after the move
     //    The red block (100x100) moved from x:350-450 to x:500-600,
     //    so it now overlaps the blue block.
-    await page.waitForTimeout(100);
+    await settled(page);
     const beforeRotateSnap = await page.evaluate(async () => {
       const readFn = (window as unknown as Record<string, unknown>).__readCompositedPixels as
         () => Promise<{ width: number; height: number; pixels: number[] } | null>;
@@ -1251,7 +1252,7 @@ test.describe('Free Transform', () => {
       await page.mouse.move(sp.x, sp.y);
     }
     await page.mouse.up();
-    await page.waitForTimeout(100);
+    await gestureSettled(page);
 
     // 6. Check: the transform was applied and the composited canvas still has content.
     //    Verify the rotation state is set (45 degrees).

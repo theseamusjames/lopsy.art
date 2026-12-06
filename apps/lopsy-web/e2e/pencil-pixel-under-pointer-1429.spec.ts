@@ -1,5 +1,5 @@
 import { test, expect, type Page } from './fixtures';
-import { addLayer, createDocument, docToScreen, selectTool, setForegroundColor, setToolOption, waitForStore } from './helpers';
+import { addLayer, createDocument, docToScreen, selectTool, setForegroundColor, setToolOption, waitForStore, gestureSettled, settled } from './helpers';
 
 // #1429: pointer positions are rounded to the nearest integer, so a Pencil
 // click in the right or bottom half of a pixel painted the pixel to the
@@ -32,10 +32,10 @@ async function zoomIn(page: Page): Promise<void> {
   await page.keyboard.down('Control');
   for (let i = 0; i < 12; i++) {
     await page.mouse.wheel(0, -120);
-    await page.waitForTimeout(40);
+    await settled(page);
   }
   await page.keyboard.up('Control');
-  await page.waitForTimeout(200);
+  await settled(page);
 }
 
 async function viewportZoom(page: Page): Promise<number> {
@@ -54,7 +54,7 @@ async function clickDoc(page: Page, x: number, y: number, isShift = false): Prom
   await page.mouse.down();
   await page.mouse.up();
   if (isShift) await page.keyboard.up('Shift');
-  await page.waitForTimeout(100);
+  await gestureSettled(page);
 }
 
 test.describe('Pencil paints the pixel under the pointer (#1429)', () => {

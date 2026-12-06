@@ -2,6 +2,7 @@ import { test, expect, type Page } from './fixtures';
 import type { ReadLayerInDocument } from './fixtures';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { gestureSettled, settled, waitForCondition } from './helpers';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -25,7 +26,15 @@ async function createDocument(page: Page, width = 400, height = 400, transparent
     },
     { w: width, h: height, t: transparent },
   );
-  await page.waitForTimeout(500);
+  // The first frame of a new document pushes its New Document history entry.
+  await waitForCondition(page, 'the new document to render its first frame', () => {
+    const store = (window as unknown as Record<string, unknown>).__editorStore as {
+      getState: () => { document: { layers: unknown[] }; undoStack: unknown[] };
+    };
+    const s = store.getState();
+    return s.document.layers.length > 0 && s.undoStack.length > 0;
+  });
+  await settled(page);
 }
 
 async function fitToView(page: Page) {
@@ -35,7 +44,7 @@ async function fitToView(page: Page) {
     };
     store.getState().fitToView();
   });
-  await page.waitForTimeout(300);
+  await settled(page);
 }
 
 async function setActiveTool(page: Page, tool: string) {
@@ -45,7 +54,7 @@ async function setActiveTool(page: Page, tool: string) {
     };
     ui.getState().setActiveTool(t);
   }, tool);
-  await page.waitForTimeout(100);
+  await settled(page);
 }
 
 async function readPixel(page: Page, x: number, y: number) {
@@ -136,7 +145,7 @@ async function getDocToScreenMapper(page: Page) {
 async function activateMeshWarp(page: Page) {
   await setActiveTool(page, 'move');
   await page.locator('button:has-text("Mesh Warp")').click();
-  await page.waitForTimeout(200);
+  await settled(page);
   // Confirm session is active in the store
   const active = await page.evaluate(() => {
     const ui = (window as unknown as Record<string, unknown>).__uiStore as {
@@ -156,9 +165,9 @@ test.describe('Mesh Warp Inline Overlay', () => {
   test('drag a grid handle on the canvas warps the layer pixels', async ({ page }) => {
     await createDocument(page, 400, 400, true);
     await paintRedBlueSplit(page);
-    await page.waitForTimeout(300);
+    await settled(page);
     await fitToView(page);
-    await page.waitForTimeout(300);
+    await settled(page);
 
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'mesh-warp-before.png') });
 
@@ -186,7 +195,7 @@ test.describe('Mesh Warp Inline Overlay', () => {
     await page.mouse.down();
     await page.mouse.move(handleEnd.x, handleEnd.y, { steps: 12 });
     await page.mouse.up();
-    await page.waitForTimeout(150);
+    await gestureSettled(page);
 
     // Drag a second handle the opposite direction for asymmetry.
     const handle2Start = docToScreen(400 * (1 / 3), 400 * (2 / 3));
@@ -195,12 +204,12 @@ test.describe('Mesh Warp Inline Overlay', () => {
     await page.mouse.down();
     await page.mouse.move(handle2End.x, handle2End.y, { steps: 12 });
     await page.mouse.up();
-    await page.waitForTimeout(150);
+    await gestureSettled(page);
 
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'mesh-warp-dragging.png') });
 
     await page.locator('button:has-text("Apply")').click();
-    await page.waitForTimeout(400);
+    await settled(page);
 
     // After applying, the inline session is cleared.
     const sessionAfter = await page.evaluate(() => {
@@ -251,12 +260,12 @@ test.describe('Mesh Warp Inline Overlay', () => {
   test('applying an untouched grid does not shift the layer', async ({ page }) => {
     await createDocument(page, 400, 400, true);
     await paintRedBlueSplit(page);
-    await page.waitForTimeout(300);
+    await settled(page);
     await fitToView(page);
 
     await activateMeshWarp(page);
     await page.locator('button:has-text("Apply")').click();
-    await page.waitForTimeout(400);
+    await settled(page);
 
     // #909: a zero displacement used to decode as a small positive offset,
     // shifting content down/right and leaving a transparent strip at the
@@ -273,7 +282,7 @@ test.describe('Mesh Warp Inline Overlay', () => {
   test('cancel restores the original layer and clears the session', async ({ page }) => {
     await createDocument(page, 400, 400, true);
     await paintRedBlueSplit(page);
-    await page.waitForTimeout(300);
+    await settled(page);
     await fitToView(page);
 
     await activateMeshWarp(page);
@@ -281,7 +290,7 @@ test.describe('Mesh Warp Inline Overlay', () => {
     const cancelBtn = page.locator('button:has-text("Cancel")');
     await expect(cancelBtn).toBeVisible({ timeout: 2000 });
     await cancelBtn.click();
-    await page.waitForTimeout(200);
+    await settled(page);
 
     const session = await page.evaluate(() => {
       const ui = (window as unknown as Record<string, unknown>).__uiStore as {
@@ -301,7 +310,7 @@ test.describe('Mesh Warp Inline Overlay', () => {
   test('mesh bounds match selection bounding box when activated with a marquee', async ({ page }) => {
     await createDocument(page, 400, 400, true);
     await paintRedBlueSplit(page);
-    await page.waitForTimeout(300);
+    await settled(page);
     await fitToView(page);
 
     // Programmatically create a rectangular selection over a sub-region.
@@ -351,7 +360,7 @@ test.describe('Mesh Warp Inline Overlay', () => {
   test('reset returns the grid to identity', async ({ page }) => {
     await createDocument(page, 400, 400, true);
     await paintRedBlueSplit(page);
-    await page.waitForTimeout(300);
+    await settled(page);
     await fitToView(page);
 
     await activateMeshWarp(page);
@@ -364,7 +373,7 @@ test.describe('Mesh Warp Inline Overlay', () => {
     await page.mouse.down();
     await page.mouse.move(handleEnd.x, handleEnd.y, { steps: 8 });
     await page.mouse.up();
-    await page.waitForTimeout(100);
+    await gestureSettled(page);
 
     const draggedGrid = await page.evaluate(() => {
       const ui = (window as unknown as Record<string, unknown>).__uiStore as {
@@ -385,7 +394,7 @@ test.describe('Mesh Warp Inline Overlay', () => {
     expect(anyMoved).toBe(true);
 
     await page.locator('button:has-text("Reset")').click();
-    await page.waitForTimeout(100);
+    await settled(page);
 
     const resetGrid = await page.evaluate(() => {
       const ui = (window as unknown as Record<string, unknown>).__uiStore as {

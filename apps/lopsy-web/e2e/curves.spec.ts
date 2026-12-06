@@ -1,5 +1,5 @@
 import { test, expect, type Page } from './fixtures';
-import { waitForStore, createDocument, drawRect, openGroupEffectsPanel, addAdjustment, getRootGroupId, setGroupBlendMode } from './helpers';
+import { waitForStore, createDocument, drawRect, openGroupEffectsPanel, addAdjustment, getRootGroupId, setGroupBlendMode, settled } from './helpers';
 
 interface PixelSnap {
   width: number;
@@ -104,12 +104,12 @@ test.describe('Curves adjustment', () => {
     await page.goto('/');
     await waitForStore(page);
     await createDocument(page, 100, 100, false);
-    await page.waitForTimeout(300);
+    await settled(page);
   });
 
   test('inverting the master curve flips midtones in the live composite', async ({ page }) => {
     await drawRect(page, 0, 0, 100, 100, { r: 100, g: 100, b: 100 });
-    await page.waitForTimeout(200);
+    await settled(page);
 
     const before = await readCompositedAtDoc(page, 50, 50);
     expect(before.r).toBeGreaterThan(95);
@@ -124,7 +124,7 @@ test.describe('Curves adjustment', () => {
       g: [{ x: 0, y: 0 }, { x: 1, y: 1 }],
       b: [{ x: 0, y: 0 }, { x: 1, y: 1 }],
     });
-    await page.waitForTimeout(200);
+    await settled(page);
 
     const after = await readCompositedAtDoc(page, 50, 50);
     expect(after.r, 'inverted gray midtone should be ≈ 255 - 100').toBeGreaterThan(140);
@@ -133,7 +133,7 @@ test.describe('Curves adjustment', () => {
 
   test('per-channel curve crushes only the targeted channel', async ({ page }) => {
     await drawRect(page, 0, 0, 100, 100, { r: 200, g: 200, b: 50 });
-    await page.waitForTimeout(200);
+    await settled(page);
 
     await page.screenshot({
       path: 'test-results/screenshots/curves-before.png',
@@ -148,7 +148,7 @@ test.describe('Curves adjustment', () => {
       g: [{ x: 0, y: 0 }, { x: 1, y: 1 }],
       b: [{ x: 0, y: 0 }, { x: 1, y: 1 }],
     });
-    await page.waitForTimeout(200);
+    await settled(page);
 
     const px = await readCompositedAtDoc(page, 50, 50);
     expect(px.r, 'red channel should be crushed to 0').toBeLessThan(10);
@@ -183,7 +183,7 @@ test.describe('Curves adjustment', () => {
       }
       store.getState().updateLayerPixelData(state.document.activeLayerId, data);
     });
-    await page.waitForTimeout(300);
+    await settled(page);
 
     await page.screenshot({
       path: 'test-results/screenshots/curves-gradient-before.png',
@@ -203,7 +203,7 @@ test.describe('Curves adjustment', () => {
       g: [{ x: 0, y: 0 }, { x: 1, y: 1 }],
       b: [{ x: 0, y: 0 }, { x: 1, y: 1 }],
     });
-    await page.waitForTimeout(200);
+    await settled(page);
 
     await page.screenshot({
       path: 'test-results/screenshots/curves-gradient-s-curve.png',
@@ -218,7 +218,7 @@ test.describe('Curves adjustment', () => {
 
   test('clearing curves restores the original pixels', async ({ page }) => {
     await drawRect(page, 0, 0, 100, 100, { r: 100, g: 100, b: 100 });
-    await page.waitForTimeout(200);
+    await settled(page);
 
     const groupId = await getRootGroupId(page);
 
@@ -228,7 +228,7 @@ test.describe('Curves adjustment', () => {
       g: [{ x: 0, y: 0 }, { x: 1, y: 1 }],
       b: [{ x: 0, y: 0 }, { x: 1, y: 1 }],
     });
-    await page.waitForTimeout(150);
+    await settled(page);
 
     // Click the Reset button in the curves editor UI to restore identity.
     const drawer = page.getByTestId('effects-drawer');
@@ -244,7 +244,7 @@ test.describe('Curves adjustment', () => {
         b: [{ x: 0, y: 0 }, { x: 1, y: 1 }],
       });
     }
-    await page.waitForTimeout(200);
+    await settled(page);
 
     const px = await readCompositedAtDoc(page, 50, 50);
     expect(px.r).toBeGreaterThan(95);

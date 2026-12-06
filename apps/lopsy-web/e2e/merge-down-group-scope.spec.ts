@@ -11,7 +11,7 @@
  * merge-down.ts.
  */
 import { test, expect, type Page } from './fixtures';
-import { waitForStore, createDocument, drawRect, getEditorState, getPixelAt } from './helpers';
+import { waitForStore, createDocument, drawRect, getEditorState, getPixelAt, settled } from './helpers';
 
 const isMac = process.platform === 'darwin';
 const mod = isMac ? 'Meta' : 'Control';
@@ -54,14 +54,14 @@ test.describe('Merge Down — refused out of a group (#920)', () => {
 
   test('bottom child of a hidden group cannot Merge Down into the layer below the group', async ({ page }) => {
     await createDocument(page, 400, 300, false);
-    await page.waitForTimeout(300);
+    await settled(page);
 
     // "Layer 1" — a plain red-filled raster layer, sibling of the group
     // we're about to create (both live directly under the root group).
     const state0 = await getEditorState(page);
     const layer1Id = state0.document.activeLayerId;
     await drawRect(page, 0, 0, 400, 300, { r: 220, g: 20, b: 20 });
-    await page.waitForTimeout(200);
+    await settled(page);
 
     const layer1Fill = await getPixelAt(page, 200, 150, layer1Id);
     expect(layer1Fill.r).toBeGreaterThan(150);
@@ -70,11 +70,11 @@ test.describe('Merge Down — refused out of a group (#920)', () => {
     // New Group (inserted directly above Layer 1), then Add Layer inside it
     // — the group's only, and therefore bottom, child.
     await page.locator('[aria-label="New Group"]').click();
-    await page.waitForTimeout(200);
+    await settled(page);
     const groupId = (await getEditorState(page)).document.activeLayerId;
 
     await page.locator('[aria-label="Add Layer"]').click();
-    await page.waitForTimeout(200);
+    await settled(page);
     const childId = (await getEditorState(page)).document.activeLayerId;
 
     const afterAdd = await getEditorState(page);
@@ -83,7 +83,7 @@ test.describe('Merge Down — refused out of a group (#920)', () => {
     expect(group?.children).toEqual([childId]);
 
     await drawRect(page, 0, 0, 400, 300, { r: 20, g: 60, b: 220 });
-    await page.waitForTimeout(200);
+    await settled(page);
 
     const childFill = await getPixelAt(page, 200, 150, childId);
     expect(childFill.b).toBeGreaterThan(150);
@@ -100,7 +100,7 @@ test.describe('Merge Down — refused out of a group (#920)', () => {
     await page.locator(`[data-layer-id="${groupId}"]`)
       .locator('button[aria-label="Hide layer"], button[aria-label="Show layer"]')
       .click();
-    await page.waitForTimeout(200);
+    await settled(page);
 
     const withGroupHidden = await countColorDominantPixels(page);
     expect(withGroupHidden.red).toBeGreaterThan(1000);
@@ -112,11 +112,11 @@ test.describe('Merge Down — refused out of a group (#920)', () => {
     // no sibling below it inside the group, so this must be refused rather
     // than falling through to Layer 1 outside the group.
     await page.locator(`[data-layer-id="${childId}"]`).click();
-    await page.waitForTimeout(100);
+    await settled(page);
     const beforeMerge = await getEditorState(page);
 
     await page.keyboard.press(`${mod}+KeyE`);
-    await page.waitForTimeout(300);
+    await settled(page);
 
     const afterMerge = await getEditorState(page);
     expect(afterMerge.document.layers).toHaveLength(beforeMerge.document.layers.length);

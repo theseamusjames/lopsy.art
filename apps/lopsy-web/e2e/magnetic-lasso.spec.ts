@@ -3,6 +3,8 @@ import {
   createDocument,
   waitForStore,
   getPixelAt,
+  gestureSettled,
+  settled,
 } from './helpers';
 
 async function getSelectionState(page: Page) {
@@ -107,7 +109,7 @@ async function paintRectPixels(
     },
     { x, y, w, h, color },
   );
-  await page.waitForTimeout(150);
+  await settled(page);
 }
 
 /**
@@ -132,7 +134,7 @@ async function dragPolyline(
     await page.mouse.move(screen.x, screen.y, { steps: stepsPerSegment });
   }
   await page.mouse.up();
-  await page.waitForTimeout(200);
+  await gestureSettled(page);
 }
 
 // ---------------------------------------------------------------------------
@@ -169,7 +171,7 @@ test.describe('Magnetic Lasso', () => {
       };
       store.getState().notifyRender();
     });
-    await page.waitForTimeout(300);
+    await settled(page);
 
     // Confirm the pixel upload actually reached the layer — if this is
     // transparent the GPU texture hasn't been written and edge detection

@@ -1,7 +1,7 @@
 import { test, expect, type Page } from './fixtures';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { waitForStore, createDocument, drawRect } from './helpers';
+import { waitForStore, createDocument, drawRect, settled } from './helpers';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -14,7 +14,7 @@ async function fitToView(page: Page) {
     };
     store.getState().fitToView();
   });
-  await page.waitForTimeout(300);
+  await settled(page);
 }
 
 test.describe('Solarize Filter', () => {
@@ -35,16 +35,16 @@ test.describe('Solarize Filter', () => {
     }
 
     await fitToView(page);
-    await page.waitForTimeout(300);
+    await settled(page);
 
     // Take screenshot before filter
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'solarize-before.png') });
 
     // Open Filter menu and click Solarize
     await page.click('text=Filter');
-    await page.waitForTimeout(200);
+    await settled(page);
     await page.click('text=Solarize...');
-    await page.waitForTimeout(300);
+    await settled(page);
 
     // The filter dialog should be visible
     const dialogHeading = page.locator('h2:has-text("Solarize")');
@@ -52,7 +52,7 @@ test.describe('Solarize Filter', () => {
 
     // Click Apply button
     await page.locator('button:has-text("Apply")').click();
-    await page.waitForTimeout(500);
+    await settled(page);
 
     // Take screenshot after filter
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'solarize-after.png') });
@@ -109,11 +109,11 @@ test.describe('Solarize Filter', () => {
       }
     });
 
-    await page.waitForTimeout(300);
+    await settled(page);
 
     // Undo
     await page.keyboard.press('Control+z');
-    await page.waitForTimeout(300);
+    await settled(page);
 
     // The document should still have the layer
     const layerCount = await page.evaluate(() => {

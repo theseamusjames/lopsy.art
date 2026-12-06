@@ -9,6 +9,9 @@ import {
   closeEffectsPanel,
   enableEffect,
   drawRect,
+  settled,
+  waitForStore,
+  createDocument,
 } from './helpers';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -17,30 +20,6 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const SCREENSHOT_DIR = path.resolve(__dirname, '../test-results/screenshots');
 
-async function waitForStore(page: Page) {
-  await page.waitForFunction(() => !!(window as unknown as Record<string, unknown>).__editorStore);
-}
-
-async function createDocument(page: Page, width = 400, height = 300, transparent = false) {
-  await page.evaluate(
-    ({ w, h, t }) => {
-      const store = (window as unknown as Record<string, unknown>).__editorStore as {
-        getState: () => { createDocument: (w: number, h: number, t: boolean) => void };
-      };
-      store.getState().createDocument(w, h, t);
-    },
-    { w: width, h: height, t: transparent },
-  );
-  await page.waitForFunction(() => {
-    const store = (window as unknown as Record<string, unknown>).__editorStore as {
-      getState: () => { document: { layers: unknown[] }; undoStack: unknown[] };
-    } | undefined;
-    if (!store) return false;
-    const s = store.getState();
-    return s.document.layers.length > 0 && s.undoStack.length > 0;
-  });
-}
-
 async function fitToView(page: Page) {
   await page.evaluate(() => {
     const store = (window as unknown as Record<string, unknown>).__editorStore as {
@@ -48,7 +27,7 @@ async function fitToView(page: Page) {
     };
     store.getState().fitToView();
   });
-  await page.waitForTimeout(300);
+  await settled(page);
 }
 
 test.describe('WASM/WebGL Rendering', () => {
@@ -66,7 +45,7 @@ test.describe('WASM/WebGL Rendering', () => {
 
     await createDocument(page, 400, 300, false);
     await fitToView(page);
-    await page.waitForTimeout(500);
+    await settled(page);
 
     // Diagnostic: check WebGL canvas state
     const diag = await page.evaluate(() => {
@@ -110,7 +89,7 @@ test.describe('WASM/WebGL Rendering', () => {
   test('02 - blank transparent document shows checkerboard', async ({ page }) => {
     await createDocument(page, 400, 300, true);
     await fitToView(page);
-    await page.waitForTimeout(500);
+    await settled(page);
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, '02-blank-transparent-doc.png') });
 
     // A "transparent" document is signalled by backgroundColor.a === 0
@@ -148,7 +127,7 @@ test.describe('WASM/WebGL Rendering', () => {
     // Paint entire canvas red — >50% content, won't be sparsified
     await drawRect(page, 0, 0, 400, 300, { r: 255, g: 0, b: 0 });
     await fitToView(page);
-    await page.waitForTimeout(500);
+    await settled(page);
     // Check that pixel data exists in store
     const storeInfo = await page.evaluate(() => {
       const store = (window as unknown as Record<string, unknown>).__editorStore as {
@@ -185,7 +164,7 @@ test.describe('WASM/WebGL Rendering', () => {
     await createDocument(page, 400, 300, true);
     await drawRect(page, 300, 225, 100, 75, { r: 0, g: 0, b: 255 });
     await fitToView(page);
-    await page.waitForTimeout(500);
+    await settled(page);
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, '04-blue-rect-bottom-right.png') });
 
     // Verify blue pixel data is present at the painted location
@@ -223,7 +202,7 @@ test.describe('WASM/WebGL Rendering', () => {
     // Bottom-right: yellow
     await drawRect(page, 350, 250, 50, 50, { r: 255, g: 255, b: 0 });
     await fitToView(page);
-    await page.waitForTimeout(500);
+    await settled(page);
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, '05-four-corners.png') });
 
     // Verify each corner has the expected color
@@ -260,7 +239,7 @@ test.describe('WASM/WebGL Rendering', () => {
     await createDocument(page, 400, 300, false);
     await drawRect(page, 0, 0, 200, 150, { r: 255, g: 0, b: 0 });
     await fitToView(page);
-    await page.waitForTimeout(300);
+    await settled(page);
     // Pan right and down
     await page.evaluate(() => {
       const store = (window as unknown as Record<string, unknown>).__editorStore as {
@@ -268,7 +247,7 @@ test.describe('WASM/WebGL Rendering', () => {
       };
       store.getState().setPan(100, 50);
     });
-    await page.waitForTimeout(500);
+    await settled(page);
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, '06-panned.png') });
 
     // Verify pan values were applied
@@ -295,7 +274,7 @@ test.describe('WASM/WebGL Rendering', () => {
       store.getState().setZoom(4.0);
       store.getState().setPan(0, 0);
     });
-    await page.waitForTimeout(500);
+    await settled(page);
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, '07-zoomed-4x.png') });
 
     // Verify zoom was applied
@@ -327,7 +306,7 @@ test.describe('WASM/WebGL Rendering', () => {
     await setActiveLayerUI(page, layers[1]!);
     await drawRect(page, 150, 100, 200, 150, { r: 0, g: 0, b: 255 });
     await fitToView(page);
-    await page.waitForTimeout(500);
+    await settled(page);
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, '08-multi-layer.png') });
 
     // Verify both layers have pixel data
@@ -352,13 +331,13 @@ test.describe('WASM/WebGL Rendering', () => {
   test('09 - brush stroke renders in real-time', async ({ page }) => {
     await createDocument(page, 400, 300, true);
     await fitToView(page);
-    await page.waitForTimeout(500);
+    await settled(page);
 
     // Select brush tool and set settings
     await page.keyboard.press('b');
     await setToolOption(page, 'Size', 30);
     await setToolOption(page, 'Hardness', 100);
-    await page.waitForTimeout(200);
+    await settled(page);
 
     // Draw a horizontal stroke across the middle of the canvas
     const container = page.locator('[data-testid="canvas-container"]');
@@ -374,13 +353,14 @@ test.describe('WASM/WebGL Rendering', () => {
     // Move in steps so dabs are rendered
     for (let x = startX; x <= endX; x += 10) {
       await page.mouse.move(x, midY);
+      // Paces the drag a frame per move, as a hand does: the stroke is drawn live.
       await page.waitForTimeout(16);
     }
     // Screenshot DURING the stroke (before mouse up)
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, '09-brush-during-stroke.png') });
 
     await page.mouse.up();
-    await page.waitForTimeout(300);
+    await settled(page);
     // Screenshot AFTER the stroke
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, '09-brush-after-stroke.png') });
 
@@ -414,7 +394,7 @@ test.describe('WASM/WebGL Rendering', () => {
   test('10 - brush inside selection marquee clips to selection', async ({ page }) => {
     await createDocument(page, 400, 300, false);
     await fitToView(page);
-    await page.waitForTimeout(500);
+    await settled(page);
 
     // Create a rectangular selection in the center
     await page.evaluate(() => {
@@ -436,14 +416,14 @@ test.describe('WASM/WebGL Rendering', () => {
         mask, w, h,
       );
     });
-    await page.waitForTimeout(300);
+    await settled(page);
 
     // Select brush tool with red color
     await page.keyboard.press('b');
     await setForegroundColor(page, 255, 0, 0);
     await setToolOption(page, 'Size', 50);
     await setToolOption(page, 'Hardness', 100);
-    await page.waitForTimeout(200);
+    await settled(page);
 
     // Draw a horizontal stroke across the full width (should clip to selection)
     const container = page.locator('[data-testid="canvas-container"]');
@@ -458,12 +438,13 @@ test.describe('WASM/WebGL Rendering', () => {
     await page.mouse.down();
     for (let x = startX; x <= endX; x += 8) {
       await page.mouse.move(x, midY);
+      // Paces the drag a frame per move, as a hand does: the stroke is drawn live.
       await page.waitForTimeout(16);
     }
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, '10-brush-in-selection-during.png') });
 
     await page.mouse.up();
-    await page.waitForTimeout(500);
+    await settled(page);
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, '10-brush-in-selection-after.png') });
 
     // Verify via composited readback: after brush stroke, the canvas should have
@@ -489,7 +470,7 @@ test.describe('WASM/WebGL Rendering', () => {
   test('11 - gradient renders on canvas', async ({ page }) => {
     await createDocument(page, 400, 300, true);
     await fitToView(page);
-    await page.waitForTimeout(500);
+    await settled(page);
 
     // Fill layer with a horizontal gradient (red left → blue right)
     await page.evaluate(async () => {
@@ -515,7 +496,7 @@ test.describe('WASM/WebGL Rendering', () => {
       }
       state.updateLayerPixelData(id, data);
     });
-    await page.waitForTimeout(500);
+    await settled(page);
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, '11-gradient-render.png') });
 
     // Verify gradient via store pixel data (WebGL buffer may be swapped)
@@ -557,7 +538,7 @@ test.describe('WASM/WebGL Rendering', () => {
   test('12 - gradient inside selection marquee', async ({ page }) => {
     await createDocument(page, 400, 300, false);
     await fitToView(page);
-    await page.waitForTimeout(500);
+    await settled(page);
 
     // Create selection in center
     await page.evaluate(() => {
@@ -579,7 +560,7 @@ test.describe('WASM/WebGL Rendering', () => {
         mask, w, h,
       );
     });
-    await page.waitForTimeout(300);
+    await settled(page);
 
     // Select gradient tool
     await page.locator('[data-tool-id="gradient"]').click();
@@ -592,7 +573,7 @@ test.describe('WASM/WebGL Rendering', () => {
       };
       ts.getState().setBackgroundColor({ r: 0, g: 0, b: 255, a: 1 });
     });
-    await page.waitForTimeout(200);
+    await settled(page);
 
     // Drag gradient left-to-right across the selection
     const container = page.locator('[data-testid="canvas-container"]');
@@ -606,10 +587,10 @@ test.describe('WASM/WebGL Rendering', () => {
     await page.mouse.move(startX, midY);
     await page.mouse.down();
     await page.mouse.move(endX, midY, { steps: 5 });
-    await page.waitForTimeout(200);
+    await settled(page);
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, '12-gradient-in-selection-during.png') });
     await page.mouse.up();
-    await page.waitForTimeout(500);
+    await settled(page);
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, '12-gradient-in-selection-after.png') });
 
     // Verify: pixel data inside selection has gradient, outside is white
@@ -660,13 +641,13 @@ test.describe('WASM/WebGL Rendering', () => {
     await fitToView(page);
     // Paint a centered red square
     await drawRect(page, 60, 60, 80, 80, { r: 255, g: 0, b: 0 });
-    await page.waitForTimeout(300);
+    await settled(page);
 
     // Enable drop shadow
     await configureEffect(page, 'Drop Shadow', { 'Offset X': 10, 'Offset Y': 10, 'Blur': 5, 'Spread': 0 });
     await setEffectColor(page, 'Shadow color', 0, 0, 0);
     await closeEffectsPanel(page);
-    await page.waitForTimeout(500);
+    await settled(page);
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, '13-drop-shadow.png') });
 
     // Verify the drop shadow effect is enabled in the layer state
@@ -687,13 +668,13 @@ test.describe('WASM/WebGL Rendering', () => {
     await createDocument(page, 200, 200, true);
     await fitToView(page);
     await drawRect(page, 50, 50, 100, 100, { r: 255, g: 0, b: 0 });
-    await page.waitForTimeout(300);
+    await settled(page);
 
     // Enable color overlay (blue)
     await enableEffect(page, 'Color Overlay');
     await setEffectColor(page, 'Overlay color', 0, 0, 255);
     await closeEffectsPanel(page);
-    await page.waitForTimeout(500);
+    await settled(page);
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, '14-color-overlay.png') });
 
     // Verify the color overlay effect is enabled in the layer state
@@ -738,7 +719,7 @@ test.describe('WASM/WebGL Rendering', () => {
 
     // Undo
     await page.keyboard.press('Control+z');
-    await page.waitForTimeout(300);
+    await settled(page);
 
     const after = await page.evaluate(async () => {
       const readLayerImage = (window as unknown as { __readLayerImage: ReadLayerImage }).__readLayerImage;
@@ -779,11 +760,11 @@ test.describe('WASM/WebGL Rendering', () => {
 
     // Undo
     await page.keyboard.press('Control+z');
-    await page.waitForTimeout(200);
+    await settled(page);
 
     // Redo
     await page.keyboard.press('Control+Shift+z');
-    await page.waitForTimeout(300);
+    await settled(page);
 
     const afterRedo = await page.evaluate(async () => {
       const readLayerImage = (window as unknown as { __readLayerImage: ReadLayerImage }).__readLayerImage;
@@ -855,7 +836,7 @@ test.describe('WASM/WebGL Rendering', () => {
       const state = store.getState();
       state.updateLayerOpacity(state.document.activeLayerId, 0.5);
     });
-    await page.waitForTimeout(300);
+    await settled(page);
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, '18-layer-opacity.png') });
 
     // Verify the opacity was applied to the layer
@@ -876,7 +857,7 @@ test.describe('WASM/WebGL Rendering', () => {
     await createDocument(page, 200, 200, true);
     await fitToView(page);
     await drawRect(page, 0, 0, 200, 200, { r: 255, g: 0, b: 0 });
-    await page.waitForTimeout(300);
+    await settled(page);
 
     // Hide the layer
     await page.evaluate(() => {
@@ -889,7 +870,7 @@ test.describe('WASM/WebGL Rendering', () => {
       const state = store.getState();
       state.toggleLayerVisibility(state.document.activeLayerId);
     });
-    await page.waitForTimeout(300);
+    await settled(page);
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, '19-layer-hidden.png') });
 
     // Verify the layer is now hidden
@@ -919,7 +900,7 @@ test.describe('WASM/WebGL Rendering', () => {
       store.getState().duplicateLayer();
       return before;
     });
-    await page.waitForTimeout(300);
+    await settled(page);
 
     const layerCountAfter = await page.evaluate(() => {
       return ((window as unknown as Record<string, unknown>).__editorStore as {
@@ -963,7 +944,7 @@ test.describe('WASM/WebGL Rendering', () => {
       }
       state.updateLayerPixelData(id, data);
     });
-    await page.waitForTimeout(300);
+    await settled(page);
 
     const result = await page.evaluate(async () => {
       const readLayerImage = (window as unknown as { __readLayerImage: ReadLayerImage }).__readLayerImage;
@@ -999,7 +980,7 @@ test.describe('WASM/WebGL Rendering', () => {
         getState: () => { addLayer: () => void };
       }).getState().addLayer();
     });
-    await page.waitForTimeout(200);
+    await settled(page);
 
     // Paint blue on second layer
     await drawRect(page, 0, 0, 200, 200, { r: 0, g: 0, b: 255 });
@@ -1007,11 +988,11 @@ test.describe('WASM/WebGL Rendering', () => {
 
     // Undo the blue paint
     await page.keyboard.press('Control+z');
-    await page.waitForTimeout(300);
+    await settled(page);
 
     // Undo the add layer
     await page.keyboard.press('Control+z');
-    await page.waitForTimeout(300);
+    await settled(page);
 
     // Should still have the red paint on the original layer
     const result = await page.evaluate(async () => {
@@ -1048,7 +1029,7 @@ test.describe('WASM/WebGL Rendering', () => {
         getState: () => { addLayer: () => void };
       }).getState().addLayer();
     });
-    await page.waitForTimeout(200);
+    await settled(page);
 
     // Top layer: light red, set to multiply blend
     await drawRect(page, 0, 0, 200, 200, { r: 255, g: 100, b: 100 });
@@ -1071,7 +1052,7 @@ test.describe('WASM/WebGL Rendering', () => {
         },
       });
     });
-    await page.waitForTimeout(500);
+    await settled(page);
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, '23-blend-multiply.png') });
 
     // Verify the blend mode was set to multiply
@@ -1103,7 +1084,7 @@ test.describe('WASM/WebGL Rendering', () => {
         getState: () => { addLayer: () => void };
       }).getState().addLayer();
     });
-    await page.waitForTimeout(200);
+    await settled(page);
     await drawRect(page, 0, 0, 200, 100, { r: 0, g: 0, b: 255 });
 
     // Merge down
@@ -1112,7 +1093,7 @@ test.describe('WASM/WebGL Rendering', () => {
         getState: () => { mergeDown: () => void };
       }).getState().mergeDown();
     });
-    await page.waitForTimeout(400);
+    await settled(page);
 
     const result = await page.evaluate(async () => {
       const readLayerImage = (window as unknown as { __readLayerImage: ReadLayerImage }).__readLayerImage;
@@ -1160,7 +1141,7 @@ test.describe('WASM/WebGL Rendering', () => {
         getState: () => { addLayer: () => void };
       }).getState().addLayer();
     });
-    await page.waitForTimeout(200);
+    await settled(page);
     await drawRect(page, 0, 0, 100, 200, { r: 0, g: 255, b: 0 });
 
     // Add layer 3, paint blue
@@ -1169,7 +1150,7 @@ test.describe('WASM/WebGL Rendering', () => {
         getState: () => { addLayer: () => void };
       }).getState().addLayer();
     });
-    await page.waitForTimeout(200);
+    await settled(page);
     await drawRect(page, 0, 0, 200, 100, { r: 0, g: 0, b: 255 });
 
     // Flatten
@@ -1178,7 +1159,7 @@ test.describe('WASM/WebGL Rendering', () => {
         getState: () => { flattenImage: () => Promise<void> };
       }).getState().flattenImage();
     });
-    await page.waitForTimeout(400);
+    await settled(page);
 
     const result = await page.evaluate(async () => {
       const readLayerImage = (window as unknown as { __readLayerImage: ReadLayerImage }).__readLayerImage;
@@ -1222,11 +1203,11 @@ test.describe('WASM/WebGL Rendering', () => {
       const mask = new Uint8ClampedArray(w * h).fill(255);
       state.setSelection({ x: 0, y: 0, width: w, height: h }, mask, w, h);
     });
-    await page.waitForTimeout(300);
+    await settled(page);
 
     // Set foreground to green and fill the selection
     await setForegroundColor(page, 0, 255, 0);
-    await page.waitForTimeout(100);
+    await settled(page);
 
     // Fill the selection programmatically
     await page.evaluate(async () => {
@@ -1262,7 +1243,7 @@ test.describe('WASM/WebGL Rendering', () => {
       }
       state.updateLayerPixelData(id, data);
     });
-    await page.waitForTimeout(300);
+    await settled(page);
 
     const result = await page.evaluate(async () => {
       const readLayerImage = (window as unknown as { __readLayerImage: ReadLayerImage }).__readLayerImage;
@@ -1294,11 +1275,11 @@ test.describe('WASM/WebGL Rendering', () => {
   test('27 - rectangular selection via mouse', async ({ page }) => {
     await createDocument(page, 400, 300, false);
     await fitToView(page);
-    await page.waitForTimeout(500);
+    await settled(page);
 
     // Select marquee-rect tool
     await page.keyboard.press('m');
-    await page.waitForTimeout(200);
+    await settled(page);
 
     // Drag a rectangular selection
     const container = page.locator('[data-testid="canvas-container"]');
@@ -1314,7 +1295,7 @@ test.describe('WASM/WebGL Rendering', () => {
     await page.mouse.down();
     await page.mouse.move(endX, endY, { steps: 10 });
     await page.mouse.up();
-    await page.waitForTimeout(500);
+    await settled(page);
 
     const result = await page.evaluate(() => {
       const store = (window as unknown as Record<string, unknown>).__editorStore as {
@@ -1353,7 +1334,7 @@ test.describe('WASM/WebGL Rendering', () => {
       };
       store.getState().resizeCanvas(500, 400, 0, 0);
     });
-    await page.waitForTimeout(400);
+    await settled(page);
 
     const result = await page.evaluate(async () => {
       const readLayerImage = (window as unknown as { __readLayerImage: ReadLayerImage }).__readLayerImage;
@@ -1425,7 +1406,7 @@ test.describe('WASM/WebGL Rendering', () => {
       }
       state.updateLayerPixelData(id, data);
     });
-    await page.waitForTimeout(300);
+    await settled(page);
 
     const result = await page.evaluate(async () => {
       const readLayerImage = (window as unknown as { __readLayerImage: ReadLayerImage }).__readLayerImage;
@@ -1476,7 +1457,7 @@ test.describe('WASM/WebGL Rendering', () => {
       const state = store.getState();
       state.addLayerMask(state.document.activeLayerId);
     });
-    await page.waitForTimeout(300);
+    await settled(page);
 
     // Fill mask with black (0 = fully hidden)
     await page.evaluate(() => {
@@ -1493,7 +1474,7 @@ test.describe('WASM/WebGL Rendering', () => {
       const maskData = new Uint8ClampedArray(layer.mask.width * layer.mask.height).fill(0);
       state.updateLayerMaskData(id, maskData);
     });
-    await page.waitForTimeout(500);
+    await settled(page);
 
     // Verify mask is applied — layer should have mask with all zeros
     const result = await page.evaluate(() => {
@@ -1537,7 +1518,7 @@ test.describe('WASM/WebGL Rendering', () => {
       const mask = new Uint8ClampedArray(w * h).fill(255);
       state.setSelection({ x: 0, y: 0, width: w, height: h }, mask, w, h);
     });
-    await page.waitForTimeout(200);
+    await settled(page);
 
     // Copy then paste
     await page.evaluate(() => {
@@ -1546,7 +1527,7 @@ test.describe('WASM/WebGL Rendering', () => {
       };
       store.getState().copy();
     });
-    await page.waitForTimeout(200);
+    await settled(page);
 
     const layersBefore = await page.evaluate(() => {
       return ((window as unknown as Record<string, unknown>).__editorStore as {
@@ -1559,7 +1540,7 @@ test.describe('WASM/WebGL Rendering', () => {
         getState: () => { paste: () => void };
       }).getState().paste();
     });
-    await page.waitForTimeout(300);
+    await settled(page);
 
     const layersAfter = await page.evaluate(() => {
       return ((window as unknown as Record<string, unknown>).__editorStore as {
@@ -1592,13 +1573,13 @@ test.describe('WASM/WebGL Rendering', () => {
     // Undo 3 times: magenta -> yellow -> blue -> green (current)
     for (let i = 0; i < 3; i++) {
       await page.keyboard.press('Control+z');
-      await page.waitForTimeout(200);
+      await settled(page);
     }
 
     // Redo 2 times: green -> blue -> yellow (current)
     for (let i = 0; i < 2; i++) {
       await page.keyboard.press('Control+Shift+z');
-      await page.waitForTimeout(200);
+      await settled(page);
     }
 
     const result = await page.evaluate(async () => {
@@ -1635,13 +1616,13 @@ test.describe('WASM/WebGL Rendering', () => {
 
     // Paint a small centered square
     await drawRect(page, 75, 75, 50, 50, { r: 255, g: 255, b: 0 });
-    await page.waitForTimeout(300);
+    await settled(page);
 
     // Enable outer glow
     await configureEffect(page, 'Outer Glow', { 'Size': 20, 'Spread': 0, 'Opacity': 100 });
     await setEffectColor(page, 'Glow color', 0, 255, 255);
     await closeEffectsPanel(page);
-    await page.waitForTimeout(500);
+    await settled(page);
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, '33-outer-glow.png') });
 
     // Verify the outer glow effect is enabled
@@ -1668,14 +1649,14 @@ test.describe('WASM/WebGL Rendering', () => {
 
     // Paint a centered square
     await drawRect(page, 60, 60, 80, 80, { r: 255, g: 0, b: 0 });
-    await page.waitForTimeout(300);
+    await settled(page);
 
     // Enable stroke
     await configureEffect(page, 'Stroke', { 'Width': 4 });
     await setEffectColor(page, 'Stroke color', 0, 0, 255);
     await page.locator('[aria-label="Stroke position: outside"]').click();
     await closeEffectsPanel(page);
-    await page.waitForTimeout(500);
+    await settled(page);
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, '34-stroke-effect.png') });
 
     // Verify the stroke effect is enabled
@@ -1711,7 +1692,7 @@ test.describe('WASM/WebGL Rendering', () => {
         getState: () => { addLayer: () => void };
       }).getState().addLayer();
     });
-    await page.waitForTimeout(200);
+    await settled(page);
     await drawRect(page, 0, 0, 200, 200, { r: 0, g: 0, b: 150 });
 
     // Set screen blend mode
@@ -1733,7 +1714,7 @@ test.describe('WASM/WebGL Rendering', () => {
         },
       });
     });
-    await page.waitForTimeout(500);
+    await settled(page);
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, '35-blend-screen.png') });
 
     // Verify the blend mode was set to screen
@@ -1782,7 +1763,7 @@ test.describe('WASM/WebGL Rendering', () => {
       }
       state.updateLayerPixelData(id, data);
     });
-    await page.waitForTimeout(300);
+    await settled(page);
 
     const result = await page.evaluate(async () => {
       const readLayerImage = (window as unknown as { __readLayerImage: ReadLayerImage }).__readLayerImage;
@@ -1884,7 +1865,7 @@ test.describe('WASM/WebGL Rendering', () => {
       }
       state.updateLayerPixelData(id, src);
     });
-    await page.waitForTimeout(300);
+    await settled(page);
 
     const afterEdge = await page.evaluate(async () => {
       const readLayerImage = (window as unknown as { __readLayerImage: ReadLayerImage }).__readLayerImage;
@@ -1945,7 +1926,7 @@ test.describe('WASM/WebGL Rendering', () => {
       }
       state.updateLayerPixelData(id, data);
     });
-    await page.waitForTimeout(300);
+    await settled(page);
 
     const result = await page.evaluate(async () => {
       const readLayerImage = (window as unknown as { __readLayerImage: ReadLayerImage }).__readLayerImage;
@@ -2001,7 +1982,7 @@ test.describe('WASM/WebGL Rendering', () => {
       }
       state.setSelection({ x: 75, y: 75, width: 150, height: 150 }, mask, w, h);
     });
-    await page.waitForTimeout(300);
+    await settled(page);
 
     // Step 3: Fill selection with gradient (blue to green)
     await page.evaluate(async () => {
@@ -2034,14 +2015,14 @@ test.describe('WASM/WebGL Rendering', () => {
       }
       state.updateLayerPixelData(id, data);
     });
-    await page.waitForTimeout(300);
+    await settled(page);
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, '39-workflow-step3-gradient.png') });
 
     // Step 4: Add drop shadow effect
     await configureEffect(page, 'Drop Shadow', { 'Offset X': 5, 'Offset Y': 5, 'Blur': 10, 'Spread': 0 });
     await setEffectColor(page, 'Shadow color', 0, 0, 0);
     await closeEffectsPanel(page);
-    await page.waitForTimeout(500);
+    await settled(page);
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, '39-workflow-step4-effects.png') });
 
     // Step 5: Undo back to the red background. Configuring the drop shadow
@@ -2075,7 +2056,7 @@ test.describe('WASM/WebGL Rendering', () => {
     let result = await readCenter();
     for (let i = 0; i < 10 && !isRed(result); i++) {
       await page.keyboard.press('Control+z');
-      await page.waitForTimeout(150);
+      await settled(page);
       result = await readCenter();
     }
 
@@ -2147,7 +2128,7 @@ test.describe('WASM/WebGL Rendering', () => {
       }
       state.updateLayerPixelData(id, data);
     });
-    await page.waitForTimeout(300);
+    await settled(page);
 
     const result = await page.evaluate(async () => {
       const readLayerImage = (window as unknown as { __readLayerImage: ReadLayerImage }).__readLayerImage;
@@ -2261,7 +2242,7 @@ test.describe('WASM/WebGL Rendering', () => {
 
     // Undo
     await page.keyboard.press('Control+z');
-    await page.waitForTimeout(300);
+    await settled(page);
 
     const afterUndo = await page.evaluate(async () => {
       const readLayerImage = (window as unknown as { __readLayerImage: ReadLayerImage }).__readLayerImage;
@@ -2334,7 +2315,7 @@ test.describe('WASM/WebGL Rendering', () => {
       };
       store.getState().updateLayerOpacity(store.getState().document.activeLayerId, 0);
     });
-    await page.waitForTimeout(300);
+    await settled(page);
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, '44-opacity-zero.png') });
 
     // Verify layer opacity is 0
@@ -2413,13 +2394,13 @@ test.describe('WASM/WebGL Rendering', () => {
     for (let i = 0; i < 10; i++) {
       await page.keyboard.press('Control+z');
     }
-    await page.waitForTimeout(200);
+    await settled(page);
 
     // Redo all 10
     for (let i = 0; i < 10; i++) {
       await page.keyboard.press('Control+Shift+z');
     }
-    await page.waitForTimeout(200);
+    await settled(page);
 
     // Should be back to the last color (128, 128, 128)
     const result = await page.evaluate(async () => {
@@ -2459,7 +2440,7 @@ test.describe('WASM/WebGL Rendering', () => {
     await configureEffect(page, 'Drop Shadow', { 'Offset X': 8, 'Offset Y': 8, 'Blur': 5, 'Spread': 0 });
     await setEffectColor(page, 'Shadow color', 0, 0, 0);
     await closeEffectsPanel(page);
-    await page.waitForTimeout(300);
+    await settled(page);
 
     // Paint more on top (green)
     await drawRect(page, 60, 60, 80, 80, { r: 0, g: 255, b: 0 });
@@ -2467,7 +2448,7 @@ test.describe('WASM/WebGL Rendering', () => {
 
     // Undo the green paint
     await page.keyboard.press('Control+z');
-    await page.waitForTimeout(500);
+    await settled(page);
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, '47-effects-after-undo.png') });
 
     // Verify the drop shadow effect is still enabled after undo of the green paint
@@ -2515,7 +2496,7 @@ test.describe('WASM/WebGL Rendering', () => {
       };
       store.getState().updateLayerPosition(store.getState().document.activeLayerId, 75, 75);
     });
-    await page.waitForTimeout(300);
+    await settled(page);
 
     const result = await page.evaluate(() => {
       const store = (window as unknown as Record<string, unknown>).__editorStore as {
@@ -2563,7 +2544,7 @@ test.describe('WASM/WebGL Rendering', () => {
       }
       state.updateLayerPixelData(id, data);
     });
-    await page.waitForTimeout(200);
+    await settled(page);
 
     // Apply posterize with 2 levels
     await page.evaluate(async () => {
@@ -2588,7 +2569,7 @@ test.describe('WASM/WebGL Rendering', () => {
       }
       state.updateLayerPixelData(id, data);
     });
-    await page.waitForTimeout(200);
+    await settled(page);
 
     // Check: with 2 levels, all values should be 0 or 255
     const result = await page.evaluate(async () => {
@@ -2621,7 +2602,7 @@ test.describe('WASM/WebGL Rendering', () => {
     await createDocument(page, 2000, 2000, true);
     await fitToView(page);
     await drawRect(page, 500, 500, 1000, 1000, { r: 0, g: 100, b: 200 });
-    await page.waitForTimeout(500);
+    await settled(page);
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, '50-large-canvas.png') });
 
     const result = await page.evaluate(async () => {
@@ -2660,14 +2641,14 @@ test.describe('WASM/WebGL Rendering', () => {
       };
       store.getState().addLayer();
     });
-    await page.waitForTimeout(200);
+    await settled(page);
     await drawRect(page, 60, 60, 80, 80, { r: 255, g: 0, b: 0 });
 
     // Enable drop shadow on the new layer
     await configureEffect(page, 'Drop Shadow', { 'Offset X': 8, 'Offset Y': 8, 'Blur': 4, 'Spread': 0 });
     await setEffectColor(page, 'Shadow color', 0, 0, 0);
     await closeEffectsPanel(page);
-    await page.waitForTimeout(500);
+    await settled(page);
 
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, '51-effects-other-layers-visible.png') });
 
@@ -2706,14 +2687,14 @@ test.describe('WASM/WebGL Rendering', () => {
 
     // Paint a circle-ish shape (small square for simplicity)
     await drawRect(page, 70, 70, 60, 60, { r: 255, g: 0, b: 0 });
-    await page.waitForTimeout(300);
+    await settled(page);
 
     // Enable stroke effect
     await configureEffect(page, 'Stroke', { 'Width': 3 });
     await setEffectColor(page, 'Stroke color', 0, 0, 0);
     await page.locator('[aria-label="Stroke position: outside"]').click();
     await closeEffectsPanel(page);
-    await page.waitForTimeout(500);
+    await settled(page);
 
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, '52-stroke-matches-content.png') });
 
@@ -2742,7 +2723,7 @@ test.describe('WASM/WebGL Rendering', () => {
     await createDocument(page, 200, 200, true);
     await fitToView(page);
     await drawRect(page, 50, 50, 100, 100, { r: 0, g: 128, b: 255 });
-    await page.waitForTimeout(300);
+    await settled(page);
 
     await configureEffect(page, 'Drop Shadow', { 'Offset X': 6, 'Offset Y': 6, 'Blur': 8, 'Spread': 0 });
     await setEffectColor(page, 'Shadow color', 0, 0, 0);
@@ -2752,7 +2733,7 @@ test.describe('WASM/WebGL Rendering', () => {
     await configureEffect(page, 'Inner Glow', { 'Size': 10, 'Spread': 2, 'Opacity': 80 });
     await setEffectColor(page, 'Glow color', 255, 255, 0);
     await closeEffectsPanel(page);
-    await page.waitForTimeout(500);
+    await settled(page);
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, '53-combined-effects.png') });
 
     // Verify all three effects are enabled on the layer
@@ -2800,7 +2781,7 @@ test.describe('WASM/WebGL Rendering', () => {
       };
       store.getState().addLayer();
     });
-    await page.waitForTimeout(200);
+    await settled(page);
     await drawRect(page, 20, 20, 80, 80, { r: 0, g: 0, b: 255 });
 
     // Layer 3 (top) — red square with effects
@@ -2810,7 +2791,7 @@ test.describe('WASM/WebGL Rendering', () => {
       };
       store.getState().addLayer();
     });
-    await page.waitForTimeout(200);
+    await settled(page);
     await drawRect(page, 100, 100, 60, 60, { r: 255, g: 0, b: 0 });
 
     // Enable effects on top layer
@@ -2822,7 +2803,7 @@ test.describe('WASM/WebGL Rendering', () => {
     await configureEffect(page, 'Outer Glow', { 'Size': 8, 'Spread': 2, 'Opacity': 60 });
     await setEffectColor(page, 'Glow color', 255, 0, 255);
     await closeEffectsPanel(page);
-    await page.waitForTimeout(500);
+    await settled(page);
 
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, '54-multi-layer-effects.png') });
 
@@ -2865,7 +2846,7 @@ test.describe('WASM/WebGL Rendering', () => {
       };
       store.getState().addLayer();
     });
-    await page.waitForTimeout(200);
+    await settled(page);
     await drawRect(page, 80, 80, 40, 40, { r: 255, g: 0, b: 0 });
 
     // Enable ALL effects on the top layer
@@ -2877,7 +2858,7 @@ test.describe('WASM/WebGL Rendering', () => {
     await configureEffect(page, 'Inner Glow', { 'Size': 5, 'Spread': 1, 'Opacity': 60 });
     await setEffectColor(page, 'Glow color', 0, 255, 0);
     await closeEffectsPanel(page);
-    await page.waitForTimeout(500);
+    await settled(page);
 
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, '55-effects-no-white.png') });
 
@@ -2935,17 +2916,17 @@ test.describe('WASM/WebGL Rendering', () => {
       };
       store.getState().addLayer();
     });
-    await page.waitForTimeout(200);
+    await settled(page);
 
     // Draw red square in center (simulating a circle shape)
     await drawRect(page, 60, 60, 80, 80, { r: 255, g: 0, b: 0 });
-    await page.waitForTimeout(300);
+    await settled(page);
 
     // Apply inner glow
     await configureEffect(page, 'Inner Glow', { 'Size': 10, 'Spread': 2, 'Opacity': 80 });
     await setEffectColor(page, 'Glow color', 255, 255, 0);
     await closeEffectsPanel(page);
-    await page.waitForTimeout(500);
+    await settled(page);
 
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, '56-inner-glow-no-white.png') });
 
@@ -2987,7 +2968,7 @@ test.describe('WASM/WebGL Rendering', () => {
     // Step 1: Select bucket fill tool and fill background with black
     await setForegroundColor(page, 0, 0, 0);
     await page.keyboard.press('g');
-    await page.waitForTimeout(100);
+    await settled(page);
 
     // Click center of canvas to fill
     const container = page.locator('[data-testid="canvas-container"]');
@@ -2995,7 +2976,7 @@ test.describe('WASM/WebGL Rendering', () => {
     if (box) {
       await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
     }
-    await page.waitForTimeout(500);
+    await settled(page);
 
     // Verify background is black
     const bgCheck = await page.evaluate(async () => {
@@ -3020,17 +3001,17 @@ test.describe('WASM/WebGL Rendering', () => {
       };
       store.getState().addLayer();
     });
-    await page.waitForTimeout(200);
+    await settled(page);
 
     // Step 3: Paint red square on new layer (using programmatic for reliability)
     await drawRect(page, 100, 100, 100, 100, { r: 255, g: 0, b: 0 });
-    await page.waitForTimeout(300);
+    await settled(page);
 
     // Step 4: Enable inner glow on the new layer
     await configureEffect(page, 'Inner Glow', { 'Size': 15, 'Spread': 3, 'Opacity': 80 });
     await setEffectColor(page, 'Glow color', 255, 255, 0);
     await closeEffectsPanel(page);
-    await page.waitForTimeout(500);
+    await settled(page);
 
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, '57-manual-inner-glow.png') });
 
@@ -3072,7 +3053,7 @@ test.describe('WASM/WebGL Rendering', () => {
 
     // Paint a dot at center of the layer
     await drawRect(page, 180, 130, 40, 40, { r: 255, g: 0, b: 0 });
-    await page.waitForTimeout(300);
+    await settled(page);
 
     // Verify red is visible
     const before = await page.evaluate(() => {
@@ -3095,7 +3076,7 @@ test.describe('WASM/WebGL Rendering', () => {
 
     // Undo
     await page.keyboard.press('Control+z');
-    await page.waitForTimeout(500);
+    await settled(page);
 
     // After undo: layer should have no data, no visible mark
     const after = await page.evaluate(() => {
@@ -3153,7 +3134,7 @@ test.describe('WASM/WebGL Rendering', () => {
     await drawRect(page, 50, 50, 100, 100, { r: 255, g: 0, b: 0 }); // spot 1: red
     await drawRect(page, 200, 50, 100, 100, { r: 0, g: 255, b: 0 }); // spot 2: green
     await drawRect(page, 125, 170, 100, 100, { r: 0, g: 0, b: 255 }); // spot 3: blue
-    await page.waitForTimeout(200);
+    await settled(page);
 
     // Snapshot: verify 3 spots exist (account for crop offset)
     const after3spots = await page.evaluate(async () => {
@@ -3199,7 +3180,7 @@ test.describe('WASM/WebGL Rendering', () => {
       };
       store.getState().addLayer();
     });
-    await page.waitForTimeout(200);
+    await settled(page);
     await drawRect(page, 30, 30, 80, 80, { r: 255, g: 255, b: 0 }); // yellow
     await drawRect(page, 280, 180, 80, 80, { r: 255, g: 0, b: 255 }); // magenta
 
@@ -3207,7 +3188,7 @@ test.describe('WASM/WebGL Rendering', () => {
     await configureEffect(page, 'Drop Shadow', { 'Offset X': 5, 'Offset Y': 5, 'Blur': 3, 'Spread': 0 });
     await setEffectColor(page, 'Shadow color', 0, 0, 0);
     await closeEffectsPanel(page);
-    await page.waitForTimeout(300);
+    await settled(page);
 
     // Step 4: Switch to Layer 1 and add outer glow
     const layer1Id = await page.evaluate(() => {
@@ -3222,7 +3203,7 @@ test.describe('WASM/WebGL Rendering', () => {
     await configureEffect(page, 'Outer Glow', { 'Size': 8, 'Spread': 1, 'Opacity': 70 });
     await setEffectColor(page, 'Glow color', 255, 255, 255);
     await closeEffectsPanel(page);
-    await page.waitForTimeout(300);
+    await settled(page);
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, '59-before-undo.png') });
 
     // Step 5: Undo until we're back to the 3 spots (undo effects + layer2 spots + addLayer)
@@ -3230,9 +3211,9 @@ test.describe('WASM/WebGL Rendering', () => {
     // Undo 5 times to get back to just after the 3rd spot
     for (let i = 0; i < 5; i++) {
       await page.keyboard.press('Control+z');
-      await page.waitForTimeout(150);
+      await settled(page);
     }
-    await page.waitForTimeout(500);
+    await settled(page);
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, '59-after-undo.png') });
 
     // Verify: back to 3 spots, correct positions and colors
@@ -3318,7 +3299,7 @@ test.describe('WASM/WebGL Rendering', () => {
       }
       state.updateLayerPixelData(id, data);
     }, { s1: spot1, s2: spot2, s3: spot3 });
-    await page.waitForTimeout(300);
+    await settled(page);
 
     // Step 2: Add new layer
     await page.evaluate(() => {
@@ -3327,7 +3308,7 @@ test.describe('WASM/WebGL Rendering', () => {
       };
       store.getState().addLayer();
     });
-    await page.waitForTimeout(200);
+    await settled(page);
 
     // Step 3: Draw 2 blue spots on Layer 2
     const spot4 = { x: 300, y: 150 };
@@ -3363,7 +3344,7 @@ test.describe('WASM/WebGL Rendering', () => {
       }
       state.updateLayerPixelData(id, data);
     }, { s4: spot4, s5: spot5 });
-    await page.waitForTimeout(300);
+    await settled(page);
 
     // Step 4: Add drop shadow to Layer 2
     await page.evaluate(() => {
@@ -3375,7 +3356,7 @@ test.describe('WASM/WebGL Rendering', () => {
     await configureEffect(page, 'Drop Shadow', { 'Offset X': 5, 'Offset Y': 5, 'Blur': 3, 'Spread': 0 });
     await setEffectColor(page, 'Shadow color', 0, 0, 0);
     await closeEffectsPanel(page);
-    await page.waitForTimeout(300);
+    await settled(page);
 
     // Step 5: Switch to Layer 1 and add effects
     const layer1IdTest60 = await page.evaluate(() => {
@@ -3397,7 +3378,7 @@ test.describe('WASM/WebGL Rendering', () => {
     await setEffectColor(page, 'Stroke color', 255, 255, 0);
     await page.locator('[aria-label="Stroke position: outside"]').click();
     await closeEffectsPanel(page);
-    await page.waitForTimeout(300);
+    await settled(page);
 
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, '60-before-undo.png') });
 
@@ -3409,9 +3390,9 @@ test.describe('WASM/WebGL Rendering', () => {
     // undo 5: restore to just the 3 red spots
     for (let i = 0; i < 5; i++) {
       await page.keyboard.press('Control+z');
-      await page.waitForTimeout(200);
+      await settled(page);
     }
-    await page.waitForTimeout(500);
+    await settled(page);
 
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, '60-after-undo.png') });
 
@@ -3505,7 +3486,7 @@ test.describe('WASM/WebGL Rendering', () => {
       }
       state.updateLayerPixelData(id, data);
     });
-    await page.waitForTimeout(300);
+    await settled(page);
 
     // Screenshot before inner glow
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, '61-inner-glow-before.png') });
@@ -3514,7 +3495,7 @@ test.describe('WASM/WebGL Rendering', () => {
     await configureEffect(page, 'Inner Glow', { 'Size': 50, 'Spread': 50, 'Opacity': 50 });
     await setEffectColor(page, 'Glow color', 255, 255, 255);
     await closeEffectsPanel(page);
-    await page.waitForTimeout(500);
+    await settled(page);
 
     // Screenshot after inner glow
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, '61-inner-glow-after.png') });
@@ -3602,13 +3583,13 @@ test.describe('WASM/WebGL Rendering', () => {
       }
       store.getState().updateLayerPixelData(layer2Id, d2);
     });
-    await page.waitForTimeout(200);
+    await settled(page);
 
     // Apply drop shadow to Layer 2 via UI
     await configureEffect(page, 'Drop Shadow', { 'Offset X': 20, 'Offset Y': 20, 'Blur': 15, 'Spread': 0 });
     await setEffectColor(page, 'Shadow color', 0, 0, 0);
     await closeEffectsPanel(page);
-    await page.waitForTimeout(500);
+    await settled(page);
 
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, '62-drop-shadow-opaque.png') });
 
@@ -3662,7 +3643,7 @@ test.describe('WASM/WebGL Rendering', () => {
       };
       store.getState().addLayer();
     });
-    await page.waitForTimeout(200);
+    await settled(page);
 
     // Paint a black filled circle (radius 80, centered at 150,150) on the new layer
     await page.evaluate(async () => {
@@ -3694,7 +3675,7 @@ test.describe('WASM/WebGL Rendering', () => {
       }
       state.updateLayerPixelData(id, data);
     });
-    await page.waitForTimeout(300);
+    await settled(page);
 
     // Screenshot before any effects
     await page.screenshot({ path: path.join(AB_DIR, 'ab-before-effects.png') });
@@ -3703,7 +3684,7 @@ test.describe('WASM/WebGL Rendering', () => {
     await configureEffect(page, 'Drop Shadow', { 'Offset X': 15, 'Offset Y': 15, 'Blur': 10, 'Spread': 0 });
     await setEffectColor(page, 'Shadow color', 0, 0, 0);
     await closeEffectsPanel(page);
-    await page.waitForTimeout(500);
+    await settled(page);
 
     // Screenshot with drop shadow only
     await page.screenshot({ path: path.join(AB_DIR, 'ab-with-shadow.png') });
@@ -3712,7 +3693,7 @@ test.describe('WASM/WebGL Rendering', () => {
     await configureEffect(page, 'Inner Glow', { 'Size': 20, 'Spread': 2, 'Opacity': 80 });
     await setEffectColor(page, 'Glow color', 255, 255, 255);
     await closeEffectsPanel(page);
-    await page.waitForTimeout(500);
+    await settled(page);
 
     // Screenshot with both drop shadow and inner glow
     await page.screenshot({ path: path.join(AB_DIR, 'ab-with-shadow-and-glow.png') });
@@ -3777,14 +3758,14 @@ test.describe('WASM/WebGL Rendering', () => {
       }
       store.getState().updateLayerPixelData(id, data);
     });
-    await page.waitForTimeout(200);
+    await settled(page);
 
     // Apply a 22px outside stroke in red via UI
     await configureEffect(page, 'Stroke', { 'Width': 22 });
     await setEffectColor(page, 'Stroke color', 255, 0, 0);
     await page.locator('[aria-label="Stroke position: outside"]').click();
     await closeEffectsPanel(page);
-    await page.waitForTimeout(500);
+    await settled(page);
 
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'ab-stroke-circle.png') });
 
@@ -3872,7 +3853,7 @@ test.describe('WASM/WebGL Rendering', () => {
     await enableEffect(page, 'Color Overlay');
     await setEffectColor(page, 'Overlay color', 0, 0, 255);
     await closeEffectsPanel(page);
-    await page.waitForTimeout(500);
+    await settled(page);
 
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, '63-color-overlay-after.png') });
 
@@ -3941,7 +3922,7 @@ test.describe('WASM/WebGL Rendering', () => {
       }
       store.getState().updateLayerPixelData(id, data);
     });
-    await page.waitForTimeout(300);
+    await settled(page);
 
     // First move
     await page.evaluate(() => {
@@ -3956,7 +3937,7 @@ test.describe('WASM/WebGL Rendering', () => {
       store.getState().pushHistory('Move 1');
       store.getState().updateLayerPosition(id, 20, 20);
     });
-    await page.waitForTimeout(300);
+    await settled(page);
 
     // Second move
     await page.evaluate(() => {
@@ -3971,7 +3952,7 @@ test.describe('WASM/WebGL Rendering', () => {
       store.getState().pushHistory('Move 2');
       store.getState().updateLayerPosition(id, 50, 50);
     });
-    await page.waitForTimeout(300);
+    await settled(page);
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'move-test-after-move2.png') });
 
     // Verify rendering still works
@@ -4020,7 +4001,7 @@ test.describe('WASM/WebGL Rendering', () => {
       dirty.add(id);
       store.setState({ dirtyLayerIds: dirty });
     });
-    await page.waitForTimeout(200);
+    await settled(page);
 
     // Add Layer 2 and fill with green stripe, then clear JS data (GPU-only)
     await page.evaluate(async () => {
@@ -4045,7 +4026,7 @@ test.describe('WASM/WebGL Rendering', () => {
       }
       store.getState().updateLayerPixelData(id, data);
     });
-    await page.waitForTimeout(300);
+    await settled(page);
 
     // Screenshot BEFORE clearing JS data
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'shape-step0-before-clear.png') });
@@ -4069,13 +4050,13 @@ test.describe('WASM/WebGL Rendering', () => {
       dirty.add(id);
       store.setState({ dirtyLayerIds: dirty });
     });
-    await page.waitForTimeout(300);
+    await settled(page);
 
     // Screenshot AFTER clearing JS data
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'shape-step1-after-clear.png') });
 
     // Wait for another render cycle
-    await page.waitForTimeout(500);
+    await settled(page);
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'shape-step2-after-sync.png') });
 
     // Add Layer 3 and use the actual shape tool to draw a circle
@@ -4085,11 +4066,11 @@ test.describe('WASM/WebGL Rendering', () => {
       };
       store.getState().addLayer();
     });
-    await page.waitForTimeout(200);
+    await settled(page);
 
     // Select shape tool
     await page.keyboard.press('u');
-    await page.waitForTimeout(100);
+    await settled(page);
 
     // Draw shape by dragging on canvas
     const canvas = page.locator('canvas').first();
@@ -4102,7 +4083,7 @@ test.describe('WASM/WebGL Rendering', () => {
       await page.mouse.move(cx + 60, cy + 60, { steps: 5 });
       await page.mouse.up();
     }
-    await page.waitForTimeout(500);
+    await settled(page);
 
     // Screenshot after shape
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'shape-after.png') });
@@ -4213,7 +4194,7 @@ test.describe('WASM/WebGL Rendering', () => {
         store.getState().updateLayerPixelData(id, d);
       }
     });
-    await page.waitForTimeout(500);
+    await settled(page);
 
     // Screenshot at step ~15 (circle is at 80, 30)
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'undo-move-step15.png') });
@@ -4260,7 +4241,7 @@ test.describe('WASM/WebGL Rendering', () => {
       return log;
     }, circleId);
     console.log('Undo log:\n' + undoLog.join('\n'));
-    await page.waitForTimeout(500);
+    await settled(page);
 
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'undo-move-original.png') });
 
@@ -4276,7 +4257,7 @@ test.describe('WASM/WebGL Rendering', () => {
     // Redo twice
     await page.keyboard.press('Control+Shift+z');
     await page.keyboard.press('Control+Shift+z');
-    await page.waitForTimeout(500);
+    await settled(page);
 
     const posAfterRedo = await page.evaluate((cid) => {
       const store = (window as unknown as Record<string, unknown>).__editorStore as {
@@ -4290,7 +4271,7 @@ test.describe('WASM/WebGL Rendering', () => {
     // Undo twice — should be back to original position
     await page.keyboard.press('Control+z');
     await page.keyboard.press('Control+z');
-    await page.waitForTimeout(500);
+    await settled(page);
 
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'undo-move-back-to-original.png') });
 
@@ -4345,13 +4326,13 @@ test.describe('WASM/WebGL Rendering', () => {
       // Crop layer to content bounds (simulates real brush painting flow)
       store.getState().cropLayerToContent(id);
     });
-    await page.waitForTimeout(300);
+    await settled(page);
 
     // Test inner glow at various sizes
     for (const size of [5, 10, 15, 17, 18, 20, 25, 27, 28, 30]) {
       await configureEffect(page, 'Inner Glow', { 'Size': size, 'Spread': 0, 'Opacity': 100 });
       await setEffectColor(page, 'Glow color', 255, 255, 0);
-      await page.waitForTimeout(300);
+      await settled(page);
       await page.screenshot({ path: path.join(SCREENSHOT_DIR, `glow-sweep-size-${size}.png`) });
     }
     await closeEffectsPanel(page);

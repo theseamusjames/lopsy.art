@@ -17,6 +17,8 @@ import {
   setToolOption,
   docToScreen,
   applyFilter,
+  gestureSettled,
+  settled,
 } from './helpers';
 
 interface LayerRaster {
@@ -30,7 +32,7 @@ interface LayerRaster {
 async function editFill(page: Page): Promise<void> {
   await page.click('button:has-text("Edit")');
   await page.getByRole('menuitem', { name: 'Fill', exact: true }).click();
-  await page.waitForTimeout(150);
+  await settled(page);
 }
 
 async function dragOnCanvas(page: Page, x0: number, y0: number, x1: number, y1: number, steps = 8): Promise<void> {
@@ -40,7 +42,7 @@ async function dragOnCanvas(page: Page, x0: number, y0: number, x1: number, y1: 
   await page.mouse.down();
   await page.mouse.move(end.x, end.y, { steps });
   await page.mouse.up();
-  await page.waitForTimeout(100);
+  await gestureSettled(page);
 }
 
 async function fillRect(
@@ -56,7 +58,7 @@ async function fillRect(
   await dragOnCanvas(page, x0, y0, x1, y1);
   await editFill(page);
   await page.keyboard.press('Control+d');
-  await page.waitForTimeout(100);
+  await settled(page);
 }
 
 async function activeLayerId(page: Page): Promise<string> {
@@ -111,14 +113,14 @@ test.describe('Pixel fixes #1245 #1253 #1257 #1260', () => {
 
   test('#1257 Oil Paint leaves a flat colour unchanged', async ({ page }) => {
     await createDocument(page, 600, 400, true);
-    await page.waitForTimeout(200);
+    await settled(page);
     const id = await activeLayerId(page);
     await setForegroundColor(page, 0xd8, 0x43, 0x2e);
     await editFill(page);
     expect(pixelAtDoc(await readLayer(page, id), 300, 200)).toEqual([216, 67, 46, 255]);
 
     await applyFilter(page, 'Oil Paint...', { Radius: 4, Sharpness: 1.5 });
-    await page.waitForTimeout(300);
+    await settled(page);
     const after = pixelAtDoc(await readLayer(page, id), 300, 200);
     for (let c = 0; c < 3; c++) {
       expect(Math.abs(after[c]! - [216, 67, 46][c]!), `channel ${c} of ${after}`).toBeLessThanOrEqual(1);
@@ -128,7 +130,7 @@ test.describe('Pixel fixes #1245 #1253 #1257 #1260', () => {
 
   test('#1260 Smudge into transparency keeps the colour', async ({ page }) => {
     await createDocument(page, 600, 600, false);
-    await page.waitForTimeout(200);
+    await settled(page);
     const id = await activeLayerId(page);
     await fillRect(page, 100, 100, 500, 300, [255, 0, 0]);
 
@@ -136,7 +138,7 @@ test.describe('Pixel fixes #1245 #1253 #1257 #1260', () => {
     await setToolOption(page, 'Size', 40);
     await setToolOption(page, 'Strength', 80);
     await dragOnCanvas(page, 300, 290, 300, 460, 30);
-    await page.waitForTimeout(300);
+    await settled(page);
 
     const raster = await readLayer(page, id);
     let smeared = 0;
@@ -153,7 +155,7 @@ test.describe('Pixel fixes #1245 #1253 #1257 #1260', () => {
 
   test('#1253 Kaleidoscope centres on the canvas after an arrow-key nudge', async ({ page }) => {
     await createDocument(page, 800, 600, true);
-    await page.waitForTimeout(200);
+    await settled(page);
     const id = await activeLayerId(page);
     await fillRect(page, 480, 104, 570, 126, [255, 200, 0]);
     // Firefox truncates pointer coordinates, so the marquee's top can land a
@@ -163,14 +165,14 @@ test.describe('Pixel fixes #1245 #1253 #1257 #1260', () => {
 
     await page.keyboard.press('v');
     for (let i = 0; i < 20; i++) await page.keyboard.press('Shift+ArrowDown');
-    await page.waitForTimeout(200);
+    await settled(page);
     const nudgedRaster = await readLayer(page, id);
     expect(opaqueBounds(nudgedRaster)?.y0).toBe(topBefore! + 200);
     // The nudge moves the whole canvas-sized texture, so it hangs past the bottom.
     expect(nudgedRaster.y + nudgedRaster.height).toBeGreaterThan(600);
 
     await applyFilter(page, 'Kaleidoscope...', { Segments: 6, Rotation: 0 });
-    await page.waitForTimeout(300);
+    await settled(page);
     const bounds = opaqueBounds(await readLayer(page, id));
     expect(bounds, 'layer wiped by kaleidoscope').not.toBeNull();
     const cx = (bounds!.x0 + bounds!.x1) / 2;
@@ -181,7 +183,7 @@ test.describe('Pixel fixes #1245 #1253 #1257 #1260', () => {
 
   test('#1245 Liquify warps a pasted, non-canvas-sized layer on first open', async ({ page }) => {
     await createDocument(page, 1000, 1000, true);
-    await page.waitForTimeout(200);
+    await settled(page);
     await fillRect(page, 500, 500, 800, 800, [220, 40, 40]);
     await fillRect(page, 500, 630, 800, 670, [20, 40, 220]);
 
@@ -189,6 +191,7 @@ test.describe('Pixel fixes #1245 #1253 #1257 #1260', () => {
     await dragOnCanvas(page, 500, 500, 800, 800);
     await page.keyboard.press('Control+c');
     await page.keyboard.press('Control+v');
+    // Paste reads the system clipboard asynchronously; left as a sleep.
     await page.waitForTimeout(300);
     await page.keyboard.press('Control+d');
     const state = await getEditorState(page);
@@ -208,7 +211,7 @@ test.describe('Pixel fixes #1245 #1253 #1257 #1260', () => {
     await dragOnCanvas(page, 650, 650, 740, 740, 20);
     await page.locator('[data-testid="liquify-apply"]').click();
     await panel.waitFor({ state: 'hidden', timeout: 5000 });
-    await page.waitForTimeout(300);
+    await settled(page);
 
     const after = await readLayer(page, id);
     let changed = 0;

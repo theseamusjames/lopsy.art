@@ -7,6 +7,7 @@ import {
   undo,
   selectTool,
   drawRect,
+  settled,
 } from './helpers';
 
 /**
@@ -29,7 +30,7 @@ test.describe('Undo after Select All → Flip', () => {
     await page.goto('/');
     await waitForStore(page);
     await createDocument(page, 400, 400, true);
-    await page.waitForTimeout(300);
+    await settled(page);
   });
 
   async function readLayerDims(page: Page, layerId: string) {
@@ -102,7 +103,7 @@ test.describe('Undo after Select All → Flip', () => {
     // Draw a small opaque rectangle offset from the origin — this is the
     // content whose position we expect undo to restore.
     await drawRect(page, 100, 100, 80, 40, { r: 200, g: 0, b: 0 });
-    await page.waitForTimeout(300);
+    await settled(page);
 
     const beforeDims = await readLayerDims(page, layerId);
     const beforeContent = await readLayerContentCount(page, layerId);
@@ -121,21 +122,21 @@ test.describe('Undo after Select All → Flip', () => {
     // layer to the whole doc — this is the code path that leaves a stale
     // prefloat behind.
     await page.keyboard.press('Control+a');
-    await page.waitForTimeout(200);
+    await settled(page);
 
     // Move tool activates the TransformControls flip buttons.
     await selectTool(page, 'move');
-    await page.waitForTimeout(200);
+    await settled(page);
 
     // Click the "Flip Horizontal" button from TransformControls (this uses
     // applyGpuTransform, not the Image-menu flipActiveLayer path).
     await page.locator('button[aria-label="Flip Horizontal"]').click();
     // Wait long enough for schedulePrefloat's setTimeout(0) to fire.
-    await page.waitForTimeout(400);
+    await settled(page);
 
     // Undo the flip.
     await undo(page);
-    await page.waitForTimeout(400);
+    await settled(page);
 
     const afterDims = await readLayerDims(page, layerId);
     const afterContent = await readLayerContentCount(page, layerId);

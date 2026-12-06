@@ -1,5 +1,5 @@
 import { test, expect, type Page } from './fixtures';
-import { waitForStore, createDocument, drawRect, setBlendMode, setActiveLayer, addAdjustment, setGroupBlendMode } from './helpers';
+import { waitForStore, createDocument, drawRect, setBlendMode, setActiveLayer, addAdjustment, setGroupBlendMode, settled } from './helpers';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -75,7 +75,7 @@ async function addGroup(page: Page, name: string): Promise<string> {
     };
     store.getState().addGroup(n);
   }, { n: name });
-  await page.waitForTimeout(100);
+  await settled(page);
   return page.evaluate(() => {
     const store = (window as unknown as Record<string, unknown>).__editorStore as {
       getState: () => { document: { activeLayerId: string } };
@@ -99,13 +99,13 @@ async function setLayerBlendMode(page: Page, layerId: string, mode: string): Pro
     s.pushHistory('Change Blend Mode');
     s.updateLayerBlendMode(lid, mode);
   }, { lid: layerId, mode });
-  await page.waitForTimeout(100);
+  await settled(page);
 }
 
 async function setGroupExposure(page: Page, groupId: string, exposure: number): Promise<void> {
   await setGroupBlendMode(page, groupId, 'normal');
   await addAdjustment(page, groupId, 'exposure', { exposure });
-  await page.waitForTimeout(200);
+  await settled(page);
 }
 
 // ---------------------------------------------------------------------------
@@ -119,7 +119,7 @@ test.describe('Pass-through blend mode', () => {
     await waitForStore(page);
     // 100x100 transparent document for predictable compositing
     await createDocument(page, 100, 100, true);
-    await page.waitForTimeout(300);
+    await settled(page);
   });
 
   // Issue #523: new groups default to normal (isolated) compositing so group
@@ -142,7 +142,7 @@ test.describe('Pass-through blend mode', () => {
     // Result: 50% black over white = mid-grey (~127)
 
     await drawRect(page, 0, 0, 100, 100, { r: 255, g: 255, b: 255 });
-    await page.waitForTimeout(200);
+    await settled(page);
 
     const groupId = await addGroup(page, 'OpacityGroup');
 
@@ -152,9 +152,9 @@ test.describe('Pass-through blend mode', () => {
 
     // Add black layer inside group
     await page.locator('[aria-label="Add Layer"]').click();
-    await page.waitForTimeout(200);
+    await settled(page);
     await drawRect(page, 0, 0, 100, 100, { r: 0, g: 0, b: 0 });
-    await page.waitForTimeout(200);
+    await settled(page);
 
     // Set group opacity to 50% — group is now pass-through
     await page.evaluate(({ gid }) => {
@@ -168,7 +168,7 @@ test.describe('Pass-through blend mode', () => {
       s.pushHistory('Change Opacity');
       s.updateLayerOpacity(gid, 0.5);
     }, { gid: groupId });
-    await page.waitForTimeout(300);
+    await settled(page);
 
     await page.screenshot({ path: 'e2e/screenshots/pass-through-opacity.png' });
 
@@ -185,17 +185,17 @@ test.describe('Pass-through blend mode', () => {
     // a scratch FBO path, same as normal groups.
 
     await drawRect(page, 0, 0, 100, 100, { r: 128, g: 128, b: 128 });
-    await page.waitForTimeout(200);
+    await settled(page);
 
     const groupId = await addGroup(page, 'AdjustGroup');
 
     await page.locator('[aria-label="Add Layer"]').click();
-    await page.waitForTimeout(200);
+    await settled(page);
     await drawRect(page, 0, 0, 100, 100, { r: 128, g: 128, b: 128 });
-    await page.waitForTimeout(200);
+    await settled(page);
 
     await setLayerBlendMode(page, groupId, 'normal');
-    await page.waitForTimeout(200);
+    await settled(page);
 
     await setGroupExposure(page, groupId, 2.0);
 
@@ -203,7 +203,7 @@ test.describe('Pass-through blend mode', () => {
     const normalPixel = await readCompositedAtDoc(page, 50, 50);
 
     await setLayerBlendMode(page, groupId, 'pass-through');
-    await page.waitForTimeout(300);
+    await settled(page);
 
     await page.screenshot({ path: 'e2e/screenshots/pass-through-pass-with-adj.png' });
     const passThroughPixel = await readCompositedAtDoc(page, 50, 50);
@@ -222,13 +222,13 @@ test.describe('Pass-through blend mode', () => {
   test('group effects drawer shows AdjustmentsPanel with Add Adjustment button', async ({ page }) => {
     const groupId = await addGroup(page, 'DropdownGroup');
     await setActiveLayer(page, groupId);
-    await page.waitForTimeout(100);
+    await settled(page);
 
     // Open the effects drawer for this group — groups render AdjustmentsPanel
     // (not LayerEffectsPanel), so there is no blend-mode dropdown.
     const groupRow = page.locator(`[data-layer-id="${groupId}"]`);
     await groupRow.locator('button[aria-label*="effects"]').click();
-    await page.waitForTimeout(300);
+    await settled(page);
 
     // The AdjustmentsPanel should be visible with its "Add Adjustment" button
     const addBtn = page.locator('[aria-label="Add Adjustment"]');
@@ -247,14 +247,14 @@ test.describe('Pass-through blend mode', () => {
     // normal groups, so switching should keep the adjustment active.
 
     await drawRect(page, 0, 0, 100, 100, { r: 128, g: 128, b: 128 });
-    await page.waitForTimeout(200);
+    await settled(page);
 
     const groupId = await addGroup(page, 'SwitchGroup');
 
     await page.locator('[aria-label="Add Layer"]').click();
-    await page.waitForTimeout(200);
+    await settled(page);
     await drawRect(page, 0, 0, 100, 100, { r: 128, g: 128, b: 128 });
-    await page.waitForTimeout(200);
+    await settled(page);
 
     await setLayerBlendMode(page, groupId, 'normal');
     await setGroupExposure(page, groupId, 2.5);
@@ -263,7 +263,7 @@ test.describe('Pass-through blend mode', () => {
     await page.screenshot({ path: 'e2e/screenshots/pass-through-switch-before.png' });
 
     await setLayerBlendMode(page, groupId, 'pass-through');
-    await page.waitForTimeout(300);
+    await settled(page);
 
     const afterSwitchPixel = await readCompositedAtDoc(page, 50, 50);
     await page.screenshot({ path: 'e2e/screenshots/pass-through-switch-after.png' });

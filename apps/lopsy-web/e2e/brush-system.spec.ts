@@ -1,5 +1,5 @@
 import { test, expect, type Page } from './fixtures';
-import { setToolOption, setForegroundColor, setBrushModalOption, openBrushModal, closeBrushModal } from './helpers';
+import { setToolOption, setForegroundColor, setBrushModalOption, openBrushModal, closeBrushModal, gestureSettled, settled } from './helpers';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -60,7 +60,7 @@ async function drawStroke(page: Page, from: { x: number; y: number }, to: { x: n
   await page.mouse.down();
   await page.mouse.move(end.x, end.y, { steps });
   await page.mouse.up();
-  await page.waitForTimeout(300);
+  await gestureSettled(page);
 }
 
 async function setToolSetting(page: Page, setter: string, value: unknown) {
@@ -120,7 +120,7 @@ test.describe('Brush System', () => {
     await createDocument(page, 600, 400, true);
     await page.waitForSelector('[data-testid="canvas-container"]');
     await page.keyboard.press('b');
-    await page.waitForTimeout(200);
+    await settled(page);
   });
 
   test('01 - default brush stroke renders', async ({ page }) => {
@@ -177,7 +177,7 @@ test.describe('Brush System', () => {
 
     // Undo
     await page.keyboard.press('Control+z');
-    await page.waitForTimeout(500);
+    await settled(page);
 
     await setBrushModalOption(page, 'Spacing', 10);
     await closeBrushModal(page);
@@ -240,7 +240,7 @@ test.describe('Brush System', () => {
       });
       store.getState().setActivePreset('test-rect-tip');
     });
-    await page.waitForTimeout(200);
+    await settled(page);
 
     await setForegroundColor(page, 255, 0, 0);
     const base0 = await snapshot(page);
@@ -251,7 +251,7 @@ test.describe('Brush System', () => {
 
     // Undo
     await page.keyboard.press('Control+z');
-    await page.waitForTimeout(300);
+    await settled(page);
 
     await page.evaluate(() => {
       const store = (window as unknown as Record<string, unknown>).__toolSettingsStore as {
@@ -259,7 +259,7 @@ test.describe('Brush System', () => {
       };
       store.getState().setBrushSetting('angle', 90);
     });
-    await page.waitForTimeout(200);
+    await settled(page);
     const base90 = await snapshot(page);
     await drawStroke(page, { x: 100, y: 200 }, { x: 500, y: 200 }, 20);
     const snap90 = await snapshot(page);
@@ -314,10 +314,10 @@ test.describe('Brush System', () => {
     // preview's clamping (size = clamp(brushSize, 2, 40)) yields a clearly
     // different stamp than at size 40 later.
     await setToolOption(page, 'Size', 4);
-    await page.waitForTimeout(50);
+    await settled(page);
 
     await openBrushModal(page);
-    await page.waitForTimeout(200);
+    await settled(page);
 
     const readPreview = async () =>
       page.evaluate(() => {
@@ -349,6 +349,8 @@ test.describe('Brush System', () => {
     // Bump the brush size to 60 — the preview clamps to 40, far larger
     // than the original 4.
     await setToolOption(page, 'Size', 60);
+    // The preview redraws 200 ms after the last change (BrushStrokePreview
+    // debounces it), and nothing signals the redraw: this stays a sleep.
     await page.waitForTimeout(500);
 
     const newSize = await page.evaluate(() => {
@@ -400,7 +402,7 @@ test.describe('Brush System', () => {
       });
       store.getState().setActivePreset('test-cross-tip');
     });
-    await page.waitForTimeout(200);
+    await settled(page);
 
     await setForegroundColor(page, 255, 0, 255);
     const before = await snapshot(page);
@@ -429,7 +431,7 @@ test.describe('Brush System', () => {
       for (let y = 100; y < 300; y++) for (let x = 200; x < 400; x++) mask[y * w + x] = 255;
       s.setSelection({ x: 200, y: 100, width: 200, height: 200 }, mask, w, h);
     });
-    await page.waitForTimeout(200);
+    await settled(page);
 
     const beforePresets = await getBrushPresets(page);
 
@@ -446,7 +448,7 @@ test.describe('Brush System', () => {
         opacity: 100, flow: 100, isCustom: true,
       });
     });
-    await page.waitForTimeout(200);
+    await settled(page);
 
     const afterPresets = await getBrushPresets(page);
     expect(afterPresets.length).toBeGreaterThan(beforePresets.length);
@@ -471,11 +473,11 @@ test.describe('Brush System', () => {
       for (let y = 100; y < 300; y++) for (let x = 100; x < 300; x++) mask[y * w + x] = 255;
       s.setSelection({ x: 100, y: 100, width: 200, height: 200 }, mask, w, h);
     });
-    await page.waitForTimeout(200);
+    await settled(page);
 
     const pos = await docToScreen(page, 200, 200);
     await page.mouse.click(pos.x, pos.y, { button: 'right' });
-    await page.waitForTimeout(300);
+    await gestureSettled(page);
     await page.screenshot({ path: 'test-results/screenshots/brush-14-context-menu.png' });
 
     const menuVisible = await page.evaluate(() => {
@@ -497,10 +499,10 @@ test.describe('Brush System', () => {
 
     // Undo
     await page.keyboard.press('Control+z');
-    await page.waitForTimeout(500);
+    await settled(page);
     // Wait for multiple render cycles so GPU state reflects the undo
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-    await page.waitForTimeout(500);
+    await settled(page);
     const afterUndo = await snapshot(page);
     const undoDiff = pixelDiff(before, afterUndo);
     await page.screenshot({ path: 'test-results/screenshots/brush-16-after-undo.png' });
@@ -510,9 +512,9 @@ test.describe('Brush System', () => {
 
     // Redo
     await page.keyboard.press('Control+Shift+z');
-    await page.waitForTimeout(500);
+    await settled(page);
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(resolve)));
-    await page.waitForTimeout(300);
+    await settled(page);
     const afterRedo = await snapshot(page);
     const redoDiff = pixelDiff(before, afterRedo);
     await page.screenshot({ path: 'test-results/screenshots/brush-17-after-redo.png' });

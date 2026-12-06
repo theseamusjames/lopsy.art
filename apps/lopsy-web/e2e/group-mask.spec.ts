@@ -20,7 +20,7 @@
  */
 import { test, expect, type Page } from './fixtures';
 import type { ReadLayerInDocument } from './fixtures';
-import { waitForStore, createDocument } from './helpers';
+import { waitForStore, createDocument, settled } from './helpers';
 import path from 'path';
 import { fileURLToPath } from 'url';
 
@@ -145,7 +145,7 @@ test.describe('Group Mask — compositor integration', () => {
       }
       s.updateLayerPixelData(lid, data);
     }, { lid: layerId });
-    await page.waitForTimeout(300);
+    await settled(page);
 
     // -----------------------------------------------------------------------
     // 3. Baseline: entire visible area should be red.
@@ -198,7 +198,7 @@ test.describe('Group Mask — compositor integration', () => {
     expect(maskAdded).toBe(true);
 
     // Wait for mask sync to GPU and a recomposite frame
-    await page.waitForTimeout(600);
+    await settled(page);
 
     // -----------------------------------------------------------------------
     // 6. Read composited result and take screenshot.
@@ -276,7 +276,7 @@ test.describe('Group Mask — compositor integration', () => {
       }
       s.updateLayerPixelData(lid, data);
     }, { lid: layerId });
-    await page.waitForTimeout(200);
+    await settled(page);
 
     // Add mask (fills all-white by default)
     await page.evaluate(({ gid }) => {
@@ -285,7 +285,7 @@ test.describe('Group Mask — compositor integration', () => {
       };
       store.getState().addLayerMask(gid);
     }, { gid: groupId });
-    await page.waitForTimeout(400);
+    await settled(page);
 
     const px = await readPixelAtDoc(page, 50, 50);
     // All-white mask must not hide anything — blue content fully visible.
@@ -326,7 +326,7 @@ test.describe('Group Mask — compositor integration', () => {
       }
       s.updateLayerPixelData(lid, data);
     }, { lid: layerId });
-    await page.waitForTimeout(200);
+    await settled(page);
 
     // Add a mask and immediately black it out entirely.
     // Note: re-fetch state after addLayerMask since Zustand state is immutable;
@@ -352,7 +352,7 @@ test.describe('Group Mask — compositor integration', () => {
       const allBlack = new Uint8ClampedArray(group.mask.data.length).fill(0);
       s2.updateLayerMaskData(gid, allBlack);
     }, { gid: groupId });
-    await page.waitForTimeout(400);
+    await settled(page);
 
     // All-black mask: layer content must be hidden → shows black background.
     const maskedPx = await readPixelAtDoc(page, 50, 50);
@@ -367,7 +367,7 @@ test.describe('Group Mask — compositor integration', () => {
       };
       store.getState().toggleLayerMask(gid);
     }, { gid: groupId });
-    await page.waitForTimeout(400);
+    await settled(page);
 
     // With mask disabled, layer content fully visible again — blue.
     const unmaskedPx = await readPixelAtDoc(page, 50, 50);

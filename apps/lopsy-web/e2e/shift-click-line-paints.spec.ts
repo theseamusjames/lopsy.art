@@ -2,6 +2,7 @@ import { test, expect, type Page } from './fixtures';
 import {
   waitForStore, createDocument, addLayer, setToolOption, setForegroundColor,
   docToScreen, getPixelAt,
+  gestureSettled,
 } from './helpers';
 
 // A Shift+click straight line with the Brush or the Pencil must paint the
@@ -15,7 +16,7 @@ async function clickAt(page: Page, x: number, y: number, shift = false) {
   await page.mouse.down();
   await page.mouse.up();
   if (shift) await page.keyboard.up('Shift');
-  await page.waitForTimeout(300);
+  await gestureSettled(page);
 }
 
 function isRed(px: { r: number; g: number; b: number; a: number }) {

@@ -2,6 +2,7 @@ import { test, expect, type Page } from './fixtures';
 import type { ReadLayerInDocument } from './fixtures';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { settled } from './helpers';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -38,7 +39,7 @@ async function fitToView(page: Page) {
     };
     store.getState().fitToView();
   });
-  await page.waitForTimeout(300);
+  await settled(page);
 }
 
 async function readPixelAt(page: Page, x: number, y: number) {
@@ -102,9 +103,9 @@ test.describe('Pixel Stretch Filter', () => {
       }
       state.updateLayerPixelData(id, data);
     });
-    await page.waitForTimeout(300);
+    await settled(page);
     await fitToView(page);
-    await page.waitForTimeout(300);
+    await settled(page);
 
     const beforePixels = await page.evaluate(async () => {
       const readFn = (window as unknown as Record<string, unknown>).__readLayerPixels as
@@ -117,11 +118,11 @@ test.describe('Pixel Stretch Filter', () => {
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'pixel-stretch-before.png') });
 
     await page.click('text=Filter');
-    await page.waitForTimeout(200);
+    await settled(page);
     const menuItem = page.locator('[role="menuitem"]:has-text("Pixel Stretch")');
     await menuItem.scrollIntoViewIfNeeded();
     await menuItem.click();
-    await page.waitForTimeout(300);
+    await settled(page);
 
     const dialogHeading = page.locator('h2:has-text("Pixel Stretch")');
     await expect(dialogHeading).toBeVisible({ timeout: 3000 });
@@ -137,14 +138,14 @@ test.describe('Pixel Stretch Filter', () => {
 
     const sliders = page.locator('input[type="range"]');
     await sliders.nth(0).fill('80');
-    await page.waitForTimeout(100);
+    await settled(page);
     await sliders.nth(1).fill('15');
-    await page.waitForTimeout(100);
+    await settled(page);
     await sliders.nth(3).fill('0.8');
-    await page.waitForTimeout(200);
+    await settled(page);
 
     await page.locator('button:has-text("Apply")').click();
-    await page.waitForTimeout(500);
+    await settled(page);
 
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'pixel-stretch-after.png') });
 

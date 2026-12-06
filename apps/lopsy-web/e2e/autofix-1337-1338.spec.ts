@@ -1,5 +1,5 @@
 import { test, expect, type Page } from './fixtures';
-import { waitForStore, createDocument, docToScreen, getEditorState, setForegroundColor } from './helpers';
+import { waitForStore, createDocument, docToScreen, getEditorState, setForegroundColor, gestureSettled, settled } from './helpers';
 
 /**
  * #1337 — Move-dragging a selection past the canvas edge deleted the overhang.
@@ -14,13 +14,13 @@ async function dragMarquee(page: Page, x0: number, y0: number, x1: number, y1: n
   await page.mouse.down();
   await page.mouse.move(end.x, end.y, { steps: 6 });
   await page.mouse.up();
-  await page.waitForTimeout(100);
+  await gestureSettled(page);
 }
 
 async function clickMenu(page: Page, menu: string, item: string): Promise<void> {
   await page.click(`button:has-text("${menu}")`);
   await page.getByRole('menuitem', { name: item, exact: true }).click();
-  await page.waitForTimeout(150);
+  await settled(page);
 }
 
 async function dragDoc(page: Page, from: { x: number; y: number }, to: { x: number; y: number }): Promise<void> {
@@ -30,7 +30,7 @@ async function dragDoc(page: Page, from: { x: number; y: number }, to: { x: numb
   await page.mouse.down();
   await page.mouse.move(b.x, b.y, { steps: 12 });
   await page.mouse.up();
-  await page.waitForTimeout(200);
+  await gestureSettled(page);
 }
 
 /** Document-space x range of the layer's opaque pixels (alpha > 100), or null. */
@@ -64,7 +64,7 @@ test.describe('autofix #1337 #1338', () => {
     await page.goto('/');
     await waitForStore(page);
     await createDocument(page, 400, 300, false);
-    await page.waitForTimeout(300);
+    await settled(page);
   });
 
   test('#1337 a selection dragged past the canvas edge keeps its overhang', async ({ page }) => {
@@ -83,7 +83,7 @@ test.describe('autofix #1337 #1338', () => {
     await page.keyboard.press('v');
     await dragDoc(page, { x: 200, y: 150 }, { x: 350, y: 150 });
     await page.keyboard.press('Control+d');
-    await page.waitForTimeout(200);
+    await settled(page);
 
     const moved = await opaqueXRange(page, layerId);
     expect(moved).not.toBeNull();
@@ -105,16 +105,16 @@ test.describe('autofix #1337 #1338', () => {
     await dragMarquee(page, 100, 100, 200, 200);
     await clickMenu(page, 'Edit', 'Fill');
     await page.keyboard.press('Control+d');
-    await page.waitForTimeout(150);
+    await settled(page);
 
     await page.locator('[aria-label="New Group"]').click();
-    await page.waitForTimeout(150);
+    await settled(page);
     const groupId = (await getEditorState(page)).document.activeLayerId!;
     expect(groupId).not.toBe(layerId);
 
     await page.locator(`[data-layer-id="${layerId}"] [class*="thumbnail"]`).first()
       .click({ modifiers: ['ControlOrMeta'] });
-    await page.waitForTimeout(200);
+    await settled(page);
     const afterLoad = await getEditorState(page);
     expect(afterLoad.document.activeLayerId).toBe(groupId);
     expect(await page.evaluate(() => {
@@ -129,6 +129,7 @@ test.describe('autofix #1337 #1338', () => {
     await expect(page.getByText("Groups can't be copied from")).toBeVisible();
 
     await clickMenu(page, 'Edit', 'Paste');
+    // Paste reads the system clipboard asynchronously; left as a sleep.
     await page.waitForTimeout(200);
     const after = await getEditorState(page);
     expect(after.document.layers.length).toBe(layerCountBefore);

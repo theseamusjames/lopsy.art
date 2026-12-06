@@ -1,6 +1,6 @@
 import { test, expect, type Page } from './fixtures';
 import type { ReadLayerInDocument } from './fixtures';
-import { drawRect, setActiveLayer } from './helpers';
+import { drawRect, setActiveLayer, settled } from './helpers';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -165,7 +165,7 @@ test.describe('Merge Down', () => {
     expect(after.document.activeLayerId).toBe(bgId);
 
     // Verify the composited canvas shows merged content
-    await page.waitForTimeout(200);
+    await settled(page);
     const snap = await page.evaluate(() => {
       return (window as unknown as Record<string, unknown>).__readCompositedPixels!() as
         Promise<{ width: number; height: number; pixels: number[] } | null>;
@@ -316,7 +316,7 @@ test.describe('Merge Down', () => {
     await drawRect(page, 70, 70, 30, 30, { r: 50, g: 100, b: 200 });
 
     // Snapshot composited canvas before merge
-    await page.waitForTimeout(200);
+    await settled(page);
     const beforeMergeSnap = await page.evaluate(() => {
       return (window as unknown as Record<string, unknown>).__readCompositedPixels!() as
         Promise<{ width: number; height: number; pixels: number[] } | null>;
@@ -328,7 +328,7 @@ test.describe('Merge Down', () => {
     // Verify merged result — check layer count and composited canvas
     const afterMerge = await getEditorState(page);
     expect(afterMerge.document.layers).toHaveLength(2);
-    await page.waitForTimeout(200);
+    await settled(page);
 
     const afterMergeSnap = await page.evaluate(() => {
       return (window as unknown as Record<string, unknown>).__readCompositedPixels!() as
@@ -345,7 +345,7 @@ test.describe('Merge Down', () => {
 
     // Undo
     await page.keyboard.press(`${mod}+KeyZ`);
-    await page.waitForTimeout(200);
+    await settled(page);
 
     // Should restore both layers
     const afterUndo = await getEditorState(page);
@@ -431,7 +431,7 @@ test.describe('Merge Down', () => {
       const { layer1Id } = await setUpLayerAboveGroup(page);
 
       await page.locator('nav[aria-label="Application menu"]').locator('button:has-text("Layer")').click();
-      await page.waitForTimeout(100);
+      await settled(page);
 
       const mergeDownItem = page.locator('[role="menu"][aria-label="Layer"]').locator('button:has-text("Merge Down")');
       await expect(mergeDownItem).toHaveAttribute('aria-disabled', 'true');

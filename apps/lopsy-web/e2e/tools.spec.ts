@@ -8,6 +8,8 @@ import {
   enableEffect,
   configureEffect,
   setEffectColor,
+  gestureSettled,
+  settled,
 } from './helpers';
 
 // ---------------------------------------------------------------------------
@@ -225,13 +227,13 @@ async function drawStroke(
   await page.mouse.down();
   await page.mouse.move(end.x, end.y, { steps });
   await page.mouse.up();
-  await page.waitForTimeout(100);
+  await gestureSettled(page);
 }
 
 async function clickAtDoc(page: Page, docX: number, docY: number) {
   const pos = await docToScreen(page, docX, docY);
   await page.mouse.click(pos.x, pos.y);
-  await page.waitForTimeout(100);
+  await gestureSettled(page);
 }
 
 async function setToolSetting(page: Page, setter: string, value: unknown) {
@@ -515,7 +517,7 @@ test.describe('Eraser Tool', () => {
     // Single click rather than stroke to avoid multiple overlapping dabs
     const pos = await docToScreen(page, 200, 150);
     await page.mouse.click(pos.x, pos.y);
-    await page.waitForTimeout(100);
+    await gestureSettled(page);
 
     // Check a range of pixels near the click - some should be partially erased
     const result = await page.evaluate(async () => {
@@ -766,7 +768,7 @@ test.describe('Shape Tool', () => {
 
     // Center-outward: click center at 200,150, drag to 300,250 (100x100 radii)
     await drawStroke(page, { x: 200, y: 150 }, { x: 300, y: 250 }, 5);
-    await page.waitForTimeout(200);
+    await settled(page);
 
     // Center of the ellipse should be filled
     const center = await getPixelAt(page, 200, 150);
@@ -823,7 +825,7 @@ test.describe('Selection Tools (Marquee)', () => {
     // Click without dragging
     const pos = await docToScreen(page, 300, 250);
     await page.mouse.click(pos.x, pos.y);
-    await page.waitForTimeout(100);
+    await gestureSettled(page);
 
     state = await getEditorState(page);
     expect(state.selection.active).toBe(false);
@@ -964,7 +966,7 @@ test.describe('Lasso Tool', () => {
     await page.mouse.move(p3.x, p3.y, { steps: 10 });
     await page.mouse.move(p1.x, p1.y, { steps: 10 });
     await page.mouse.up();
-    await page.waitForTimeout(200);
+    await gestureSettled(page);
 
     const state = await getEditorState(page);
     expect(state.selection.active).toBe(true);
@@ -1173,7 +1175,7 @@ test.describe('Undo/Redo', () => {
     expect(state1.undoStack).toBeGreaterThan(0);
 
     await page.keyboard.press('Control+z');
-    await page.waitForTimeout(100);
+    await settled(page);
 
     const state2 = await getEditorState(page);
     expect(state2.undoStack).toBe(1);
@@ -1191,10 +1193,10 @@ test.describe('Undo/Redo', () => {
     const afterDraw = await countCompositedOpaquePixels(page);
 
     await page.keyboard.press('Control+z');
-    await page.waitForTimeout(100);
+    await settled(page);
 
     await page.keyboard.press('Control+Shift+z');
-    await page.waitForTimeout(100);
+    await settled(page);
 
     const afterRedo = await countCompositedOpaquePixels(page);
     expect(afterRedo).toBe(afterDraw);
@@ -1214,7 +1216,7 @@ test.describe('Undo/Redo', () => {
 
     for (let i = 0; i < 3; i++) {
       await page.keyboard.press('Control+z');
-      await page.waitForTimeout(100);
+      await settled(page);
     }
 
     const s0 = await getEditorState(page);
@@ -1265,7 +1267,7 @@ test.describe('Keyboard Shortcuts', () => {
 
     // Ctrl+= zooms in
     await page.keyboard.press('Control+=');
-    await page.waitForTimeout(50);
+    await settled(page);
 
     const afterZoomIn = await page.evaluate(() => {
       const store = (window as unknown as Record<string, unknown>).__editorStore as {
@@ -1279,7 +1281,7 @@ test.describe('Keyboard Shortcuts', () => {
     // Ctrl+- zooms out
     await page.keyboard.press('Control+-');
     await page.keyboard.press('Control+-');
-    await page.waitForTimeout(50);
+    await settled(page);
 
     const afterZoomOut = await page.evaluate(() => {
       const store = (window as unknown as Record<string, unknown>).__editorStore as {
@@ -1296,7 +1298,7 @@ test.describe('Keyboard Shortcuts', () => {
     await setUIState(page, 'setBackgroundColor', { r: 0, g: 0, b: 255, a: 1 });
 
     await page.keyboard.press('x');
-    await page.waitForTimeout(50);
+    await settled(page);
 
     const ui = await getUIState(page);
     expect(ui.foregroundColor.r).toBe(0);
@@ -1733,7 +1735,7 @@ test.describe('Layer Effects', () => {
 
     // Undo
     await page.keyboard.press('Control+z');
-    await page.waitForTimeout(100);
+    await settled(page);
 
     const afterUndo = await getEditorState(page);
     const undoLayer = afterUndo.document.layers.find(l => l.id === afterUndo.document.activeLayerId)!;
@@ -1741,7 +1743,7 @@ test.describe('Layer Effects', () => {
 
     // Redo
     await page.keyboard.press('Control+Shift+z');
-    await page.waitForTimeout(100);
+    await settled(page);
 
     const afterRedo = await getEditorState(page);
     const redoLayer = afterRedo.document.layers.find(l => l.id === afterRedo.document.activeLayerId)!;
@@ -1851,7 +1853,7 @@ test.describe('Comprehensive Scenarios', () => {
     const switchToMove = async () => {
       await page.keyboard.press('v');
       await page.mouse.move(0, 0);
-      await page.waitForTimeout(100);
+      await settled(page);
     };
 
     // Paint a brush stroke
@@ -1876,7 +1878,7 @@ test.describe('Comprehensive Scenarios', () => {
     const totalUndos = (await getEditorState(page)).undoStack;
     for (let i = 0; i < totalUndos; i++) {
       await page.keyboard.press('Control+z');
-      await page.waitForTimeout(100);
+      await settled(page);
     }
 
     const s0 = await getEditorState(page);
@@ -1899,7 +1901,7 @@ test.describe('Comprehensive Scenarios', () => {
 
     // Undo should restore the blank canvas
     await page.keyboard.press('Control+z');
-    await page.waitForTimeout(100);
+    await settled(page);
     const afterUndo = await readComposited(page);
     expect(pixelDiff(beforeShape, afterUndo)).toBe(0);
   });

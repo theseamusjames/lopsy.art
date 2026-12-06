@@ -6,6 +6,8 @@ import {
   addLayer,
   selectTool,
   setForegroundColor,
+  gestureSettled,
+  settled,
 } from './helpers';
 
 /**
@@ -55,18 +57,18 @@ async function dragDoc(page: Page, x0: number, y0: number, x1: number, y1: numbe
   await page.mouse.move(b.x, b.y, { steps: 12 });
   await page.mouse.up();
   if (modifier) await page.keyboard.up(modifier);
-  await page.waitForTimeout(250);
+  await gestureSettled(page);
 }
 
 async function editFill(page: Page): Promise<void> {
   await page.locator('nav[aria-label="Application menu"]').getByRole('button', { name: 'Edit', exact: true }).click();
   await page.locator('[role="menu"][aria-label="Edit"]').getByRole('menuitem', { name: /^Fill(\s*⇧F5)?$/ }).click();
-  await page.waitForTimeout(200);
+  await settled(page);
 }
 
 async function nudge(page: Page, key: 'ArrowRight' | 'ArrowLeft', times: number): Promise<void> {
   for (let i = 0; i < times; i++) await page.keyboard.press(`Shift+${key}`);
-  await page.waitForTimeout(400);
+  await settled(page);
 }
 
 test.describe('Scaling a layer-alpha selection of a layer hanging off the canvas (#1785)', () => {
@@ -76,7 +78,7 @@ test.describe('Scaling a layer-alpha selection of a layer hanging off the canvas
     await waitForStore(page);
     await createDocument(page, 800, 600, false);
     await page.waitForSelector('[data-testid="canvas-container"]');
-    await page.waitForTimeout(300);
+    await settled(page);
   });
 
   test('a corner-handle scale keeps the off-canvas part of the layer', async ({ page }) => {
@@ -86,7 +88,7 @@ test.describe('Scaling a layer-alpha selection of a layer hanging off the canvas
     await dragDoc(page, 350, 150, 650, 450);
     await editFill(page);
     await page.keyboard.press('Control+d');
-    await page.waitForTimeout(150);
+    await settled(page);
 
     await selectTool(page, 'move');
     await nudge(page, 'ArrowRight', 25);
@@ -96,15 +98,15 @@ test.describe('Scaling a layer-alpha selection of a layer hanging off the canvas
 
     await page.locator(`[data-layer-id="${layerId}"]`).locator('[class*="thumbnail"]').first()
       .click({ modifiers: ['ControlOrMeta'] });
-    await page.waitForTimeout(300);
+    await settled(page);
 
     // Scale from the top-left handle (600, 150) 50 px in: the box's
     // bottom-right corner (800, 450) stays pinned, scale 0.75.
     await dragDoc(page, 600, 150, 650, 200, 'Control');
     await page.keyboard.press('Enter');
-    await page.waitForTimeout(300);
+    await settled(page);
     await page.keyboard.press('Control+d');
-    await page.waitForTimeout(300);
+    await settled(page);
 
     const scaled = await opaqueBounds(page, layerId);
     await page.screenshot({ path: 'e2e/screenshots/layer-alpha-scale-off-canvas-1785.png' });

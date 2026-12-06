@@ -6,7 +6,7 @@
  * texture bounds, CW → switch layers → CCW didn't come back to the start.
  */
 import { test, expect, type Page } from './fixtures';
-import { waitForStore, createDocument, selectTool, setForegroundColor, docToScreen, setActiveLayer } from './helpers';
+import { waitForStore, createDocument, selectTool, setForegroundColor, docToScreen, setActiveLayer, settled } from './helpers';
 
 const isMac = process.platform === 'darwin';
 const mod = isMac ? 'Meta' : 'Control';
@@ -60,7 +60,7 @@ test('Rotate 90° turns layer content in place and CW → switch → CCW round-t
   await page.goto('/');
   await waitForStore(page);
   await createDocument(page, 800, 600, false);
-  await page.waitForTimeout(300);
+  await settled(page);
 
   await page.locator('[aria-label="Add Layer"]').click();
   const layerId = await activeLayerId(page);
@@ -76,7 +76,7 @@ test('Rotate 90° turns layer content in place and CW → switch → CCW round-t
   await page.click('button:has-text("Edit")');
   await page.getByRole('menuitem', { name: 'Fill', exact: true }).click();
   await page.keyboard.press(`${mod}+KeyD`);
-  await page.waitForTimeout(150);
+  await settled(page);
 
   const start = await contentBox(page, layerId);
   expect(start.width).toBeGreaterThan(190);
@@ -86,7 +86,7 @@ test('Rotate 90° turns layer content in place and CW → switch → CCW round-t
 
   await selectTool(page, 'move');
   await page.getByRole('button', { name: 'Rotate 90° CW' }).click();
-  await page.waitForTimeout(200);
+  await settled(page);
   await page.screenshot({ path: 'e2e/screenshots/rotate-layer-90-cw.png' });
 
   const cw = await contentBox(page, layerId);
@@ -102,14 +102,15 @@ test('Rotate 90° turns layer content in place and CW → switch → CCW round-t
   // use. The #969 bug put it at y ≈ −50, which this still catches decisively.
   expect(cw.y).toBeGreaterThanOrEqual(-1);
 
-  // Switch away and back so the texture crops and re-expands.
+  // Switch away and back so the texture crops and re-expands. The crop runs
+  // on an idle callback that nothing signals, so these stay sleeps.
   await setActiveLayer(page, await backgroundId(page));
   await page.waitForTimeout(700);
   await setActiveLayer(page, layerId);
   await page.waitForTimeout(300);
 
   await page.getByRole('button', { name: 'Rotate 90° CCW' }).click();
-  await page.waitForTimeout(200);
+  await settled(page);
 
   const back = await contentBox(page, layerId);
   expect(back).toEqual(start);

@@ -1,5 +1,5 @@
 import { test, expect, type Page } from './fixtures';
-import { setToolOption, setForegroundColor, setBrushModalOption, closeBrushModal } from './helpers';
+import { setToolOption, setForegroundColor, setBrushModalOption, closeBrushModal, gestureSettled, settled } from './helpers';
 
 async function waitForStore(page: Page) {
   await page.waitForFunction(() => !!(window as unknown as Record<string, unknown>).__editorStore);
@@ -61,7 +61,7 @@ async function drawStroke(
   await page.mouse.down();
   await page.mouse.move(end.x, end.y, { steps });
   await page.mouse.up();
-  await page.waitForTimeout(200);
+  await gestureSettled(page);
 }
 
 type PixelSnapshot = { width: number; height: number; pixels: number[] };
@@ -108,7 +108,7 @@ test.describe('Smudge Tool', () => {
     // Step 1: Paint the full image with the brush via the real UI.
     // Select brush via keyboard shortcut.
     await page.keyboard.press('b');
-    await page.waitForTimeout(100);
+    await settled(page);
     expect(await getActiveTool(page)).toBe('brush');
 
     await setToolOption(page, 'Size', 100);
@@ -136,7 +136,7 @@ test.describe('Smudge Tool', () => {
 
     // Step 2: Switch to smudge via keyboard shortcut 'r' and verify it activated.
     await page.keyboard.press('r');
-    await page.waitForTimeout(100);
+    await settled(page);
     expect(await getActiveTool(page)).toBe('smudge');
 
     await setToolOption(page, 'Size', 80);
@@ -175,7 +175,7 @@ test.describe('Smudge Tool', () => {
     const smudgeButton = page.locator('[aria-label^="Smudge"]').first();
     await expect(smudgeButton).toBeVisible();
     await smudgeButton.click();
-    await page.waitForTimeout(100);
+    await settled(page);
     expect(await getActiveTool(page)).toBe('smudge');
   });
 });

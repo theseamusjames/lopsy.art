@@ -1,5 +1,5 @@
 import { test, expect, type Page } from './fixtures';
-import { waitForStore, createDocument, docToScreen, setForegroundColor } from './helpers';
+import { waitForStore, createDocument, docToScreen, setForegroundColor, gestureSettled, settled } from './helpers';
 
 // #1357 — Image Size, Canvas Size, Crop and Rotate Image left layer masks
 // at their old size and position, so a masked layer came back wrongly
@@ -10,7 +10,7 @@ import { waitForStore, createDocument, docToScreen, setForegroundColor } from '.
 async function menu(page: Page, top: string, item: RegExp): Promise<void> {
   await page.locator('nav[aria-label="Application menu"]').getByRole('button', { name: top, exact: true }).click();
   await page.locator(`[role="menu"][aria-label="${top}"]`).getByRole('menuitem', { name: item }).first().click();
-  await page.waitForTimeout(200);
+  await settled(page);
 }
 
 async function dragOnCanvas(page: Page, x0: number, y0: number, x1: number, y1: number): Promise<void> {
@@ -20,7 +20,7 @@ async function dragOnCanvas(page: Page, x0: number, y0: number, x1: number, y1: 
   await page.mouse.down();
   await page.mouse.move(end.x, end.y, { steps: 8 });
   await page.mouse.up();
-  await page.waitForTimeout(150);
+  await gestureSettled(page);
 }
 
 async function compositeAt(page: Page, x: number, y: number): Promise<[number, number, number]> {
@@ -40,7 +40,7 @@ async function compositeAt(page: Page, x: number, y: number): Promise<[number, n
 
 async function fitView(page: Page): Promise<void> {
   await page.keyboard.press('Control+0');
-  await page.waitForTimeout(200);
+  await settled(page);
 }
 
 async function expectRed(page: Page, x: number, y: number): Promise<void> {
@@ -69,7 +69,7 @@ async function buildHalfMaskedLayer(page: Page): Promise<void> {
   await page.keyboard.press('Control+d');
   // Leave mask editing so the composite shows the masked layer, not the overlay.
   await page.getByText('Layer 1', { exact: true }).click();
-  await page.waitForTimeout(200);
+  await settled(page);
   await page.screenshot({ path: 'e2e/screenshots/mask-half-1357-before.png' });
   await expectWhite(page, 80, 300);
   await expectWhite(page, 320, 300);
@@ -97,7 +97,7 @@ test.describe('canvas operations carry layer masks (#1357)', () => {
 
   test('Image Size scales the mask with the layer, and undo restores it', async ({ page }) => {
     await sizeDialog(page, 'Image Size', 400);
-    await page.waitForTimeout(300);
+    await settled(page);
     await fitView(page);
     await page.screenshot({ path: 'e2e/screenshots/mask-image-size-1357.png' });
     await expectWhite(page, 40, 150);
@@ -106,7 +106,7 @@ test.describe('canvas operations carry layer masks (#1357)', () => {
     await expectRed(page, 360, 150);
 
     await page.keyboard.press('Control+z');
-    await page.waitForTimeout(300);
+    await settled(page);
     await fitView(page);
     await expectWhite(page, 320, 300);
     await expectRed(page, 480, 300);
@@ -115,7 +115,7 @@ test.describe('canvas operations carry layer masks (#1357)', () => {
   test('Canvas Size moves the mask with the anchor offset', async ({ page }) => {
     // Grow to 1000 wide with the default centre anchor: content shifts 100 px right.
     await sizeDialog(page, 'Canvas Size', 1000, 600);
-    await page.waitForTimeout(300);
+    await settled(page);
     await fitView(page);
     await page.screenshot({ path: 'e2e/screenshots/mask-canvas-size-1357.png' });
     // Old mask x 0–400 now covers x 100–500; red runs x 500–900.
@@ -128,7 +128,7 @@ test.describe('canvas operations carry layer masks (#1357)', () => {
     await page.keyboard.press('m');
     await dragOnCanvas(page, 200, 100, 600, 500);
     await menu(page, 'Edit', /^Crop$/);
-    await page.waitForTimeout(300);
+    await settled(page);
     await fitView(page);
     await page.screenshot({ path: 'e2e/screenshots/mask-crop-1357.png' });
     // Old x 200–400 (hidden) is new x 0–200; old x 400–600 (red) is new x 200–400.
@@ -138,7 +138,7 @@ test.describe('canvas operations carry layer masks (#1357)', () => {
 
   test('Rotate Image 90° CW turns the mask with the canvas', async ({ page }) => {
     await menu(page, 'Image', /^Rotate 90° CW/);
-    await page.waitForTimeout(300);
+    await settled(page);
     await fitView(page);
     await page.screenshot({ path: 'e2e/screenshots/mask-rotate-cw-1357.png' });
     // CW sends (x, y) → (600 − y, x): the hidden left half becomes the top half.
@@ -148,7 +148,7 @@ test.describe('canvas operations carry layer masks (#1357)', () => {
 
   test('Flip Horizontal mirrors the mask with the layer', async ({ page }) => {
     await menu(page, 'Image', /^Flip Horizontal/);
-    await page.waitForTimeout(300);
+    await settled(page);
     await page.screenshot({ path: 'e2e/screenshots/mask-flip-h-1357.png' });
     // The full-page layer mirrors about the page centre, so the hidden half moves right.
     await expectRed(page, 200, 300);

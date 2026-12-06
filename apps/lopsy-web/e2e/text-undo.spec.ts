@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { waitForStore, createDocument, drawRect, setActiveLayer, getEditorState, undo, redo, getPixelAt } from './helpers';
+import { waitForStore, createDocument, drawRect, setActiveLayer, getEditorState, undo, redo, getPixelAt, settled, waitForTextInput, waitForTextCommitted } from './helpers';
 
 /**
  * Helper: commit text via the real UI flow (text tool → type → switch tool).
@@ -11,7 +11,7 @@ async function commitTextViaUI(
 ) {
   // Switch to text tool
   await page.keyboard.press('t');
-  await page.waitForTimeout(200);
+  await settled(page);
 
   // Get canvas mapping
   const info = await page.evaluate(() => {
@@ -30,13 +30,12 @@ async function commitTextViaUI(
 
   // Click to start text, type, then switch tool to commit
   await page.mouse.click(screen.x, screen.y);
-  await page.waitForTimeout(200);
+  await waitForTextInput(page);
   await page.keyboard.type(text);
-  await page.waitForTimeout(200);
 
   // Commit text editing via Shift+Enter (keyboard shortcut handler)
   await page.keyboard.press('Shift+Enter');
-  await page.waitForTimeout(500);
+  await waitForTextCommitted(page);
 }
 
 /** Get all layers with positions */
@@ -56,7 +55,7 @@ test('undo after text commit removes the text layer', async ({ page }) => {
   await page.goto('/');
   await waitForStore(page);
   await createDocument(page, 400, 300, false);
-  await page.waitForTimeout(500);
+  await settled(page);
 
   const beforeText = await getLayers(page);
   console.log('Before text:', JSON.stringify(beforeText));
@@ -80,7 +79,7 @@ test('undo after text commit removes the text layer', async ({ page }) => {
 
   // One undo for the whole new text layer (#1971).
   await undo(page);
-  await page.waitForTimeout(300);
+  await settled(page);
 
   const afterUndo = await getLayers(page);
   console.log('After undo:', JSON.stringify(afterUndo));
@@ -98,7 +97,7 @@ test('undo after text commit does not move other layers', async ({ page, isMobil
   await page.goto('/');
   await waitForStore(page);
   await createDocument(page, 400, 300, false);
-  await page.waitForTimeout(500);
+  await settled(page);
 
   // Paint a red square on the active layer so it gets cropped to non-zero position
   const state = await getEditorState(page);
@@ -108,7 +107,7 @@ test('undo after text commit does not move other layers', async ({ page, isMobil
   if (bgLayerId) {
     await setActiveLayer(page, bgLayerId);
     await drawRect(page, 50, 50, 80, 60, { r: 255, g: 0, b: 0 });
-    await page.waitForTimeout(300);
+    await settled(page);
   }
 
   // Record positions of all existing layers BEFORE text
@@ -123,7 +122,7 @@ test('undo after text commit does not move other layers', async ({ page, isMobil
 
   // Undo the text commit
   await undo(page);
-  await page.waitForTimeout(300);
+  await settled(page);
 
   const afterUndo = await getLayers(page);
   console.log('After undo:', JSON.stringify(afterUndo));
@@ -148,7 +147,7 @@ test('undo after text commit does not move cropped layers at non-zero positions'
   await waitForStore(page);
   // Transparent background so painted layers get cropped to content bounds
   await createDocument(page, 400, 300, true);
-  await page.waitForTimeout(500);
+  await settled(page);
 
   // Paint a small rect at (50, 50) — after cropLayerToContent, the layer
   // should be at (50, 50) with a small width/height, NOT at (0, 0).
@@ -156,7 +155,7 @@ test('undo after text commit does not move cropped layers at non-zero positions'
   const activeId = state.document.activeLayerId;
   await setActiveLayer(page, activeId);
   await drawRect(page, 50, 50, 80, 60, { r: 255, g: 0, b: 0 });
-  await page.waitForTimeout(500);
+  await settled(page);
 
   // Verify the layer is cropped to a non-zero position
   const afterPaint = await getLayers(page);
@@ -167,14 +166,14 @@ test('undo after text commit does not move cropped layers at non-zero positions'
 
   // Now add text on a different position
   await commitTextViaUI(page, 200, 200, 'HI');
-  await page.waitForTimeout(300);
+  await settled(page);
 
   const afterText = await getLayers(page);
   console.log('After text commit:', JSON.stringify(afterText));
 
   // Undo the text commit
   await undo(page);
-  await page.waitForTimeout(300);
+  await settled(page);
 
   const afterUndo = await getLayers(page);
   const paintedAfterUndo = afterUndo.find(l => l.id === activeId);
@@ -198,7 +197,7 @@ test('undo + redo after text commit preserves text correctly', async ({ page }) 
   await page.goto('/');
   await waitForStore(page);
   await createDocument(page, 400, 300, false);
-  await page.waitForTimeout(500);
+  await settled(page);
 
   await commitTextViaUI(page, 150, 130, 'REDO');
 
@@ -212,11 +211,11 @@ test('undo + redo after text commit preserves text correctly', async ({ page }) 
 
   // Undo
   await undo(page);
-  await page.waitForTimeout(300);
+  await settled(page);
 
   // Redo — should restore the committed text
   await redo(page);
-  await page.waitForTimeout(300);
+  await settled(page);
 
   const afterRedo = await getLayers(page);
   console.log('After redo:', JSON.stringify(afterRedo));

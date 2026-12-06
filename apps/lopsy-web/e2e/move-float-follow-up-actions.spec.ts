@@ -20,6 +20,8 @@ import {
   setForegroundColor,
   undo,
   waitForStore,
+  gestureSettled,
+  settled,
 } from './helpers';
 
 type Rect = { x: number; y: number; width: number; height: number };
@@ -31,7 +33,7 @@ async function drag(page: Page, from: [number, number], to: [number, number]): P
   await page.mouse.down();
   await page.mouse.move(end.x, end.y, { steps: 10 });
   await page.mouse.up();
-  await page.waitForTimeout(120);
+  await gestureSettled(page);
 }
 
 async function marquee(page: Page, x0: number, y0: number, x1: number, y1: number): Promise<void> {
@@ -42,7 +44,7 @@ async function marquee(page: Page, x0: number, y0: number, x1: number, y1: numbe
 async function menuItem(page: Page, menu: string, item: string): Promise<void> {
   await page.getByRole('button', { name: menu, exact: true }).click();
   await page.getByRole('menuitem', { name: item, exact: true }).click();
-  await page.waitForTimeout(150);
+  await settled(page);
 }
 
 /** A black block on the active layer, filled through a marquee. */
@@ -125,7 +127,7 @@ async function rotateBox(page: Page, box: Rect, degrees: number): Promise<void> 
     await page.mouse.move(p.x, p.y);
   }
   await page.mouse.up();
-  await page.waitForTimeout(120);
+  await gestureSettled(page);
 }
 
 test.describe('follow-up actions on a live Move float', { tag: '@chromium' }, () => {
@@ -165,7 +167,7 @@ test.describe('follow-up actions on a live Move float', { tag: '@chromium' }, ()
     await drag(page, [90, 80], [150, 80]);
 
     await page.keyboard.press('Control+x');
-    await page.waitForTimeout(150);
+    await settled(page);
     expect(await colorAt(page, 150, 80)).toBe('clear');
 
     await drag(page, [150, 80], [180, 80]);
@@ -184,7 +186,7 @@ test.describe('follow-up actions on a live Move float', { tag: '@chromium' }, ()
     expect(await colorAt(page, 150, 70)).toBe('black');
 
     await page.keyboard.press('Control+Shift+i');
-    await page.waitForTimeout(150);
+    await settled(page);
     await drag(page, [280, 70], [280, 130]);
     await page.screenshot({ path: 'e2e/screenshots/move-float-inverse-then-drag.png' });
 
@@ -204,7 +206,7 @@ test.describe('follow-up actions on a live Move float', { tag: '@chromium' }, ()
     await drag(page, [70, 70], [130, 70]);
 
     await page.keyboard.press('Control+a');
-    await page.waitForTimeout(150);
+    await settled(page);
     await drag(page, [200, 200], [200, 230]);
     await page.screenshot({ path: 'e2e/screenshots/move-float-select-all-then-drag.png' });
 
@@ -225,7 +227,7 @@ test.describe('follow-up actions on a live Move float', { tag: '@chromium' }, ()
     await drag(page, [90, 80], [150, 80]);
 
     await page.locator('[aria-label="Add Layer"]').click();
-    await page.waitForTimeout(150);
+    await settled(page);
     const newLayer = await activeLayerId(page);
     expect(newLayer).not.toBe(firstLayer);
 
@@ -240,7 +242,7 @@ test.describe('follow-up actions on a live Move float', { tag: '@chromium' }, ()
 
   test('a drag after Merge Down moves the merged pixels', async ({ page }) => {
     await page.locator('[aria-label="Add Layer"]').click();
-    await page.waitForTimeout(150);
+    await settled(page);
     await blackBlock(page, 40, 40, 140, 120);
     await selectTool(page, 'move');
     await drag(page, [90, 80], [150, 80]);
@@ -262,7 +264,7 @@ test.describe('follow-up actions on a live Move float', { tag: '@chromium' }, ()
     await blackBlock(page, 40, 40, 140, 120);
     const bottom = await activeLayerId(page);
     await page.locator('[aria-label="Add Layer"]').click();
-    await page.waitForTimeout(150);
+    await settled(page);
     await blackBlock(page, 40, 150, 140, 200);
     await marquee(page, 30, 140, 150, 210);
     await selectTool(page, 'move');
@@ -270,7 +272,7 @@ test.describe('follow-up actions on a live Move float', { tag: '@chromium' }, ()
     await drag(page, [90, 175], [90, 75]);
 
     await page.locator('[aria-label="Delete Layer"]').click();
-    await page.waitForTimeout(150);
+    await settled(page);
     expect(await activeLayerId(page)).toBe(bottom);
 
     await drag(page, [90, 80], [90, 110]);
@@ -303,7 +305,7 @@ test.describe('follow-up actions on a live Move float', { tag: '@chromium' }, ()
     await selectTool(page, 'eyedropper');
     const p = await docToScreen(page, 30, 30);
     await page.mouse.click(p.x, p.y);
-    await page.waitForTimeout(100);
+    await gestureSettled(page);
     expect(await selectionBounds(page)).toEqual({ x: 200, y: 100, width: 120, height: 100 });
   });
 
@@ -317,7 +319,7 @@ test.describe('follow-up actions on a live Move float', { tag: '@chromium' }, ()
     // Drag the bottom-right handle (160, 100) out to (190, 130): 90 x 90.
     await drag(page, [160, 100], [190, 130]);
     await page.keyboard.press('Control+d');
-    await page.waitForTimeout(150);
+    await settled(page);
     await page.screenshot({ path: 'e2e/screenshots/move-float-move-then-scale.png' });
 
     expect(await colorAt(page, 180, 120)).toBe('black');
@@ -334,11 +336,11 @@ test.describe('follow-up actions on a live Move float', { tag: '@chromium' }, ()
     await selectTool(page, 'move');
     await drag(page, [90, 80], [150, 80]);
     await undo(page);
-    await page.waitForTimeout(150);
+    await settled(page);
     expect(await colorAt(page, 45, 80)).toBe('black');
 
     for (let i = 0; i < 5; i++) await page.keyboard.press('ArrowRight');
-    await page.waitForTimeout(150);
+    await settled(page);
 
     // The block moved from x 40-140 to x 45-145.
     expect(await colorAt(page, 42, 80)).toBe('clear');
@@ -353,7 +355,7 @@ test.describe('follow-up actions on a live Move float', { tag: '@chromium' }, ()
     await drag(page, [200, 150], [260, 150]);
 
     await page.keyboard.press('Delete');
-    await page.waitForTimeout(150);
+    await settled(page);
     await page.screenshot({ path: 'e2e/screenshots/move-float-delete-after-drag.png' });
 
     // The hole the drag left (x 140-200) and the moved piece (x 200-320)
@@ -374,7 +376,7 @@ test.describe('follow-up actions on a live Move float', { tag: '@chromium' }, ()
     await rotateBox(page, { x: 40, y: 40, width: 60, height: 60 }, 30);
 
     await page.keyboard.press('Delete');
-    await page.waitForTimeout(150);
+    await settled(page);
     await page.screenshot({ path: 'e2e/screenshots/move-float-delete-after-rotate.png' });
 
     expect(await opaqueCount(page, 0, 0, 160, 160)).toBe(0);
@@ -416,7 +418,7 @@ test.describe('follow-up actions on a live Move float', { tag: '@chromium' }, ()
     await drag(page, [160, 160], [190, 190]);
     await rotateBox(page, { x: 100, y: 100, width: 90, height: 90 }, 45);
     await page.keyboard.press('Control+d');
-    await page.waitForTimeout(150);
+    await settled(page);
     await page.screenshot({ path: 'e2e/screenshots/move-float-move-scale-rotate.png' });
 
     // A 90 x 90 square turned 45 degrees about (145, 145): solid at the

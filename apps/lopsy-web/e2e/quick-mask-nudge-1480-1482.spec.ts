@@ -1,5 +1,5 @@
 import { test, expect, type Page } from './fixtures';
-import { waitForStore, createDocument, docToScreen, addLayer, setActiveLayer, selectTool, skipOnWgpu } from './helpers';
+import { waitForStore, createDocument, docToScreen, addLayer, setActiveLayer, selectTool, skipOnWgpu, gestureSettled, settled } from './helpers';
 
 skipOnWgpu(test, 'counts uploads on the WebGL context');
 
@@ -69,7 +69,7 @@ async function drag(page: Page, x0: number, y0: number, x1: number, y1: number):
   await page.mouse.down();
   await page.mouse.move(b.x, b.y, { steps: 5 });
   await page.mouse.up();
-  await page.waitForTimeout(200);
+  await gestureSettled(page);
 }
 
 interface SelectionProbe {
@@ -103,9 +103,11 @@ async function holdArrowRight(page: Page, repeats: number): Promise<void> {
   // keyboard.down on a key already held sends repeat: true, like OS auto-repeat.
   for (let i = 0; i < repeats; i++) {
     await page.keyboard.down('ArrowRight');
+    // Key repeats a few frames apart, as the OS sends them: per-frame work
+    // during the hold is what the test measures.
     await page.waitForTimeout(40);
   }
-  await page.waitForTimeout(100);
+  await settled(page);
 }
 
 async function openDocument(page: Page): Promise<void> {
@@ -113,7 +115,7 @@ async function openDocument(page: Page): Promise<void> {
   await waitForStore(page);
   await createDocument(page, DOC, DOC, false);
   await page.waitForSelector('[data-testid="canvas-container"]');
-  await page.waitForTimeout(300);
+  await settled(page);
   const layerId = await addLayer(page);
   await setActiveLayer(page, layerId);
 }
@@ -129,11 +131,11 @@ async function setUpQuickMaskMarquee(page: Page): Promise<{ square: Bounds; marq
   await drag(page, 200, 200, 400, 400);
   const square = await selectionBounds(page);
   await page.keyboard.press('q');
-  await page.waitForTimeout(300);
+  await settled(page);
   await drag(page, 300, 200, 500, 400);
   const marquee = await selectionBounds(page);
   await page.keyboard.press('v');
-  await page.waitForTimeout(300);
+  await settled(page);
   return { square, marquee };
 }
 
@@ -146,7 +148,7 @@ test.describe('Selection and quick-mask nudges without per-frame transfers (#148
     await openDocument(page);
     await selectTool(page, 'marquee-rect');
     await drag(page, 200, 200, 400, 400);
-    await page.waitForTimeout(200);
+    await settled(page);
     const drawn = await selectionBounds(page);
     const left = drawn.x + 12;
     const right = left + drawn.width;
@@ -156,7 +158,7 @@ test.describe('Selection and quick-mask nudges without per-frame transfers (#148
     const duringHold = await takeLog(page, true);
     const midHold = await selection(page, []);
     await page.keyboard.up('ArrowRight');
-    await page.waitForTimeout(300);
+    await settled(page);
     const afterRelease = await takeLog(page, false);
 
     // Not one document-sized upload while the key is held: R8 or the old bands.
@@ -178,7 +180,7 @@ test.describe('Selection and quick-mask nudges without per-frame transfers (#148
     await selectTool(page, 'fill');
     const inside = await docToScreen(page, right - 4, 300);
     await page.mouse.click(inside.x, inside.y);
-    await page.waitForTimeout(300);
+    await gestureSettled(page);
     const filled = await selection(page, [left - 7, right - 4]);
     expect(filled.row).toEqual([0, 255]);
   });
@@ -192,7 +194,7 @@ test.describe('Selection and quick-mask nudges without per-frame transfers (#148
     await holdArrowRight(page, 12);
     const duringHold = await takeLog(page, true);
     await page.keyboard.up('ArrowRight');
-    await page.waitForTimeout(300);
+    await settled(page);
     const afterRelease = await takeLog(page, false);
 
     // No quick-mask readback and no quick-mask or selection upload per frame.
@@ -211,7 +213,7 @@ test.describe('Selection and quick-mask nudges without per-frame transfers (#148
     // of the square outside the marquee stayed; the half inside moved 12 px,
     // leaving a 12 px gap where the marquee's left edge was.
     await page.keyboard.press('q');
-    await page.waitForTimeout(400);
+    await settled(page);
     const result = await selection(page, [
       square.x + 50, drawn.x - 2, drawn.x + 5, gapEnd + 3, movedRight - 7, movedRight - 1, movedRight + 2,
     ]);
@@ -230,11 +232,12 @@ test.describe('Selection and quick-mask nudges without per-frame transfers (#148
     await page.mouse.down();
     for (let i = 1; i <= 6; i++) {
       await page.mouse.move(start.x + ((end.x - start.x) * i) / 6, start.y);
+      // Moves frames apart, as a hand drags: per-frame work is what is measured.
       await page.waitForTimeout(60);
     }
     const duringDrag = await takeLog(page, false);
     await page.mouse.up();
-    await page.waitForTimeout(300);
+    await gestureSettled(page);
 
     // No quick-mask readback at pointer-down and no 16-byte-per-texel
     // quick-mask uploads per frame.
@@ -247,7 +250,7 @@ test.describe('Selection and quick-mask nudges without per-frame transfers (#148
     expect(dx).toBeLessThan(50);
 
     await page.keyboard.press('q');
-    await page.waitForTimeout(400);
+    await settled(page);
     const result = await selection(page, [
       square.x + 50, drawn.x - 2, drawn.x + 5, drawn.x + dx + 2, squareRight + dx - 2, squareRight + dx + 2,
     ]);
@@ -258,14 +261,14 @@ test.describe('Selection and quick-mask nudges without per-frame transfers (#148
     await openDocument(page);
     await takeLog(page, true);
     await page.keyboard.press('q');
-    await page.waitForTimeout(300);
+    await settled(page);
     const log = await takeLog(page, false);
 
     expect(docSized(log.uploads)).toEqual([]);
 
     // Fully unselected: leaving at once leaves no selection pixels behind.
     await page.keyboard.press('q');
-    await page.waitForTimeout(300);
+    await settled(page);
     const sel = await selection(page, [100, 500, 900]);
     expect(sel.row.every((v) => v === undefined || v === 0)).toBe(true);
   });

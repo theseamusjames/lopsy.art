@@ -13,7 +13,7 @@
  */
 
 import { test, expect } from './fixtures';
-import { waitForStore, createDocument, getEditorState, docToScreen } from './helpers';
+import { waitForStore, createDocument, getEditorState, docToScreen, gestureSettled, settled } from './helpers';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -43,13 +43,13 @@ test.describe('Perspective Crop', () => {
   test('switching to Perspective mode shows the correct options bar hint', async ({ page }) => {
     // Activate crop tool
     await page.keyboard.press('c');
-    await page.waitForTimeout(100);
+    await settled(page);
 
     // Select Perspective mode via the options bar dropdown
     const modeSelect = page.locator('[aria-label="Crop mode"]');
     await modeSelect.waitFor({ state: 'visible', timeout: 5000 });
     await modeSelect.selectOption('perspective');
-    await page.waitForTimeout(100);
+    await settled(page);
 
     // The hint should now mention "perspective quad" and not the normal crop hint
     const bar = page.locator('[role="toolbar"]').first();
@@ -66,19 +66,19 @@ test.describe('Perspective Crop', () => {
   test('clicking canvas in perspective mode places the quad and shows Apply button', async ({ page }) => {
     // Activate crop tool and switch to perspective mode
     await page.keyboard.press('c');
-    await page.waitForTimeout(100);
+    await settled(page);
 
     const modeSelect = page.locator('[aria-label="Crop mode"]');
     await modeSelect.waitFor({ state: 'visible', timeout: 5000 });
     await modeSelect.selectOption('perspective');
-    await page.waitForTimeout(100);
+    await settled(page);
 
     // Click on the canvas (without drag) — this seeds the default quad on mousedown
     const center = await docToScreen(page, 100, 100);
     await page.mouse.move(center.x, center.y);
     await page.mouse.down();
     await page.mouse.up();
-    await page.waitForTimeout(100);
+    await gestureSettled(page);
 
     // The quad should now be visible in the UI store
     const hasQuad = await page.evaluate(() => {
@@ -120,22 +120,22 @@ test.describe('Perspective Crop', () => {
       s.pushHistory();
       s.updateLayerPixelData(id, img);
     });
-    await page.waitForTimeout(200);
+    await settled(page);
 
     // Activate crop → perspective mode
     await page.keyboard.press('c');
-    await page.waitForTimeout(100);
+    await settled(page);
     const modeSelect = page.locator('[aria-label="Crop mode"]');
     await modeSelect.waitFor({ state: 'visible', timeout: 5000 });
     await modeSelect.selectOption('perspective');
-    await page.waitForTimeout(100);
+    await settled(page);
 
     // Click to seed the quad (default quad = full doc)
     const center = await docToScreen(page, 100, 100);
     await page.mouse.move(center.x, center.y);
     await page.mouse.down();
     await page.mouse.up();
-    await page.waitForTimeout(150);
+    await gestureSettled(page);
 
     // Verify quad is placed
     const hasQuad = await page.evaluate(() => {
@@ -151,7 +151,7 @@ test.describe('Perspective Crop', () => {
 
     // Click Apply
     await page.locator('[aria-label="Apply perspective crop"]').click();
-    await page.waitForTimeout(300);
+    await settled(page);
 
     // Get state after apply
     const after = await getEditorState(page);
@@ -200,22 +200,22 @@ test.describe('Perspective Crop', () => {
       s.pushHistory();
       s.updateLayerPixelData(id, img);
     });
-    await page.waitForTimeout(200);
+    await settled(page);
 
     // Set perspective crop mode
     await page.keyboard.press('c');
-    await page.waitForTimeout(100);
+    await settled(page);
     const modeSelect = page.locator('[aria-label="Crop mode"]');
     await modeSelect.waitFor({ state: 'visible', timeout: 5000 });
     await modeSelect.selectOption('perspective');
-    await page.waitForTimeout(100);
+    await settled(page);
 
     // Click to seed the default quad
     const docCenter = await docToScreen(page, 100, 100);
     await page.mouse.move(docCenter.x, docCenter.y);
     await page.mouse.down();
     await page.mouse.up();
-    await page.waitForTimeout(150);
+    await gestureSettled(page);
 
     // Drag the top-left corner (doc 0,0) inward to (50, 50)
     const startTL = await docToScreen(page, 0, 0);
@@ -224,7 +224,7 @@ test.describe('Perspective Crop', () => {
     await page.mouse.down();
     await page.mouse.move(endTL.x, endTL.y, { steps: 10 });
     await page.mouse.up();
-    await page.waitForTimeout(150);
+    await gestureSettled(page);
 
     // Read the updated quad from the store
     const quad = await page.evaluate(() => {
@@ -256,7 +256,7 @@ test.describe('Perspective Crop', () => {
 
     // Apply the perspective crop
     await page.locator('[aria-label="Apply perspective crop"]').click();
-    await page.waitForTimeout(400);
+    await settled(page);
 
     // Document dimensions should have changed — the output rect is the average
     // of the quad's edge lengths. With a non-axis-aligned quad, this will be
@@ -281,18 +281,18 @@ test.describe('Perspective Crop', () => {
 
   test('Cancel button clears the quad without applying', async ({ page }) => {
     await page.keyboard.press('c');
-    await page.waitForTimeout(100);
+    await settled(page);
     const modeSelect = page.locator('[aria-label="Crop mode"]');
     await modeSelect.waitFor({ state: 'visible', timeout: 5000 });
     await modeSelect.selectOption('perspective');
-    await page.waitForTimeout(100);
+    await settled(page);
 
     // Seed the quad
     const center = await docToScreen(page, 100, 100);
     await page.mouse.move(center.x, center.y);
     await page.mouse.down();
     await page.mouse.up();
-    await page.waitForTimeout(150);
+    await gestureSettled(page);
 
     // Verify Apply button visible (quad is set)
     await expect(page.locator('[aria-label="Apply perspective crop"]')).toBeVisible();
@@ -301,7 +301,7 @@ test.describe('Perspective Crop', () => {
 
     // Click Cancel
     await page.locator('[aria-label="Cancel perspective crop"]').click();
-    await page.waitForTimeout(100);
+    await settled(page);
 
     // Quad should be gone
     const quadAfter = await page.evaluate(() => {

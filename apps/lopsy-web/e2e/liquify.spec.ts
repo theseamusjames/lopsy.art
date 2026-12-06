@@ -1,7 +1,7 @@
 import { test, expect, type Page } from './fixtures';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { waitForStore, createDocument, drawRect, getPixelAt, setForegroundColor } from './helpers';
+import { waitForStore, createDocument, drawRect, getPixelAt, setForegroundColor, gestureSettled, settled } from './helpers';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -12,7 +12,7 @@ const SCREENSHOT_DIR = path.resolve(__dirname, 'screenshots');
  */
 async function openLiquify(page: Page): Promise<void> {
   await page.click('text=Filter');
-  await page.waitForTimeout(200);
+  await settled(page);
   await page.click('text=Liquify...');
   await page.locator('[data-testid="liquify-panel"]').waitFor({ state: 'visible', timeout: 5000 });
 }
@@ -25,7 +25,7 @@ async function applyLiquify(page: Page): Promise<void> {
   // Apply/Cancel flush the queued warp dabs on the GPU; under SwiftShader with
   // parallel workers that takes several seconds, so 5s was flaky.
   await page.locator('[data-testid="liquify-panel"]').waitFor({ state: 'hidden', timeout: 30000 });
-  await page.waitForTimeout(200);
+  await settled(page);
 }
 
 /**
@@ -36,7 +36,7 @@ async function cancelLiquify(page: Page): Promise<void> {
   // Apply/Cancel flush the queued warp dabs on the GPU; under SwiftShader with
   // parallel workers that takes several seconds, so 5s was flaky.
   await page.locator('[data-testid="liquify-panel"]').waitFor({ state: 'hidden', timeout: 30000 });
-  await page.waitForTimeout(200);
+  await settled(page);
 }
 
 async function fitToView(page: Page): Promise<void> {
@@ -46,7 +46,7 @@ async function fitToView(page: Page): Promise<void> {
     };
     store.getState().fitToView();
   });
-  await page.waitForTimeout(300);
+  await settled(page);
 }
 
 async function readLayerPixels(page: Page, layerId?: string) {
@@ -74,7 +74,7 @@ async function pushHistory(page: Page): Promise<void> {
     };
     store.getState().pushHistory('test flush');
   });
-  await page.waitForTimeout(200);
+  await settled(page);
 }
 
 async function docToScreen(
@@ -115,7 +115,7 @@ async function liquifyDrag(page: Page, fromDocX: number, fromDocY: number, toDoc
   await page.mouse.down();
   await page.mouse.move(end.x, end.y, { steps: 25 });
   await page.mouse.up();
-  await page.waitForTimeout(200);
+  await gestureSettled(page);
 }
 
 /**
@@ -134,7 +134,7 @@ async function liquifyDragVertical(
   await page.mouse.down();
   await page.mouse.move(end.x, end.y, { steps: 25 });
   await page.mouse.up();
-  await page.waitForTimeout(200);
+  await gestureSettled(page);
 }
 
 /**
@@ -182,14 +182,14 @@ test.describe('Liquify Tool', () => {
     await fitToView(page);
 
     await page.click('text=Filter');
-    await page.waitForTimeout(200);
+    await settled(page);
 
     // "Liquify..." should appear in the Filter menu
     const menuItem = page.locator('button:has-text("Liquify...")');
     await expect(menuItem).toBeVisible({ timeout: 3000 });
 
     await menuItem.click();
-    await page.waitForTimeout(300);
+    await settled(page);
 
     // Panel should be visible
     const panel = page.locator('[data-testid="liquify-panel"]');
@@ -213,7 +213,7 @@ test.describe('Liquify Tool', () => {
     // Paint the right half blue (extends the layer to full 200px width)
     await drawRect(page, 100, 0, 100, 200, { r: 0, g: 0, b: 255 });
     await fitToView(page);
-    await page.waitForTimeout(300);
+    await settled(page);
 
     const layerId = await getActiveLayerId(page);
 
@@ -250,7 +250,7 @@ test.describe('Liquify Tool', () => {
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'liquify-after-warp-preview.png') });
 
     await applyLiquify(page);
-    await page.waitForTimeout(300);
+    await settled(page);
 
     // Screenshot after Apply
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'liquify-applied.png') });
@@ -283,7 +283,7 @@ test.describe('Liquify Tool', () => {
     // Draw a solid red block
     await drawRect(page, 50, 50, 100, 100, { r: 200, g: 50, b: 50 });
     await fitToView(page);
-    await page.waitForTimeout(300);
+    await settled(page);
 
     const layerId = await getActiveLayerId(page);
 
@@ -328,7 +328,7 @@ test.describe('Liquify Tool', () => {
     // Draw a distinctive blue rectangle
     await drawRect(page, 40, 40, 120, 120, { r: 0, g: 80, b: 200 });
     await fitToView(page);
-    await page.waitForTimeout(300);
+    await settled(page);
 
     const layerId = await getActiveLayerId(page);
 
@@ -343,7 +343,7 @@ test.describe('Liquify Tool', () => {
 
     // Undo the Liquify
     await page.keyboard.press('Control+z');
-    await page.waitForTimeout(400);
+    await settled(page);
 
     // Pixels at center should be restored
     const afterUndo = await getPixelAt(page, 100, 100, layerId);
@@ -354,7 +354,7 @@ test.describe('Liquify Tool', () => {
   test('Push Forward drags pixels along the drag direction, not against it (#861)', async ({ page }) => {
     await createDocument(page, 400, 300, true);
     await fitToView(page);
-    await page.waitForTimeout(300);
+    await settled(page);
 
     // Marquee-select (100,60)-(300,160), fill red, deselect — the exact
     // repro from #861. Bottom edge ends up at doc y=159.
@@ -376,16 +376,16 @@ test.describe('Liquify Tool', () => {
     await page.mouse.down();
     await page.mouse.move(selEnd.x, selEnd.y, { steps: 10 });
     await page.mouse.up();
-    await page.waitForTimeout(150);
+    await gestureSettled(page);
 
     await page.keyboard.press('g');
     await setForegroundColor(page, 255, 0, 0);
     const fillPoint = await docToScreen(page, 200, 110);
     await page.mouse.click(fillPoint.x, fillPoint.y);
-    await page.waitForTimeout(200);
+    await gestureSettled(page);
 
     await page.keyboard.press('Control+d');
-    await page.waitForTimeout(150);
+    await settled(page);
 
     const layerId = await getActiveLayerId(page);
     await pushHistory(page);
@@ -420,7 +420,7 @@ test.describe('Liquify Tool', () => {
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'liquify-push-down-preview.png') });
 
     await applyLiquify(page);
-    await page.waitForTimeout(300);
+    await settled(page);
 
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'liquify-push-down-applied.png') });
 

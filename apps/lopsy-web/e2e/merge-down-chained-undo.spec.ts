@@ -21,7 +21,7 @@
  * their original positions — not a merged ghost at a shifted position.
  */
 import { test, expect, type Page } from './fixtures';
-import { waitForStore, createDocument, drawRect, setForegroundColor, docToScreen } from './helpers';
+import { waitForStore, createDocument, drawRect, setForegroundColor, docToScreen, settled, waitForTextInput, waitForTextCommitted } from './helpers';
 
 const isMac = process.platform === 'darwin';
 const mod = isMac ? 'Meta' : 'Control';
@@ -35,10 +35,10 @@ async function typeTextLayer(
   await page.keyboard.press('t');
   const pos = await docToScreen(page, docX, docY);
   await page.mouse.click(pos.x, pos.y);
-  await page.waitForTimeout(200);
+  await waitForTextInput(page);
   await page.keyboard.type(text);
   await page.keyboard.press('Tab');
-  await page.waitForTimeout(300);
+  await waitForTextCommitted(page);
 }
 
 /** Absolute (document-space) opaque-pixel bounding box + count for a layer. */
@@ -90,7 +90,7 @@ test.describe('Merge Down — chained undo restores exact content (#921)', () =>
 
   test('undoing two chained Merge Downs restores both rasterized text layers exactly', async ({ page }) => {
     await createDocument(page, 600, 400, false);
-    await page.waitForTimeout(300);
+    await settled(page);
 
     // The fresh document's single raster layer stands in for "Layer 1" —
     // give it its own fill, matching the issue's rectangle-fill step.
@@ -116,10 +116,10 @@ test.describe('Merge Down — chained undo restores exact content (#921)', () =>
       return store.getState().document.layers.find((l) => l.type === 'text')!.id;
     });
     await page.locator('[aria-label="Rasterize Layer"]').click();
-    await page.waitForTimeout(300);
+    await settled(page);
 
     await page.locator(`[data-layer-id="${layer1Id}"]`).click();
-    await page.waitForTimeout(100);
+    await settled(page);
     await typeTextLayer(page, 130, 110, 'LABEL');
     const labelId = await page.evaluate((vid) => {
       const store = (window as unknown as Record<string, unknown>).__editorStore as {
@@ -128,7 +128,7 @@ test.describe('Merge Down — chained undo restores exact content (#921)', () =>
       return store.getState().document.layers.find((l) => l.type === 'text' && l.id !== vid)!.id;
     }, valueId);
     await page.locator('[aria-label="Rasterize Layer"]').click();
-    await page.waitForTimeout(300);
+    await settled(page);
 
     // Baselines: each layer's own content, before either merge touches it.
     const valueBaseline = await readContentBBox(page, valueId);
@@ -142,11 +142,11 @@ test.describe('Merge Down — chained undo restores exact content (#921)', () =>
 
     // Merge VALUE -> LABEL, then LABEL -> Layer 1.
     await page.locator(`[data-layer-id="${valueId}"]`).click();
-    await page.waitForTimeout(100);
+    await settled(page);
     await page.keyboard.press(`${mod}+KeyE`);
-    await page.waitForTimeout(300);
+    await settled(page);
     await page.keyboard.press(`${mod}+KeyE`);
-    await page.waitForTimeout(300);
+    await settled(page);
 
     // Both text layers are gone, merged into Layer 1.
     const afterMerges = await page.evaluate(() => {
@@ -162,9 +162,9 @@ test.describe('Merge Down — chained undo restores exact content (#921)', () =>
 
     // Undo both merges.
     await page.keyboard.press(`${mod}+KeyZ`);
-    await page.waitForTimeout(300);
+    await settled(page);
     await page.keyboard.press(`${mod}+KeyZ`);
-    await page.waitForTimeout(300);
+    await settled(page);
 
     await page.screenshot({ path: 'e2e/screenshots/merge-down-chained-undo-after.png' });
 
