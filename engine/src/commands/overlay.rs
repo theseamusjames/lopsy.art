@@ -100,3 +100,14 @@ pub fn set_channel_mask(engine: &mut EngineInner, r: f32, g: f32, b: f32, a: f32
     engine.needs_present = true;
 }
 
+/// What the screen shows round the document: display-encoded RGB, each in
+/// 0..1, drawn by the final blit. Refuses anything else, changing nothing.
+pub fn set_screen_surround(engine: &mut EngineInner, r: f32, g: f32, b: f32) -> Result<(), String> {
+    if ![r, g, b].iter().all(|v| (0.0..=1.0).contains(v)) {
+        return Err("The screen's surround takes three numbers from 0 to 1".into());
+    }
+    engine.overlays.screen_surround = [r, g, b];
+    engine.needs_present = true;
+    Ok(())
+}
+

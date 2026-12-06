@@ -681,6 +681,7 @@ pub fn present(engine: &mut EngineInner) -> Result<(), String> {
         dither,
         dither_region,
         screen_region,
+        surround: [engine.overlays.screen_surround[0], engine.overlays.screen_surround[1], engine.overlays.screen_surround[2], 1.0],
     };
     // An export's photo (`develop::export_photo`): the blit undithered into
     // a texture, then the sharpening and the watermark to the screen with

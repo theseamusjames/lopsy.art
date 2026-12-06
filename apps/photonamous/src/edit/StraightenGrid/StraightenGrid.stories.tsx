@@ -11,7 +11,7 @@ type Story = StoryObj<typeof StraightenGrid>;
 /** A stage with a stand-in photo, light at the top and dark at the bottom, and the grid over it. */
 function OnStage(props: StraightenGridProps) {
   return (
-    <div style={{ position: 'relative', width: props.left * 2 + props.width, height: props.top * 2 + props.height, overflow: 'hidden', background: 'var(--color-bg-canvas)' }}>
+    <div style={{ position: 'relative', width: props.left * 2 + props.width, height: props.top * 2 + props.height, overflow: 'hidden', background: 'var(--viewer-bg)' }}>
       <div
         style={{
           position: 'absolute',
