@@ -1,4 +1,4 @@
-import { expect, test } from './test';
+import { expect, test, type Locator } from './test';
 import { raiseExposure, waitForReady } from './harness';
 import { generatedJpeg, importFiles, tiles } from './library';
 import { exportTab, startExport } from './export-dialog';
@@ -88,4 +88,62 @@ test('This browser: import, rate, edit, reload, delete', async ({ page }) => {
   await page.reload();
   await expect(tiles(page)).toHaveCount(1, { timeout: 30_000 });
   await expect(page.locator(`[data-asset-id="${otherId}"]`)).toHaveCount(0);
+});
+
+/**
+ * The grid's column clips what crosses into the details panel beside it,
+ * so a menu or popover opened from the toolbar must open where the whole
+ * of it can be seen and pressed: inside the window and short of the panel.
+ */
+test('the toolbar menus and the filters open clear of the details panel', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/');
+  await page.getByRole('button', { name: /This browser/ }).click();
+  await expect(page.getByText('Your library is empty')).toBeVisible();
+  await importFiles(page, [{ name: 'one.jpg', buffer: await generatedJpeg(page, 120, 480, 320) }]);
+  await page.getByRole('button', { name: /^All photos/ }).click();
+  await tiles(page).first().click();
+  const details = page.getByRole('complementary', { name: 'Details' });
+  await expect(details).toBeVisible();
+
+  /** Every part of `target` is in the window, left of the panel, and what a pointer there would press. */
+  const expectInSight = async (target: Locator) => {
+    await expect(target).toBeInViewport({ ratio: 1 });
+    const panelLeft = (await details.boundingBox())?.x ?? 0;
+    const box = await target.boundingBox();
+    expect((box?.x ?? Infinity) + (box?.width ?? 0)).toBeLessThanOrEqual(panelLeft);
+    const isHit = await target.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      const y = r.top + r.height / 2;
+      return [r.left + 2, r.left + r.width / 2, r.right - 2].every((x) => {
+        const hit = document.elementFromPoint(x, y);
+        return hit !== null && el.contains(hit);
+      });
+    });
+    expect(isHit, 'covered at its left edge, centre or right edge').toBe(true);
+  };
+  const expectMenuInSight = async (button: Locator, name: string) => {
+    await button.click();
+    const menu = page.getByRole('menu', { name });
+    await expect(menu).toBeVisible();
+    const items = menu.locator('[role^="menuitem"]');
+    expect(await items.count()).toBeGreaterThan(0);
+    for (const item of await items.all()) await expectInSight(item);
+    await page.keyboard.press('Escape');
+    await expect(menu).toHaveCount(0);
+  };
+
+  const more = page.getByRole('button', { name: 'More', exact: true });
+  const presets = page.getByRole('button', { name: /^Presets/ });
+  await expectMenuInSight(more, 'More');
+  await expectMenuInSight(presets, 'Presets');
+
+  // Narrow, with the panel still beside the grid: the row wraps, and the filters are one button.
+  await page.setViewportSize({ width: 780, height: 700 });
+  await expectMenuInSight(more, 'More');
+  await expectMenuInSight(presets, 'Presets');
+  await page.getByRole('button', { name: 'Filters', exact: true }).click();
+  const filters = page.getByRole('dialog', { name: 'Filters' });
+  await expect(filters).toBeVisible();
+  await expectInSight(filters);
 });
