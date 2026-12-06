@@ -387,6 +387,32 @@ them instead.
 | `undo(page)` / `redo(page)` | Sends `Control+z` / `Control+Shift+z`. |
 | `expectPointerReachable(locator)` | Asserts an element is genuinely reachable by a mouse, not just mounted. Use for flyouts/popovers/tooltips — see the pitfall below. |
 
+### Waiting: for the condition, never a sleep
+
+A spec waits for what it needs to be true, never for a length of time. A
+sleep is too long on a quiet machine and too short on a loaded one, and
+the suite pays it on every run. After an action, wait for its result:
+
+| Helper | Waits for |
+|---|---|
+| `settled(page)` | The engine to have caught up: started, no GPU readback out, and a render pass since, so everything asked before the call is on the canvas. Use it between acting and looking (a screenshot, a composite read, the DOM the change re-renders). Works mid-drag. |
+| `gestureSettled(page)` | After a click or drag on the canvas: the release handled, then `settled`. |
+| `waitForCondition(page, what, fn, arg?)` | Any condition in the page, checked each frame; fails after 30 s naming `what`. The tool for a wait the others don't cover. |
+| `waitForTextInput(page)` / `waitForTextCommitted(page)` | A text box open with its input focused, so typing lands; the box closed and drawn after a commit. |
+| `pasteAndWait(page, key)` | A paste key pressed and its new layer there (paste reads the clipboard asynchronously, so `settled` alone is not enough). |
+
+`settle(page)` with no duration, which `pressKey`, the surface specs and
+the API harness call after each action, is `settled`. `waitForStore` and
+`createDocument` fail after 30 s saying what they waited for.
+
+A sleep stays only where time itself is what is tested (per-frame work
+over a stretch of frames, a button held still, a held key's repeat), or
+where the app gives no signal yet: the idle-time layer crop after a layer
+switch or a turn, the idle queue's flush and the histogram's reads
+through it, a debounced preview (the filter dialog's, the brush modal's),
+and the graphics rebuild after a lost context (`loseAndRestoreGraphics`).
+Say which in a comment beside it.
+
 ### Useful selectors
 
 **Canvas:**
