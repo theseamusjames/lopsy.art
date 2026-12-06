@@ -505,7 +505,13 @@ of `PANEL_GROUPS` (the rail's buttons, `EditToolbar`): the eyes
 counts in use and resets (`edit/panel-groups.ts`) are read off it, so a
 new tool is one entry there and, if it needs one, a case in `EditPanel`.
 What the column remembers on the device (hidden or not, the group shown)
-is `edit/right-column.ts`; which tools are open, `edit/open-sections.ts`.
+is `edit/right-column.ts`; which tools are open, `edit/open-sections.ts`
+(a tool never touched takes its default: open for a view's first);
+Starred's stars, `edit/stars.ts`. While the column is hidden the bar
+where the histogram was (`edit/HueBar`, read by `edit/hue-bar.ts`) comes
+from the engine's `readDevelopHueShares` (`lopsy_core::hue_shares`, on
+the statistics picture) and, for a picture without colour, from the
+histogram's luminance bins.
 
 ## Rules
 
@@ -543,7 +549,9 @@ is `edit/right-column.ts`; which tools are open, `edit/open-sections.ts`.
   dialog brings to it. What it can't see is a rule too:
   - every function works from the keyboard, and anything done by dragging
     also has a field, slider or button (crop edges, curve points and areas
-    show how);
+    show how). One known exception, an open decision: a spot fix and its
+    source move by dragging alone, since the spot's place sliders were
+    taken out of its form on request; do not add another;
   - text uses the `--ph-*` tokens in `src/styles/index.css` (4.5:1), not
     `--color-text-disabled`; a filled button uses `@lopsy/ui`'s
     `--color-primary-*` or `--color-danger-*`, as Lopsy's does; and every

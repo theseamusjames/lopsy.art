@@ -17,6 +17,8 @@ the film, change the script and record again: about two minutes.
 
 The cut, as recorded on 2026-11-24 on the app's default renderer, WebGPU (24.1 s, 30 fps, 1440 × 1200). It is the cut of 2026-11-21 shot for shot, re-recorded on the interface of that date: the status bar along the foot of the library and the Edit view, the Edit view's grouped top bar and moved zoom field.
 
+The film predates the right-hand column's rail (the Edit panel one group at a time, Starred, the histogram band). The script picks no group: recorded again, shot 3 shows the group the recording browser's storage has, Light for a new one, with Tone open as a group's first tool is, and the sliders of the other groups' steps are out of view. Choose the group to film with a `photonamous.edit-group` entry in the recording's storage if another reads better.
+
 | # | Shot | Seconds | What happens |
 |---|---|---|---|
 | 1 | library | 2.3 | The grid of a 45-photo Drive library drifts in under **Your photos.** and settles with the status bar at the foot of the frame. Its first frame is the poster. |
