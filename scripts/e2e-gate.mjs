@@ -290,7 +290,7 @@ async function main() {
   }
   if (failed.length > stopped.length) {
     console.log(`\n[gate] failed: ${failed.join(', ')}. Rerun only the tests that failed, with the same settings:\n\n  pnpm run ${cfg.script} --last-failed\n`);
-    console.log(`[gate] Tests the stop after 3 failures left out run only in the whole run: ${again}`);
+    console.log(`[gate] Where it stopped at 3 failures, the tests it did not reach run only in the whole run: ${again}`);
   }
   console.log('[gate] If a rerun fails again, stop and run the spec against production (pnpm run test:e2e:prod <spec>, or test:e2e:prod:photos), not a rebuilt base.');
   process.exit(1);
