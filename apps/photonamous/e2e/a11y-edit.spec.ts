@@ -53,7 +53,7 @@ test('opening a photo titles the page, focuses its heading and gives it landmark
   await contrast.press('Enter');
   await expect(main.getByRole('img', { name: 'harbour.jpg, edited', exact: true })).toBeVisible();
 
-  await edit.getByRole('button', { name: 'Back', exact: true }).click();
+  await edit.getByRole('button', { name: 'Back to the library' }).click();
   await expect(edit).toHaveCount(0);
   await expect(page).toHaveTitle(libraryTitle);
 });

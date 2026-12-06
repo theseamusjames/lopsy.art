@@ -122,7 +122,7 @@ async function actedWhenReady(page: Page, timeout = 120_000): Promise<ActedWhenR
 /** The Edit panel with Straighten's section open, as a person who has opened it. */
 async function showStraighten(page: Page): Promise<void> {
   await page.addInitScript(() => {
-    localStorage.setItem('photonamous.edit-sections', JSON.stringify(['framing']));
+    localStorage.setItem('photonamous.edit-tools-open', JSON.stringify({ framing: true }));
     localStorage.setItem('photonamous.edit-group', 'framing');
   });
 }

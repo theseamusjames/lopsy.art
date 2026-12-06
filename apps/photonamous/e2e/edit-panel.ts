@@ -4,9 +4,11 @@ import { expect, type Locator, type Page } from './test';
  * The Edit panel's tools as a person reaches them: a press on the rail's
  * group, then on the tool's heading. The panel shows one group at a time
  * (src/edit/panel-groups.ts); any number of its tools can be open, and
- * which ones are is kept on the device (`src/edit/open-sections.ts`).
- * Most specs start with most of them open (playwright.config.ts
- * `EDIT_SECTIONS`) and on Light, the group a new visit shows.
+ * which ones are is kept on the device (`src/edit/open-sections.ts`); one
+ * never opened or folded is folded, but the first of its group. Most specs
+ * start with most of them open (playwright.config.ts `EDIT_SECTIONS`) and
+ * on Light, the group a new visit shows. A phone shows the groups as tabs
+ * over the Edit drawer's cards.
  */
 
 /** The groups of the Edit panel, by the rail's names. */
@@ -16,7 +18,6 @@ export type PanelGroupName = 'Light' | 'Color' | 'Detail' | 'Lens' | 'Framing' |
 const GROUP_OF_TOOL: Readonly<Record<string, PanelGroupName>> = {
   Tone: 'Light',
   Curves: 'Light',
-  'Local contrast': 'Light',
   'White balance': 'Color',
   'Vibrance & saturation': 'Color',
   'Color by hue': 'Color',
@@ -24,6 +25,7 @@ const GROUP_OF_TOOL: Readonly<Record<string, PanelGroupName>> = {
   'Color curves': 'Color',
   'Color Grading': 'Color',
   'Camera calibration': 'Color',
+  'Local contrast': 'Detail',
   Sharpening: 'Detail',
   Denoise: 'Detail',
   'Lens corrections': 'Lens',
@@ -114,8 +116,13 @@ export async function isPhone(page: Page): Promise<boolean> {
 
 /** Shows a group of the Edit panel, unless it is shown already. */
 export async function showGroup(page: Page, group: PanelGroupName): Promise<void> {
-  // A phone has no rail: its Edit drawer has every tool.
-  if (await isPhone(page)) return;
+  // A phone has no rail: its Edit drawer has a tab a group.
+  if (await isPhone(page)) {
+    const tab = page.getByRole('tablist', { name: 'Edit groups' }).getByRole('tab', { name: group, exact: true });
+    if ((await tab.getAttribute('aria-selected')) !== 'true') await tab.click();
+    await expect(tab).toHaveAttribute('aria-selected', 'true');
+    return;
+  }
   const button = railButton(page, group);
   if ((await button.getAttribute('aria-pressed')) !== 'true') await button.click();
   await expect(button).toHaveAttribute('aria-pressed', 'true');

@@ -285,10 +285,10 @@ async function pageKey(page: Page): Promise<string> {
  */
 async function keepLensSectionOpen(page: Page): Promise<void> {
   await page.addInitScript(() => {
-    const key = 'photonamous.edit-sections';
+    const key = 'photonamous.edit-tools-open';
     try {
-      const open: unknown = JSON.parse(localStorage.getItem(key) ?? '[]');
-      if (Array.isArray(open) && !open.includes('lens')) localStorage.setItem(key, JSON.stringify([...open, 'lens']));
+      const open: unknown = JSON.parse(localStorage.getItem(key) ?? '{}');
+      if (typeof open === 'object' && open !== null && !Array.isArray(open)) localStorage.setItem(key, JSON.stringify({ ...open, lens: true }));
     } catch {
       // No storage: the test finds the switch missing and says so.
     }

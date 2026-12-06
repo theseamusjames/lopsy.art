@@ -80,12 +80,15 @@ export function EditSection({ title, isOpen: isOpenAsked, onToggle, isChanged, a
               aria-expanded={isUnavailable ? undefined : isOpen}
               aria-controls={isOpen ? bodyId : undefined}
               disabled={isUnavailable}
-              aria-label={detail ? `${title}, ${detail}` : undefined}
               onClick={onToggle}
               {...toggleData}
             >
               {isOpen ? <ChevronDown size={12} aria-hidden /> : <ChevronRight size={12} aria-hidden />}
-              <span>{title}</span>
+              {/* The name comes from the words shown, a comma between them for a screen reader ("Spot 1, Heal"). */}
+              <span>
+                {title}
+                {detail && <span className="sr-only">,</span>}
+              </span>
               {detail && <span className={styles.detail}>{detail}</span>}
               {isChanged && !isUnavailable && <span className={styles.changed} aria-hidden="true" title="In use: not at its defaults" />}
             </button>

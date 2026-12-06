@@ -12,7 +12,7 @@ import { harnessSteps, openHarness, settledPreview, waitForPreview, waitForReady
 // The tests run as a person who has Color curves open.
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => {
-    localStorage.setItem('photonamous.edit-sections', JSON.stringify(['colorCurves']));
+    localStorage.setItem('photonamous.edit-tools-open', JSON.stringify({ colorCurves: true }));
     localStorage.setItem('photonamous.edit-group', 'color');
   });
 });

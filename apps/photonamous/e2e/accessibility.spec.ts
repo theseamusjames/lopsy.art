@@ -4,7 +4,7 @@ import { axeViolations } from './axe';
 import { generatedJpeg, importStrip, tiles, toast } from './library';
 import { newMask } from './masks';
 import { exportTab } from './export-dialog';
-import { showGroup, type PanelGroupName } from './edit-panel';
+import { railButton, showGroup, type PanelGroupName } from './edit-panel';
 import { SYNTHETIC_PRINT_PROFILE } from './print-profiles';
 
 /**
@@ -292,9 +292,24 @@ test('every view, as a user reaches it', async ({ page }) => {
     });
   }
 
-  await step(page, 'edit view, the right column hidden', async () => {
+  await step(page, 'edit view, Starred with nothing starred', async () => {
+    await railButton(page, 'Starred').click();
+    await expect(edit.getByText('Nothing starred yet.', { exact: false })).toBeVisible();
+  });
+
+  await step(page, 'edit view, Starred with a copy of Tone', async () => {
+    await showGroup(page, 'Light');
+    await edit.getByRole('button', { name: 'Star Tone', exact: true }).click();
+    await railButton(page, 'Starred').click();
+    await expect(edit.getByTestId('edit-panel').getByRole('region', { name: 'Tone', exact: true })).toBeVisible();
+  });
+  await showGroup(page, 'Light');
+  await edit.getByRole('button', { name: 'Star Tone', exact: true }).click();
+
+  await step(page, 'edit view, the right column hidden, the picture by hue on the rail', async () => {
     await edit.getByRole('button', { name: 'Hide the right column', exact: true }).click();
     await expect(edit.getByRole('button', { name: 'Show the right column', exact: true })).toBeVisible();
+    await expect(edit.getByTestId('hue-bar')).toBeVisible({ timeout: 30_000 });
   });
   await edit.getByRole('button', { name: 'Show the right column', exact: true }).click();
 
@@ -510,12 +525,19 @@ test('every view, as a user reaches it', async ({ page }) => {
   });
   await page.keyboard.press('Escape');
 
-  await step(page, 'edit view, spot fixes, a spot placed and selected', async () => {
-    await edit.getByRole('toolbar', { name: 'Tools' }).getByRole('button', { name: 'Spot fixes', exact: true }).click();
+  await step(page, 'edit view, spot fixes, the empty list', async () => {
+    await railButton(page, 'Spot fixes').click();
+    await expect(edit.getByTestId('spot-panel').getByText('Click the photo to add a spot.')).toBeVisible();
+  });
+
+  await step(page, 'edit view, spot fixes, a spot placed and its row unfolded', async () => {
     const canvas = await edit.getByTestId('edit-canvas').boundingBox();
     if (!canvas) throw new Error('no canvas');
     await page.mouse.click(canvas.x + canvas.width * 0.45, canvas.y + canvas.height * 0.5);
-    await expect(edit.getByTestId('spot-panel').getByRole('group', { name: 'Spot 1', exact: true })).toBeVisible({ timeout: 30_000 });
+    const row = edit.getByTestId('spot-panel').getByRole('button', { name: /^Spot 1 ?, / });
+    await expect(row).toBeVisible({ timeout: 30_000 });
+    await row.click();
+    await expect(edit.getByTestId('spot-panel').getByRole('group', { name: 'Spot 1', exact: true })).toBeVisible();
     await expect(edit.getByTestId('spot-handles').locator('[data-spot-id]')).toHaveCount(1);
   });
 
@@ -546,7 +568,7 @@ test('every view, as a user reaches it', async ({ page }) => {
   });
 
   await step(page, 'library after edit', async () => {
-    await edit.getByRole('button', { name: 'Back', exact: true }).click();
+    await edit.getByRole('button', { name: 'Back to the library' }).click();
     await expect(tiles(page).first()).toBeVisible({ timeout: 15_000 });
   });
 

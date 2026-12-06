@@ -728,8 +728,9 @@ the newer version made.
   every device. An item with nothing to do says so and is disabled; the
   menu is off while the photo loads, and while Crop or Before is on.
   Other versions are not changed.
-  The button beside Back folds the column into a strip of three icons,
-  one for each; an icon opens the column again with its section unfolded.
+  The button at the top bar's left end folds the column into a strip of
+  three icons, one for each; an icon opens the column again with its
+  section unfolded.
   A **filmstrip** of the photos around this one
   moves between them, in the grid's order: a photo whose stack is open in
   the grid shows each version as a tile of its own (named "<file>
@@ -742,7 +743,12 @@ the newer version made.
   its turn is not read. Until its picture arrives a tile shows the
   photo's name in its box. Thumbnails the grid has already read show at
   once.
-- **Top bar.** Back, the button that folds the left column, then the
+- **Top bar.** At its left end, over the left column, the button that
+  folds the column and beside it the way out: **Library** in the library
+  (its tooltip "Back to the library (Esc)"; it returns to the grid, the
+  Single view or Full screen it was opened from), **Cancel** on the Grade
+  screen (back to Lopsy). The two stay together at the column's edge,
+  folded or open. The photo's name starts where the photo does. Then the
   tools in four groups with a line between them: the two clipping warnings (a moon for shadows, a
   sun for highlights; see Histogram below) and **Preview a print** (below); Rotate left, Rotate right,
   Flip, Flip vertical and **Crop**; Undo / Redo (⌘Z, ⇧⌘Z or ⌘Y); and
@@ -772,41 +778,71 @@ the newer version made.
   next photo). It needs the linear working space, so the 8-bit fallback
   shows it unavailable. Not on the Grade screen.
 - **The right-hand column**: the histogram in a band across its whole
-  width, and under it the panel shown beside the **rail**, icons down
-  the right edge with no words (each named for screen readers, with a
-  tooltip): the six groups of the Edit panel, **Light** (a sun),
-  **Color** (a palette), **Detail** (a triangle), **Lens** (an
-  aperture), **Framing** (a square with a dashed line across it) and
-  **Finish** (a strip of film), each tooltip listing its tools; then
-  **Mask** (a dashed circle) and **Spot fixes**; then **Edit in Lopsy**
-  (the paintbrush), which sends this version to Lopsy; and at the foot
-  **Hide the right column**. A press shows that view in the panel; the
-  one shown is filled, and pressing it again changes nothing. A dot at
-  a group's corner says one of its tools is in use, and its name gains
-  "in use". The histogram stays in every view.
+  width (the chart 104 px tall, its legend spread from one end of the
+  chart to the other), and under it the panel shown beside the
+  **rail**, icons down the right edge with no words (each named for
+  screen readers, with a tooltip): **Starred** (a star); the six groups
+  of the Edit panel, **Framing** (a square with a dashed line across
+  it), **Light** (a sun), **Color** (a palette), **Detail** (a
+  triangle), **Lens** (an aperture) and **Finish** (a strip of film),
+  each tooltip listing its tools; then **Mask** (a dashed circle) and
+  **Spot fixes** (a stamp); then **Edit in Lopsy** (the paintbrush),
+  which sends this version to Lopsy; and at the foot **Hide the right
+  column**. A press shows that view in the panel; the one shown is
+  filled, and pressing it again changes nothing. A dot at a button's
+  corner says something of it is in use, and its name gains "in use": a
+  group while one of its tools is; Mask while a mask changes the photo
+  (the rule each mask's own dot follows: a new mask with every
+  adjustment at zero has none, and a mask hidden by its eye keeps it);
+  Spot fixes while the photo has a spot fix. Starred has no dot. The
+  histogram stays in every view, and never makes the column wider.
 - **Hide the right column** (or **P**): the panel and the histogram go,
   the rail stays with its buttons where they were, and the photo takes
-  the width. **Show the right column**, P, or a press on a group, Mask
-  or Spot fixes brings the column back on that view (so do M, ⇧M, B and
-  H). Hidden or shown is remembered on this device. Focus in what goes
-  moves to the rail's button.
+  the width. Where the histogram was, over the rail, a bar shows what
+  the picture is made of, read from the rendered picture a moment after
+  a change: by hue, a segment for each band of hue (red, orange,
+  yellow, green, aqua, blue, purple, magenta) and one hatched for the
+  neutral parts, each as tall as its share, in the order of the hue
+  circle, so a small share of red or magenta still shows; or, for a
+  picture without colour (a monochrome profile, or a picture almost
+  wholly neutral), by lightness, eight steps of grey from the
+  histogram's luminance, the light ones at the top. Its tooltip, and
+  its description for screen readers, list the shares ("Red 42 %",
+  "under 1 %"). A press on the bar, **Show the right column**, P, or a
+  press on a group, Mask or Spot fixes brings the column back on that
+  view (so do M, ⇧M, B and H). Hidden or shown is remembered on this
+  device. Focus in what goes moves to the rail's button.
 - **Edit panel.** One group of tools at a time, the one picked on the
   rail, under a band that names it with its icon and says how many of
   its tools are in use ("2 in use"); a new visit shows Light, and the
-  group shown is remembered on this device. The groups: Light (Tone,
-  Curves, Local contrast), Color (the profile, then White balance,
+  group shown is remembered on this device. The groups: Framing
+  (Straighten, Perspective; Crop, Rotate and Flip are in the top bar),
+  Light (Tone, Curves), Color (the profile, then White balance,
   Vibrance & saturation, Color by hue, Color curves, Color Grading,
-  Camera calibration), Detail (Sharpening, Denoise), Lens (Lens
-  corrections, Edge Fringing), Framing (Straighten, Perspective; Crop,
-  Rotate and Flip are in the top bar) and Finish (Vignette, Grain). Each
-  tool is folded to its heading until it is opened, and any number can
-  be open at once: opening one folds nothing. Which are open is
-  remembered on this device, and comes back as it was left on the next
-  photo and the next visit. A heading keeps its Reset (and Auto, Level
-  or Guides) while folded, and has a dot after its name while its
-  controls are not at their defaults. **Reset all** at the foot of a
-  group puts every tool of that group back, as one step ("Reset
-  Light").
+  Camera calibration), Detail (Local contrast, Sharpening, Denoise),
+  Lens (Lens corrections, Edge Fringing) and Finish (Vignette, Grain).
+  The first tool a group shows starts open and the rest are folded to
+  their headings; any number can be open at once: opening one folds
+  nothing. Once opened or folded, a tool stays as it was left, on the
+  next photo and the next visit (kept on this device), a folded first
+  tool too. A heading keeps its Reset (and Auto, Level or Guides) while
+  folded, and has a dot after its name while its controls are not at
+  their defaults. **Reset all** at the foot of a group puts every tool
+  of that group back, as one step ("Reset Light"); there is no Reset of
+  the whole edit in the panel.
+- **Starred.** The last button of a tool's heading, a star, keeps a
+  copy of the whole tool in the **Starred** view, in the panel's order
+  whenever each was starred (filled while starred, in the panel's grey).
+  A copy is the same controls on the same edit: a change in either is
+  the other's. It folds by itself, apart from the tool in its group; the
+  first copy starts open. With nothing starred the view says how to
+  star. A copy unstarred inside Starred stays in its place, dimmed,
+  until Starred is next opened, and a second press on its star keeps it.
+  A starred tool this photo does not have (Camera calibration on a
+  photo that is not RAW) keeps its place, dimmed, with the reason where
+  its buttons were ("RAW photos only"), and its star still takes it off.
+  The band counts the copies in use; Starred has no Reset all. The
+  stars are kept on this device.
 - **A tool's eye.** Every tool but Straighten and Perspective has an eye at the
   right of its heading. It shows the photo without that tool, as its
   Reset would leave it (Lens corrections: with the file's corrections
@@ -1618,33 +1654,38 @@ the newer version made.
   edge shows); **Clone** copies the source as it is. Feather softens
   the edge, Opacity lets some of the spot show through.
 
-  While the panel is open every spot shows on the photo: a solid
+  While the panel is open the selected spot shows on the photo: a solid
   outline where it fixes and a dashed one where its source is, joined
-  by a line, the selected one in the accent colour; outlines are drawn
-  on the stage only, never in a preview or an export. A press on either
-  outline selects the spot, and a drag moves that end: the spot with its
-  source left where it was ("Spot fix: move"), or the source alone
-  ("Spot fix: move source"). **Delete** (or Backspace) removes the
-  selected spot ("Spot fix: delete"); **[** and **]** make the tool
-  smaller and larger, and its ring shows the size it places.
+  by a line, in the accent colour. The other spots are not drawn, but a
+  press inside one still selects it. Outlines are drawn on the stage
+  only, never in a preview or an export. A drag on either outline of
+  the selected spot moves that end: the spot with its source left where
+  it was ("Spot fix: move"), or the source alone ("Spot fix: move
+  source"). Moving a spot or its source is for the pointer: there is no
+  field or key for it. **Delete** (or Backspace) on a focused row
+  removes its spot ("Spot fix: delete") and Escape there selects none;
+  **[** and **]** make the next spot smaller and larger (a quarter at a
+  press), and the tool's ring shows the size it places.
 
-  The panel is one section, **Spot fixes**, with its eye (the photo
-  without its spot fixes, "Without Spot fixes", the edit unchanged) and
-  **Delete every spot fix** (one step) on its heading; a dot says it is
-  in use. Inside: a line of help; **Heal** and **Clone**, **Size** (the
-  diameter in percent of the photo's long edge), **Feather** and
-  **Opacity**, which set the next spot (kept on this device) or, with a
-  spot selected, that spot (one step each, "Spot 2: size"); for the
-  selected spot also **Across** and **Down** (where it is, in percent
-  of the photo as shown) and **Source across** and **Source down**
-  (where its source is), the keyboard's way to do what dragging does,
-  **Delete Spot 2** and **Done** (nothing selected); then the list of
-  spots in the order they were placed ("Spot 1", Heal or Clone,
-  "brushed"), each selecting it, Delete on a focused row removing it.
-  The count is at the foot; a photo holds 200 spot fixes, and the foot
-  says so when it is full (a placement then says why it does not
-  happen). Painting is for the pointer; a phone's finger places and
-  paints too, and every control in the panel works from the keyboard.
+  The panel fills the column under the histogram. Its heading, **Spot
+  fixes**, does not fold: it has **Delete every spot fix** (one step)
+  and the eye (the photo without its spot fixes, "Without Spot fixes",
+  the edit unchanged), and a dot while the photo has a spot fix. With no
+  spot it says, in the middle of the panel, "Click the photo to add a
+  spot." ("Tap" on a touch screen). Then the spots, one row each in the
+  order they were placed, built as a mask's row is: an arrow that
+  unfolds it, its name with what it is after it in muted words ("Spot 1
+  Heal", "Clone", "Heal, brushed"; read as "Spot 1, Heal"), and a trash
+  at the right that deletes it. A new spot is the last row, selected;
+  the selected row's heading is filled. Rows start folded, and any
+  number can be unfolded; unfolding a row selects its spot, and folding
+  the selected one selects none. An unfolded row holds its spot's
+  **Heal** and **Clone**, **Size** (the diameter in percent of the
+  photo's long edge), **Feather** and **Opacity** (one step each, "Spot
+  2: size"); a change there is also the next spot's (kept on this
+  device). A photo holds 200 spot fixes, and a line at the foot says so
+  when it is full (a placement then says why it does not happen).
+  Painting is for the pointer; a phone's finger places and paints too.
 
   Spot fixes are the first thing done to the photo, before noise
   reduction, tone and every other edit (with the working space, on the
@@ -2275,13 +2316,16 @@ tuned for a finger. A wider window is as it was.
   **Edit**, **Mask** and **Filmstrip**. No drawer is open when the view
   opens. The photo gives the drawer its room once and stays whole above
   it.
-  - In the Edit drawer the sections are side by side in a row that
-    scrolls sideways, each a card as wide as the panel is on a wide
-    window: the histogram and Profile, then Tone, Curves, Local
-    contrast, White balance and the rest, in the panel's order. The Guides bar sits at the
-    top of the photo, above the drawer, its words over its buttons. Every section starts open, whatever was
-    open last on a wide window; each folds to its heading and opens
-    again by itself, for the visit. The Mask drawer has the histogram's
+  - The Edit drawer has the panel's views as tabs along its top
+    (Starred, Framing, Light, Color, Detail, Lens, Finish; the one shown
+    is the one a wide window shows, Light on a new visit). Under them the
+    view's tools are side by side in a row that scrolls sideways, each a
+    card as wide as the panel is on a wide window: the histogram (and,
+    in Color, the Profile), then the view's tools in the panel's order,
+    then its **Reset all**. The Guides bar sits at the top of the photo,
+    above the drawer, its words over its buttons. Every tool starts open,
+    whatever was open last on a wide window; each folds to its heading
+    and opens again by itself, for the visit. The Mask drawer has the histogram's
     card and the masks'; it opens with a mask open (the last one chosen,
     else the first), and a mask's Position starts open too.
   - Under a row of cards is a dot for each, so the cards out of view are
@@ -2399,9 +2443,17 @@ best-practice rules at each step; the `a11y-*.spec.ts` and
   Screen readers hear when the photo is ready, export progress, and what
   Undo or Redo did; errors also show on screen with Dismiss.
   - *The rail*: a toolbar named "Tools". Each view's button is a toggle
-    named for it ("Light", or "Light, in use" while one of its tools is),
-    pressed while its view is shown; the group shown is a region named
-    for it, its band read with it. Hide is named for what it does ("Hide
+    named for it ("Light", or "Light, in use" while one of its tools is;
+    "Mask, in use" and "Spot fixes, in use" too), pressed while its view
+    is shown; the group shown is a region named for it, its band read
+    with it. A tool's star is a toggle named "Star Tone"; a starred tool
+    the photo does not have says why. While the column is hidden, the
+    bar where the histogram was is a button named "Show the histogram",
+    its description the shares it shows.
+  - *Spot fixes*: the list is named "Spots"; each row's heading is a
+    button named for the spot and what it is ("Spot 1, Heal"), saying
+    whether it is unfolded and, when it is the selected one, "selected";
+    its trash is "Delete Spot 1". Hide is named for what it does ("Hide
     the right column", "Show the right column", P); when the column goes
     with focus in it, focus moves to that button, which stays in place.
   - *Crop*: each edge is a slider. The arrow keys move the focused edge,
