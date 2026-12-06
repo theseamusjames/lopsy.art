@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { ArrowDownWideNarrow, ArrowUpNarrowWide, BookmarkPlus, ChevronDown, ListFilter, Menu, Search, X } from 'lucide-react';
-import type { LabelChoice, SearchRule } from '@lopsy/photos-core/search/rules';
+import type { SearchRule } from '@lopsy/photos-core/search/rules';
 import { writeSavedSearches } from '@lopsy/photos-core/search/rules';
 import { useFacets, useSavedSearches, useSession } from '../../app/hooks';
 import { useUi } from '../../app/store';
@@ -8,6 +8,7 @@ import { useIsMobile } from '../../app/mobile';
 import { hasFacets, NO_FACETS, newSavedSearchId, ruleForSaving, toggleValue, type FacetFilter } from '../../library/finding';
 import { SORT_DESCENDING, SORT_LABELS, sortDirectionLabel, type SortKey } from '../../library/asset-query';
 import { optionValue } from '../../library/option-value';
+import { FORMAT_WORDS, LABEL_WORDS } from '../../library/filter-summary';
 
 const SORT_KEYS = Object.keys(SORT_LABELS) as SortKey[];
 import { Button } from '@lopsy/ui/Button';
@@ -16,30 +17,6 @@ import { Popover } from '../Popover/Popover';
 import styles from './FilterBar.module.css';
 
 type FacetName = 'camera' | 'lens' | 'rating' | 'label' | 'format' | 'edited';
-
-const LABEL_WORDS: Readonly<Record<LabelChoice, string>> = {
-  red: 'Red',
-  yellow: 'Yellow',
-  green: 'Green',
-  blue: 'Blue',
-  purple: 'Purple',
-  none: 'No label',
-};
-
-const FORMAT_WORDS: Readonly<Record<string, string>> = {
-  raf: 'RAW (Fujifilm)',
-  dng: 'RAW (DNG)',
-  arw: 'RAW (Sony)',
-  cr2: 'RAW (Canon)',
-  nef: 'RAW (Nikon)',
-  jpeg: 'JPEG',
-  png: 'PNG',
-  webp: 'WebP',
-  avif: 'AVIF',
-  heic: 'HEIC/HEIF',
-  jxl: 'JPEG XL',
-  lopsy: 'Lopsy document',
-};
 
 function summary(f: FacetFilter, name: FacetName): string | null {
   switch (name) {

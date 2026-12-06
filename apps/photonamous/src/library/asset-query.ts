@@ -42,6 +42,18 @@ export const SORT_LABELS: Readonly<Record<SortKey, string>> = {
   rating: 'Rating',
 };
 
+/** The orders in the order lists show them (the Order menu, the phone's Order tab). */
+export const SORT_KEYS: readonly SortKey[] = ['captured', 'imported', 'edited', 'name', 'rating'];
+
+/** An order's name on a button, where `SORT_LABELS` is too long: the Order button and the phone's bar ("Date ↓"). */
+export const SORT_SHORT_LABELS: Readonly<Record<SortKey, string>> = {
+  captured: 'Date',
+  imported: 'Added',
+  edited: 'Edited',
+  name: 'Name',
+  rating: 'Rating',
+};
+
 /** Each order's natural direction: newest, best and most recently edited first; names A to Z. */
 export const SORT_DESCENDING: Readonly<Record<SortKey, boolean>> = {
   captured: true,
@@ -51,8 +63,8 @@ export const SORT_DESCENDING: Readonly<Record<SortKey, boolean>> = {
   rating: true,
 };
 
-/** The direction button's words for an order. */
-export function sortDirectionLabel(sort: SortOrder): string {
+/** An order's direction in plain words: "Newest first", "A to Z", "Highest first". Pass the direction to word to name either arrow. */
+export function sortDirectionWords(sort: SortOrder): string {
   const [down, up] =
     sort.key === 'name'
       ? ['Z to A', 'A to Z']
@@ -61,7 +73,12 @@ export function sortDirectionLabel(sort: SortOrder): string {
         : sort.key === 'edited'
           ? ['Most recently edited first', 'Longest ago first']
           : ['Newest first', 'Oldest first'];
-  return `${sort.descending ? down : up} (click to reverse)`;
+  return sort.descending ? down : up;
+}
+
+/** The direction button's words for an order (today's single toggle button). */
+export function sortDirectionLabel(sort: SortOrder): string {
+  return `${sortDirectionWords(sort)} (click to reverse)`;
 }
 
 export function isRaw(asset: Asset): boolean {

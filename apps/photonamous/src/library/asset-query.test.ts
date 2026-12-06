@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_RECIPE } from '@lopsy/photos-core/library/recipe';
-import { albumCounts, compareAssets, isEdited, isHiddenPairHalf, isRaw, lastEditedIn, pairPartners, SORT_DESCENDING, sortDirectionLabel, queryAssets, sidebarCounts, type AssetQuery } from './asset-query';
+import { albumCounts, compareAssets, isEdited, isHiddenPairHalf, isRaw, lastEditedIn, pairPartners, SORT_DESCENDING, SORT_KEYS, SORT_LABELS, SORT_SHORT_LABELS, sortDirectionLabel, sortDirectionWords, queryAssets, sidebarCounts, type AssetQuery, type SortKey } from './asset-query';
 import { importBatches } from './finding';
 import { makeAsset, makeView } from './test-fixtures';
 import { recipeOf } from '@lopsy/photos-core/test-support/recipe';
@@ -141,6 +141,18 @@ describe('sorting', () => {
     expect(SORT_DESCENDING.name).toBe(false);
     expect(SORT_DESCENDING.captured).toBe(true);
     expect(sortDirectionLabel({ key: 'name', descending: false })).toMatch(/^A to Z/);
+  });
+
+  it('names each order short for buttons, and its direction in words', () => {
+    expect(SORT_KEYS.map((key) => SORT_SHORT_LABELS[key])).toEqual(['Date', 'Added', 'Edited', 'Name', 'Rating']);
+    expect(SORT_KEYS.map((key) => SORT_LABELS[key])).toEqual(['Date taken', 'Date added', 'Last edited', 'File name', 'Rating']);
+    const words = (key: SortKey) => [sortDirectionWords({ key, descending: true }), sortDirectionWords({ key, descending: false })];
+    expect(words('captured')).toEqual(['Newest first', 'Oldest first']);
+    expect(words('imported')).toEqual(['Newest first', 'Oldest first']);
+    expect(words('name')).toEqual(['Z to A', 'A to Z']);
+    expect(words('rating')).toEqual(['Highest first', 'Lowest first']);
+    expect(words('edited')).toEqual(['Most recently edited first', 'Longest ago first']);
+    expect(sortDirectionLabel({ key: 'rating', descending: true })).toBe('Highest first (click to reverse)');
   });
 
   it('sorts by last edit, unedited photos last either way', () => {

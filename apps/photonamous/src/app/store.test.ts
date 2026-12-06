@@ -41,6 +41,9 @@ describe('a new connection', () => {
     ui.setGroupBursts(true);
     ui.toggleInfo();
     ui.setCompareSize(4);
+    ui.setGroupsAs('tabs');
+    ui.setGroupBy('month');
+    ui.setGroupTab('month:2026-11');
     const infoOpen = useUi.getState().infoOpen;
     ui.setConnection(null);
     const after = useUi.getState();
@@ -53,5 +56,40 @@ describe('a new connection', () => {
     expect(after.groupBursts).toBe(true);
     expect(after.infoOpen).toBe(infoOpen);
     expect(after.compareSize).toBe(4);
+    expect(after.groupBy).toBe('none');
+    expect(after.groupTab).toBeNull();
+    expect(after.groupsAs).toBe('tabs');
+    ui.setGroupsAs('sections');
+  });
+});
+
+describe('the grouping', () => {
+  it('starts ungrouped, as sections, on All', () => {
+    const fresh = useUi.getInitialState();
+    expect(fresh.groupBy).toBe('none');
+    expect(fresh.groupsAs).toBe('sections');
+    expect(fresh.groupTab).toBeNull();
+  });
+
+  it('goes back to All for a new grouping, a new Groups as and a new collection', () => {
+    const ui = useUi.getState();
+    ui.setGroupBy('month');
+    ui.setGroupTab('month:2026-11');
+    expect(useUi.getState().groupTab).toBe('month:2026-11');
+    ui.setGroupBy('year');
+    expect(useUi.getState().groupTab).toBeNull();
+    ui.setGroupTab('year:2026');
+    ui.setGroupsAs('tabs');
+    expect(useUi.getState().groupTab).toBeNull();
+    ui.setGroupTab('year:2026');
+    ui.setCollection({ kind: 'recent' });
+    expect(useUi.getState().groupTab).toBeNull();
+    expect(useUi.getState().groupBy).toBe('year');
+    ui.setGroupTab('year:2026');
+    ui.setSort({ key: 'name', descending: false });
+    ui.setFacets({ ...useUi.getState().facets, minRating: 3 });
+    expect(useUi.getState().groupTab).toBe('year:2026');
+    ui.setConnection(null);
+    ui.setGroupsAs('sections');
   });
 });

@@ -21,6 +21,8 @@ import { memoOne } from '../library/memo-one';
 import { lopsyRefusalHere } from './lopsy-handoff';
 import { parseItem, versionsByAsset, type ItemId } from '../library/items';
 import { primaryItem } from './commands';
+import { gridShown, type GridShown, type GroupBy, type ItemGroup } from '../library/grouping';
+import { useIsMobile } from './mobile';
 
 /** The library last open, kept for a component that renders once more while the library closes. */
 let lastSession: LibrarySession | null = null;
@@ -201,9 +203,54 @@ export function useFacets(): Facets {
   return useLibrarySelector((view) => facetsOf({ base, view }));
 }
 
-/** The tiles the grid shows, in order. */
+interface ShownInput {
+  readonly found: FindResult;
+  readonly view: LibraryView;
+  readonly groupBy: GroupBy;
+  readonly sort: SortOrder;
+  readonly asTabs: boolean;
+  readonly tab: string | null;
+}
+
+/** One answer per change of the find result or of the grouping's inputs, shared by every caller (they all ask with the same inputs). */
+const shownOf = memoOne(
+  ({ found, view, groupBy, sort, asTabs, tab }: ShownInput) => [found, view.assets, groupBy, sort, asTabs, tab],
+  ({ found, view, groupBy, sort, asTabs, tab }) => gridShown(found, view, { groupBy, sort, asTabs, tab }),
+);
+
+/**
+ * What the grid shows (library/grouping.ts `GridShown`): the find result
+ * grouped by the store's `groupBy` and narrowed to the tab on show. Tabs
+ * only on a wide window: a phone always shows sections. With no grouping
+ * its `ids` are the find result's own.
+ */
+export function useGridShown(): GridShown {
+  const found = useFindResult();
+  const groupBy = useUi((s) => s.groupBy);
+  const sort = useUi((s) => s.sort);
+  const isMobile = useIsMobile();
+  const asTabs = useUi((s) => s.groupsAs === 'tabs') && !isMobile;
+  const tab = useUi((s) => s.groupTab);
+  return useLibrarySelector((view) => shownOf({ found, view, groupBy, sort, asTabs, tab }));
+}
+
+/** The groups of what the grid shows, in display order; empty when grouping is off. The tab strip's and the phone's chips' list. */
+export function useGroups(): readonly ItemGroup[] {
+  return useGridShown().groups;
+}
+
+/** How many tiles there are before a tab narrows them: All's count. The same as `useOrderedIds().length` when no tab is on show. */
+export function useAllCount(): number {
+  return useGridShown().allIds.length;
+}
+
+/**
+ * The tiles the grid shows, in order: grouped order when a grouping is
+ * on, and only the tab's group while one tab is on show. The viewers, the
+ * keys and the selection follow it, so they follow what is on screen.
+ */
 export function useOrderedIds(): readonly ItemId[] {
-  return useFindResult().ids;
+  return useGridShown().ids;
 }
 
 /** Live versions by asset (`versionsByAsset`), re-rendering only when a version changes. */

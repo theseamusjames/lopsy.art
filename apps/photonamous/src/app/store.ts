@@ -13,6 +13,7 @@ import { EMPTY_SELECTION, type Selection } from '../library/selection';
 import { gridColumns } from '../library/grid-window';
 import type { Collection, SortOrder } from '../library/asset-query';
 import { NO_FACETS, type FacetFilter } from '../library/finding';
+import type { GroupBy, GroupsAs } from '../library/grouping';
 import type { CopiedEdits } from '../library/recipe-copy';
 
 import type { CompareSize } from '../library/compare';
@@ -59,6 +60,18 @@ export interface UiState {
   readonly text: string;
   readonly facets: FacetFilter;
   readonly groupBursts: boolean;
+  /** What the grid's tiles are grouped by (library/grouping.ts); 'none' until chosen. In memory, as the sort is: a new library starts with none. */
+  readonly groupBy: GroupBy;
+  /** How a wide window shows groups: sections of one grid, or a tab per group. Kept for a new library, as the tile size is; a phone ignores it (always sections). */
+  readonly groupsAs: GroupsAs;
+  /**
+   * The tab on show while groups are tabs: a group's key (`ItemGroup.key`),
+   * or null for All. It may name a group the photos no longer have (a
+   * filter took them away): what the grid shows then falls back to All
+   * (`gridShown`), and the tab is back if the group comes back. Reset to All
+   * by a new grouping, a new Groups as, a new collection and a new library.
+   */
+  readonly groupTab: string | null;
   /** Burst covers shown open. */
   readonly expandedBursts: ReadonlySet<AssetId>;
   readonly thumbSize: number;
@@ -99,6 +112,12 @@ export interface UiState {
   setText(text: string): void;
   setFacets(facets: FacetFilter): void;
   setGroupBursts(on: boolean): void;
+  /** Groups the grid by this; the tab goes back to All. */
+  setGroupBy(groupBy: GroupBy): void;
+  /** Shows groups as sections or tabs; the tab goes back to All. */
+  setGroupsAs(groupsAs: GroupsAs): void;
+  /** The tab to show: a group's key, or null for All. */
+  setGroupTab(key: string | null): void;
   toggleBurst(coverId: AssetId): void;
   setThumbSize(size: number): void;
   setSelection(selection: Selection): void;
@@ -143,6 +162,9 @@ export const useUi = create<UiState>()((set) => ({
   text: '',
   facets: NO_FACETS,
   groupBursts: false,
+  groupBy: 'none',
+  groupsAs: 'sections',
+  groupTab: null,
   expandedBursts: new Set<AssetId>(),
   thumbSize: THUMB_SIZE.initial,
   selection: EMPTY_SELECTION,
@@ -166,7 +188,8 @@ export const useUi = create<UiState>()((set) => ({
   // A new library starts clean: what was found, sorted, opened, copied or
   // marked for deletion belongs to the library it was done in. What stays is
   // how this device likes to look at photos: tile size, burst grouping, the
-  // details column and the side-by-side size.
+  // details column, the side-by-side size and Groups as. The grouping goes
+  // with the sort: both are how this library's photos were being looked at.
   setConnection: (connection) =>
     set({
       connection,
@@ -177,6 +200,8 @@ export const useUi = create<UiState>()((set) => ({
       sort: { key: 'captured', descending: true },
       text: '',
       facets: NO_FACETS,
+      groupBy: 'none',
+      groupTab: null,
       expandedBursts: new Set<AssetId>(),
       copiedEdits: null,
       mobilePanel: null,
@@ -191,11 +216,15 @@ export const useUi = create<UiState>()((set) => ({
       exportAsked: null,
       exportOutcomeSeen: false,
     }),
-  setCollection: (collection) => set({ collection, selection: EMPTY_SELECTION, mode: 'grid', facets: NO_FACETS, mobilePanel: null }),
+  setCollection: (collection) =>
+    set({ collection, selection: EMPTY_SELECTION, mode: 'grid', facets: NO_FACETS, groupTab: null, mobilePanel: null }),
   setSort: (sort) => set({ sort }),
   setText: (text) => set({ text }),
   setFacets: (facets) => set({ facets }),
   setGroupBursts: (groupBursts) => set({ groupBursts, expandedBursts: new Set() }),
+  setGroupBy: (groupBy) => set({ groupBy, groupTab: null }),
+  setGroupsAs: (groupsAs) => set({ groupsAs, groupTab: null }),
+  setGroupTab: (groupTab) => set({ groupTab }),
   toggleBurst: (coverId) =>
     set((s) => {
       const next = new Set(s.expandedBursts);
