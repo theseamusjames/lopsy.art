@@ -26,6 +26,122 @@ export async function withEditorStore<T>(
 }
 
 // ---------------------------------------------------------------------------
+// Waiting — for the condition a fixed sleep stood in for
+// ---------------------------------------------------------------------------
+
+/**
+ * How long a wait for something the app does at once (a store update, a
+ * rendered frame, a readback) may take before the test fails. Long enough
+ * for a loaded CI machine, short enough that a hang fails well inside the
+ * test timeout.
+ */
+export const SETTLE_TIMEOUT_MS = 30_000;
+
+/**
+ * Wait until `condition` is true in the page, checked now and then on each
+ * animation frame, and fail after `timeout` ms with a message that says
+ * `what` was awaited. Resolves to the condition's value. The condition runs
+ * in the page: pass anything it needs from the test as `arg`.
+ */
+export async function waitForCondition<Arg, R>(
+  page: Page,
+  what: string,
+  condition: (arg: Arg) => R,
+  arg?: Arg,
+  timeout = SETTLE_TIMEOUT_MS,
+): Promise<R> {
+  try {
+    // Playwright types the page-side argument as its serialised form.
+    const inPage = condition as unknown as (serialised: unknown) => R;
+    const handle = await page.waitForFunction(inPage, arg as unknown, { timeout, polling: 'raf' });
+    return (await handle.jsonValue()) as R;
+  } catch (error) {
+    if (error instanceof Error && error.name === 'TimeoutError') {
+      throw new Error(`Timed out after ${timeout} ms waiting for ${what}`, { cause: error });
+    }
+    throw error;
+  }
+}
+
+/**
+ * Wait until the engine has caught up with everything asked of it so far:
+ * it has started, no GPU readback is out (a bucket fill, a crop or a
+ * thumbnail that follows one has not happened until it answers, on WebGL
+ * for a few reads and on wgpu for all of them), and the render loop has had
+ * a pass since, so every change made before the call is on the canvas. This
+ * is what the short sleeps after an action stood in for: use it where a spec
+ * acts and then looks (a screenshot, a composite read, the DOM the change
+ * re-renders). It does not wait for a press to be released, so it works mid-drag.
+ */
+export async function settled(page: Page, timeout = SETTLE_TIMEOUT_MS): Promise<void> {
+  await page.evaluate(async (timeoutMs) => {
+    const w = window as unknown as { __parkedReadbacks?: () => number; __engineStarted?: () => Promise<unknown> };
+    const frame = (): Promise<unknown> => new Promise((resolve) => requestAnimationFrame(resolve));
+    await w.__engineStarted?.();
+    // The render loop runs on animation frames, and a frame's callbacks run in
+    // the order they were asked for: the loop asked for this frame before we did.
+    await frame();
+    const parked = w.__parkedReadbacks;
+    if (!parked || parked() === 0) return;
+    const deadline = performance.now() + timeoutMs;
+    // What a readback's answer sets off may read back in turn.
+    while (parked() > 0) {
+      if (performance.now() > deadline) {
+        throw new Error(`settled: a GPU readback was still out after ${timeoutMs} ms`);
+      }
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+    await frame();
+  }, timeout);
+}
+
+/**
+ * Wait until the press the spec just released has finished on the canvas:
+ * the pointer-up has been handled (the UI store no longer counts a press as
+ * under way) and no readback the release waits on is out (on wgpu a Move
+ * drag finishes only once the read its press asked for answers).
+ */
+export async function waitForReleaseHandled(page: Page, what = 'the canvas press to be released'): Promise<void> {
+  await waitForCondition(page, `${what} (uiStore.isInteracting false, no GPU readback out)`, () => {
+    const w = window as unknown as {
+      __uiStore?: { getState: () => { isInteracting: boolean } };
+      __parkedReadbacks?: () => number;
+    };
+    return w.__uiStore?.getState().isInteracting === false && (w.__parkedReadbacks?.() ?? 0) === 0;
+  });
+}
+
+/**
+ * After a click or drag on the canvas, before the spec looks: the release
+ * handled (`waitForReleaseHandled`), then drawn (`settled`).
+ */
+export async function gestureSettled(page: Page, what?: string): Promise<void> {
+  await waitForReleaseHandled(page, what);
+  await settled(page);
+}
+
+/**
+ * After a Text-tool click that opens a text box: the box is open and its
+ * hidden input has focus, so what the spec types lands in the layer.
+ */
+export async function waitForTextInput(page: Page): Promise<void> {
+  await waitForCondition(page, 'the text box to open with its input focused (uiStore.textEditing set, "Text input" focused)', () => {
+    const w = window as unknown as { __uiStore: { getState: () => { textEditing: unknown } } };
+    return w.__uiStore.getState().textEditing !== null
+      && document.activeElement?.getAttribute('aria-label') === 'Text input';
+  });
+}
+
+/** After committing a text edit (Shift+Enter, Escape, a tool key): the box closed, then drawn. */
+export async function waitForTextCommitted(page: Page): Promise<void> {
+  await waitForCondition(page, 'the text edit to commit (uiStore.textEditing back to null)', () => {
+    const w = window as unknown as { __uiStore: { getState: () => { textEditing: unknown } } };
+    return w.__uiStore.getState().textEditing === null;
+  });
+  await settled(page);
+}
+
+// ---------------------------------------------------------------------------
 // GPU detection — for benchmarks that only mean something on real hardware
 // ---------------------------------------------------------------------------
 
@@ -64,7 +180,7 @@ export async function createDocument(page: Page, width = 400, height = 300, tran
     },
     { w: width, h: height, t: transparent },
   );
-  await page.waitForFunction(() => {
+  await waitForCondition(page, `the ${width}x${height} document to open and render its first frame (a layer and the New Document history entry)`, () => {
     const store = (window as unknown as Record<string, unknown>).__editorStore as {
       getState: () => { document: { layers: unknown[] }; undoStack: unknown[] };
     } | undefined;
@@ -77,7 +193,11 @@ export async function createDocument(page: Page, width = 400, height = 300, tran
 export async function waitForStore(page: Page): Promise<void> {
   // Specs that take `test` straight from Playwright get no fixture.
   installSettledWaits(page);
-  await page.waitForFunction(() => !!(window as unknown as Record<string, unknown>).__editorStore);
+  await waitForCondition(
+    page,
+    'window.__editorStore: the editor did not boot (is this a dev build, and did the page load?)',
+    () => !!(window as unknown as Record<string, unknown>).__editorStore,
+  );
 }
 
 // ---------------------------------------------------------------------------
