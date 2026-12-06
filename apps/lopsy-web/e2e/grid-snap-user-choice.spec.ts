@@ -4,7 +4,9 @@
  *
  * Showing the grid used to force snapToGrid on every time, so someone who
  * had unticked Snap got it back after hiding and re-showing the grid — and
- * arrow-key nudges silently started jumping a whole grid cell.
+ * arrow-key nudges silently started jumping a whole grid cell. The rule
+ * itself is src/app/ui-store-grid-snap.test.ts; these walk it through the
+ * keys, the Snap checkbox and the View menu.
  */
 import { test, expect } from './fixtures';
 import type { Page } from '@playwright/test';
@@ -30,11 +32,6 @@ test.describe('Show Grid and the Snap choice', () => {
     await page.goto('/');
     await waitForStore(page);
     await createDocument(page, 400, 300, false);
-  });
-
-  test('the first Show Grid turns Snap on', async ({ page }) => {
-    await toggleGridFromKeyboard(page);
-    await expect(page.getByRole('checkbox', { name: 'Snap', exact: true })).toBeChecked();
   });
 
   test('unticked Snap stays off when the grid is hidden and shown again', async ({ page }) => {

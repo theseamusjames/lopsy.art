@@ -4,12 +4,12 @@
  * #1760 — FEATURES.md said there was no Copy / Paste Layer Style, while the
  *         effects drawer has Copy effects / Paste effects.
  *
- * The UI half pins the behaviour; the text half fails if the stale sentence
- * in FEATURES.md comes back.
+ * This spec pins the group's drawer on the page. The layer drawer's Copy and
+ * Paste effects, and the check that the stale sentence in FEATURES.md does
+ * not come back, are in src/panels/LayerEffectsPanel/LayerEffectsPanel.test.ts.
  */
-import { readFileSync } from 'node:fs';
 import { test, expect } from './fixtures';
-import { waitForStore, createDocument, drawRect, openEffectsPanel } from './helpers';
+import { waitForStore, createDocument, drawRect } from './helpers';
 
 test.describe('Agent docs on group effects and copying effects (#1751, #1760)', () => {
   test('a group drawer shows adjustments only', async ({ page, isMobile }) => {
@@ -29,21 +29,4 @@ test.describe('Agent docs on group effects and copying effects (#1751, #1760)', 
     await expect(drawer.locator('[aria-label="Enable Drop Shadow"]')).toHaveCount(0);
   });
 
-  test('a layer drawer has Copy effects / Paste effects, and FEATURES.md does not deny them', async ({ page, isMobile }) => {
-    test.skip(isMobile, 'the effects drawer is a desktop layout');
-    await page.goto('/');
-    await waitForStore(page);
-    await createDocument(page, 400, 300, false);
-    await drawRect(page, 50, 50, 100, 80, { r: 0, g: 0, b: 255 });
-    await openEffectsPanel(page);
-
-    const drawer = page.getByTestId('effects-drawer');
-    await expect(drawer.getByRole('button', { name: 'Copy effects' })).toBeVisible();
-    await expect(drawer.getByRole('button', { name: 'Paste effects' })).toBeVisible();
-
-    const features = readFileSync('FEATURES.md', 'utf8');
-    expect(features).not.toMatch(/no Copy \/ Paste Layer Style/);
-    const rasterize = features.slice(features.indexOf('Rasterize Layer Style'));
-    expect(rasterize).toContain('[Copying and pasting effects](#copying-and-pasting-effects)');
-  });
 });

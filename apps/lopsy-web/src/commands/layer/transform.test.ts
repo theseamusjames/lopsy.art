@@ -144,7 +144,10 @@ describe('layer.transform', () => {
   });
 
   it('refuses a flip of one raster layer, a marquee, and a step that changed nothing', async () => {
-    expect(await failure(runCommand('layer.transform', { flip: 'horizontal' }))).toMatchObject({ code: 'refused' });
+    expect(await failure(runCommand('layer.transform', { flip: 'horizontal' }))).toMatchObject({
+      code: 'refused',
+      message: expect.stringMatching(/^The Move tool shows its flip buttons for a selection, several layers, a group or a text layer, not for the single layer ".+": image\.flip-layer flips it \(Image > Flip\)\.$/),
+    });
     buttons.rotate.mockImplementationOnce(() => Promise.resolve());
     expect(await failure(runCommand('layer.transform', { rotate: 90 }))).toMatchObject({
       code: 'refused',

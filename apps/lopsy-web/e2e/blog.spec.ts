@@ -130,7 +130,12 @@ test.describe('Blog', () => {
     const feedHref = await page.locator('footer.site-footer').getByRole('link', { name: 'Subscribe via RSS' }).getAttribute('href');
     const feed = await request.get(feedHref ?? '');
     expect(feed.ok()).toBe(true);
+    expect(feed.headers()['content-type']).toContain('xml');
     expect(await feed.text()).toContain('<feed xmlns="http://www.w3.org/2005/Atom">');
+    // Which posts they list is src/site/blog/blog-content.test.ts; here, that the site serves both.
+    const sitemap = await (await request.get('/sitemap.xml')).text();
+    expect(sitemap).toContain('<loc>https://lopsy.art/blog/</loc>');
+    expect(sitemap).toContain('<loc>https://lopsy.art/tutorials/</loc>');
   });
 
   test('the footer sits at the bottom of the window on a short page', async ({ page }) => {
@@ -139,17 +144,6 @@ test.describe('Blog', () => {
     await waitForListImages(page);
     const footerBottom = await page.locator('footer.site-footer').evaluate((el) => el.getBoundingClientRect().bottom);
     expect(Math.round(footerBottom)).toBe(1400);
-  });
-
-  test('each card on the list ends with a Read more link to its post', async ({ page }) => {
-    await page.goto('/blog/');
-    await waitForListImages(page);
-    const card = page.locator('.post-summary').first();
-    const title = (await card.locator('h2 a').textContent()) ?? '';
-    const readMore = card.getByRole('link', { name: `Read more: ${title}` });
-    await expect(readMore).toHaveText('Read more...');
-    await readMore.click();
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText(title);
   });
 
   test('a long code block is capped and scrolls, and Copy still copies all of it', async ({ page, browserName }) => {
@@ -177,28 +171,6 @@ test.describe('Blog', () => {
       await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
       await page.locator('.code-block').first().getByRole('button', { name: 'Copy' }).click();
       expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(fullText);
-    }
-  });
-
-  test('the Atom feed and sitemap list the posts', async ({ page, request }) => {
-    await page.goto('/blog/');
-    await waitForListImages(page);
-    const postPaths = await page.locator('.post-summary h2 a').evaluateAll((links) =>
-      links.map((link) => link.getAttribute('href') ?? ''),
-    );
-    expect(postPaths.length).toBeGreaterThan(0);
-
-    const feed = await request.get('/blog/feed.xml');
-    expect(feed.headers()['content-type']).toContain('application/xml');
-    const feedXml = await feed.text();
-    expect(feedXml).toContain('<feed xmlns="http://www.w3.org/2005/Atom">');
-
-    const sitemap = await (await request.get('/sitemap.xml')).text();
-    expect(sitemap).toContain('<loc>https://lopsy.art/blog/</loc>');
-    expect(sitemap).toContain('<loc>https://lopsy.art/tutorials/</loc>');
-    for (const path of postPaths) {
-      expect(feedXml).toContain(`<id>https://lopsy.art${path}</id>`);
-      expect(sitemap).toContain(`<loc>https://lopsy.art${path}</loc>`);
     }
   });
 

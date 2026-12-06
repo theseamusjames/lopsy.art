@@ -1,7 +1,8 @@
 /**
  * Clicking (not dragging) with a marquee tool while nothing is selected opens
  * a modal for typing exact From/To corners. Clicking with a selection active
- * still just deselects.
+ * still just deselects. The modal's own checks (a region with no area) are
+ * src/components/MarqueeRegionModal/MarqueeRegionModal.test.ts.
  */
 import { test, expect, type Page } from './fixtures';
 import { createDocument, waitForStore, selectTool, docToScreen } from './helpers';
@@ -122,16 +123,6 @@ test.describe('Marquee click-to-enter-region modal', () => {
     // Bounding-box corners fall outside the ellipse.
     expect(sel.samples['102,52']).toBe(0);
     expect(sel.samples['298,248']).toBe(0);
-  });
-
-  test('zero-area region disables Select', async ({ page }) => {
-    await selectTool(page, 'marquee-rect');
-    await clickCanvas(page, 200, 150);
-
-    const dialog = page.getByRole('dialog', { name: 'Rectangular Selection' });
-    await expect(dialog).toBeVisible({ timeout: 3000 });
-    await dialog.getByLabel('To X').fill(await dialog.getByLabel('From X').inputValue());
-    await expect(dialog.getByRole('button', { name: 'Select' })).toBeDisabled();
   });
 
   test('Escape closes the modal without selecting', async ({ page }) => {

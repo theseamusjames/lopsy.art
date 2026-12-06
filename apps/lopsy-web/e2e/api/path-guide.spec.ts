@@ -1,8 +1,10 @@
 /**
  * The `path` and `guide` commands (src/commands/path/path.ts,
  * src/commands/guide/guide.ts): each against the Pen tool, Paths panel, Path
- * menu, ruler or Edit menu control it stands for, then on its own for the
- * operations the UI has no control for and for every refusal. Snapshots carry
+ * menu, ruler or Edit menu control it stands for, then on its own where it
+ * needs the page. Refusals that need no page, and path.rename (no UI control
+ * does it), are unit tests: src/commands/path/path.test.ts,
+ * src/commands/guide/guide.test.ts and src/panels/PathsPanel/PathsPanel.test.ts. Snapshots carry
  * every path's anchor points and every guide; names and the selected path are
  * compared through path.list.
  */
@@ -205,35 +207,6 @@ test.describe('the Pen tool, Paths panel and Path menu, and the path commands', 
     });
   }
 
-  test('the boolean commands refuse with too few paths, no selected path, or an empty result, where the menu does nothing', async ({ page }) => {
-    await freshDocument(page);
-    expect(await runError(page, { op: 'path.unite' })).toEqual({
-      code: 'refused', message: 'A boolean path operation needs two paths; the document has 0.',
-    });
-    await selectionToPath(page, 10, 10, 50, 50);
-    await selectionToPath(page, 120, 80, 180, 140);
-    const before = await historyLabels(page);
-    expect(await runError(page, { op: 'path.intersect' })).toEqual({
-      code: 'refused', message: 'Intersect Paths: the result has no area, so the paths are unchanged.',
-    });
-    await run(page, { op: 'path.select' });
-    expect((await runError(page, { op: 'path.subtract' })).message).toMatch(/^No path is selected/);
-    expect(await historyLabels(page)).toEqual(before);
-    expect((await surfaceState(page)).pathCount).toBe(2);
-  });
-
-  test('path.rename renames with "Rename Path" (no UI control does this)', async ({ page }) => {
-    await freshDocument(page);
-    const { id } = await run<{ id: string }>(page, { op: 'path.add', anchors: [{ point: { x: 10, y: 10 } }, { point: { x: 90, y: 60 } }] });
-    expect(await run(page, { op: 'path.rename', path: id, name: 'Outline' })).toEqual({ id, name: 'Outline' });
-    await expect((await showPathsPanel(page)).getByRole('option')).toHaveText(['Outline']);
-    expect(await historyLabels(page)).toEqual(['New Document', 'Add Path', 'Rename Path']);
-    expect(await runError(page, { op: 'path.rename', path: 'Outline', name: 'Outline' })).toEqual({
-      code: 'refused', message: 'The path is already named "Outline".',
-    });
-    expect((await runError(page, { op: 'path.remove', path: 'Path 9' })).code).toBe('not-found');
-  });
-
   /** A closed curve: a lens from (40, 75) to (160, 75), bulging 40 px up and down. */
   const LENS = [
     { point: { x: 40, y: 75 }, handleIn: { x: 40, y: 115 }, handleOut: { x: 40, y: 35 } },
@@ -346,12 +319,5 @@ test.describe('the rulers and Edit > Clear Guides, and the guide commands', () =
         await run(p, { op: 'guide.remove', orientation: first!.orientation, position: first!.position });
       },
     });
-  });
-
-  test('guide.clear refuses with no guides, and guide.remove reports a guide that is not there', async ({ page }) => {
-    await freshDocument(page);
-    expect(await runError(page, { op: 'guide.clear' })).toEqual({ code: 'refused', message: 'There are no guides to clear.' });
-    expect((await runError(page, { op: 'guide.remove', guide: 'nope' })).code).toBe('not-found');
-    expect((await runError(page, { op: 'guide.remove', orientation: 'vertical' })).code).toBe('invalid');
   });
 });

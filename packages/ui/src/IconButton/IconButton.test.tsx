@@ -60,4 +60,16 @@ describe('IconButton', () => {
     expect(onUnavailablePress).toHaveBeenCalledTimes(1);
     expect(onClick).not.toHaveBeenCalled();
   });
+
+  // Moved from Lopsy's e2e/icon-button-aria-pressed-1677.spec.ts.
+  it('a toggle reports aria-pressed; plain action icon buttons carry no aria-pressed', () => {
+    expect(mount(<IconButton label="Symmetry Vertical" icon={null} pressed />).getAttribute('aria-pressed')).toBe('true');
+    act(() => root?.unmount());
+    expect(mount(<IconButton label="Symmetry Vertical" icon={null} pressed={false} />).getAttribute('aria-pressed')).toBe('false');
+    act(() => root?.unmount());
+    // Drawn as on is only a look, not a toggle's state.
+    expect(mount(<IconButton label="Add Layer" icon={null} active />).hasAttribute('aria-pressed')).toBe(false);
+    act(() => root?.unmount());
+    expect(mount(<IconButton label="Add Layer" icon={null} />).hasAttribute('aria-pressed')).toBe(false);
+  });
 });
