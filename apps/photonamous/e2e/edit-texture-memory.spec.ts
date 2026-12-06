@@ -27,7 +27,7 @@ const WARM = 10;
 test.beforeEach(async ({ page }) => {
   await countGpuTextures(page);
   await page.addInitScript(() => {
-    localStorage.setItem('photonamous.edit-sections', JSON.stringify(['framing', 'perspective', 'tone']));
+    localStorage.setItem('photonamous.edit-tools-open', JSON.stringify({ framing: true, perspective: true, tone: true }));
     localStorage.setItem('photonamous.edit-group', 'framing');
   });
 });

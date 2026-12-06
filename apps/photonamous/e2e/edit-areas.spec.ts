@@ -199,11 +199,11 @@ test.describe('Masks', () => {
     await expect(menu.getByRole('menuitem')).toHaveText([
       'Whites & blacks',
       'Curves',
-      'Local contrast',
       'Vibrance',
       'Color by hue',
       'Color curves',
       'Color grading',
+      'Local contrast',
       'Sharpening',
       'Denoise',
       'Vignette',

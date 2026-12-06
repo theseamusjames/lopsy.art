@@ -23,27 +23,32 @@ test('the rail shows one group at a time, names it in a band, and marks the grou
   const panel = page.getByTestId('edit-panel');
 
   // Icons only, every one named, and a tooltip that lists what the group holds.
-  // The six groups, Mask, Spot fixes, Edit in Lopsy and Hide.
+  // The six groups with Framing first, Mask, Spot fixes, Edit in Lopsy and Hide.
   await expect(rail(page).getByRole('button')).toHaveText(Array(GROUPS.length + 4).fill(''));
+  const order = await rail(page).locator('button[data-tool]').evaluateAll((buttons) => buttons.map((b) => b.getAttribute('data-tool')));
+  expect(order).toEqual(['framing', 'light', 'color', 'detail', 'lens', 'finish', 'mask', 'spot', 'column']);
   for (const group of GROUPS) await expect(railButton(page, group)).toBeVisible();
-  await expect(railButton(page, 'Light')).toHaveAttribute('title', 'Light: Tone, Curves, Local contrast');
+  await expect(railButton(page, 'Light')).toHaveAttribute('title', 'Light: Tone, Curves');
+  await expect(railButton(page, 'Detail')).toHaveAttribute('title', 'Detail: Local contrast, Sharpening, Denoise');
   await expect(railButton(page, 'Finish')).toHaveAttribute('title', 'Finish: Vignette, Grain');
   await expect(railButton(page, 'Mask')).toHaveAttribute('title', 'Mask: adjust part of the photo (M linear, ⇧M radial)');
   await expect(railButton(page, 'Spot fixes')).toHaveAttribute('title', 'Spot fixes: heal or clone away dust and blemishes (H)');
   await expect(rail(page).getByRole('button', { name: 'Hide the right column' })).toHaveAttribute('title', 'Hide the histogram and tools (P)');
 
-  // A first visit shows Light, every tool folded.
+  // A first visit shows Light, its first tool open and the rest folded.
   await expect(railButton(page, 'Light')).toHaveAttribute('aria-pressed', 'true');
   await expect(panel.getByTestId('panel-band')).toHaveText('Light');
   await expect(panel.getByRole('region', { name: 'Light', exact: true })).toBeVisible();
-  await expect(panel.getByRole('button', { expanded: false })).toHaveText(['Tone', 'Curves', 'Local contrast']);
+  await expect(panel.getByRole('button', { expanded: true })).toHaveText(['Tone']);
+  await expect(panel.getByRole('button', { expanded: false })).toHaveText(['Curves']);
 
-  // Finish in its place: its two tools, and nothing of Light's.
+  // Finish in its place: its two tools, the first open, and nothing of Light's.
   await railButton(page, 'Finish').click();
   await expect(railButton(page, 'Finish')).toHaveAttribute('aria-pressed', 'true');
   await expect(railButton(page, 'Light')).toHaveAttribute('aria-pressed', 'false');
   await expect(panel.getByTestId('panel-band')).toHaveText('Finish');
-  await expect(panel.getByRole('button', { expanded: false })).toHaveText(['Vignette', 'Grain']);
+  await expect(panel.getByRole('button', { expanded: true })).toHaveText(['Vignette']);
+  await expect(panel.getByRole('button', { expanded: false })).toHaveText(['Grain']);
   await expect(panel.getByRole('button', { name: 'Tone', exact: true })).toHaveCount(0);
   // A press on the group shown changes nothing: Hide is what closes the column.
   await railButton(page, 'Finish').click();
@@ -69,11 +74,17 @@ test('the rail shows one group at a time, names it in a band, and marks the grou
   await expect(resetAll).toBeDisabled();
   expect(await harnessSteps(page)).toEqual(['Grain +30', 'Reset Finish']);
 
-  // Color starts with the profile; Framing holds Straighten and Perspective. Crop, Rotate and Flip stay in the top bar.
+  // Color starts with the profile; Detail holds Local contrast; Framing holds Straighten and Perspective. Crop, Rotate and Flip stay in the top bar.
   await showGroup(page, 'Color');
-  await expect(panel.getByRole('button', { expanded: false })).toHaveText(['White balance', 'Vibrance & saturation', 'Color by hue', 'Color curves', 'Color Grading']);
+  await expect(panel.getByRole('combobox', { name: 'Profile' })).toBeVisible();
+  await expect(panel.getByRole('button', { expanded: true })).toHaveText(['White balance']);
+  await expect(panel.getByRole('button', { expanded: false })).toHaveText(['Vibrance & saturation', 'Color by hue', 'Color curves', 'Color Grading']);
+  await showGroup(page, 'Detail');
+  await expect(panel.getByRole('button', { expanded: true })).toHaveText(['Local contrast']);
+  await expect(panel.getByRole('button', { expanded: false })).toHaveText(['Sharpening', 'Denoise']);
   await showGroup(page, 'Framing');
-  await expect(panel.getByRole('button', { expanded: false })).toHaveText(['Straighten', 'Perspective']);
+  await expect(panel.getByRole('button', { expanded: true })).toHaveText(['Straighten']);
+  await expect(panel.getByRole('button', { expanded: false })).toHaveText(['Perspective']);
   await expect(page.getByRole('button', { name: 'Crop', exact: true })).toBeVisible();
   // The group shown is kept for the next visit.
   await page.reload();
@@ -86,16 +97,20 @@ test('the histogram is a band across the whole column, above the panel and the r
   const histogram = page.getByTestId('histogram');
   const [chart, column, bar] = await Promise.all([histogram.locator('svg').first().boundingBox(), edits(page).boundingBox(), rail(page).boundingBox()]);
   if (!chart || !column || !bar) throw new Error('no histogram, column or rail');
-  // As wide as the panel and the rail together, less its margins; 84 px tall; the rail starts under it.
-  expect(chart.height).toBeCloseTo(84, 0);
+  // As wide as the panel and the rail together, less its margins; 104 px tall; the rail starts under it.
+  expect(chart.height).toBeCloseTo(104, 0);
   expect(chart.width).toBeGreaterThan(column.width - 40);
   expect(bar.y).toBeGreaterThan(chart.y + chart.height);
-  // The legend is one line.
-  const keys = await histogram.locator('li').evaluateAll((items) => new Set(items.map((li) => Math.round(li.getBoundingClientRect().top))).size);
-  expect(keys).toBe(1);
+  // The legend is one line, spread across the chart's width: its first key at the left end, its last at the right.
+  const keys = await histogram.locator('li').evaluateAll((items) => items.map((li) => li.getBoundingClientRect()));
+  expect(new Set(keys.map((k) => Math.round(k.top))).size).toBe(1);
+  expect(Math.abs((keys[0]?.left ?? 0) - chart.x)).toBeLessThan(8);
+  expect(Math.abs((keys[keys.length - 1]?.right ?? 0) - (chart.x + chart.width))).toBeLessThan(8);
   for (const view of ['Detail', 'Mask', 'Spot fixes'] as const) {
     await railButton(page, view).click();
     await expect(histogram).toBeVisible();
+    // The chart never makes the column wider than it is.
+    expect((await edits(page).boundingBox())?.width).toBeCloseTo(column.width, 0);
   }
 });
 

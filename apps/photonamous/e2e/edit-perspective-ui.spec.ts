@@ -41,7 +41,7 @@ interface HarnessRecipe {
 // The tests run as a person who has the Straighten and Perspective sections open (and Tone, for the rest).
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => {
-    localStorage.setItem('photonamous.edit-sections', JSON.stringify(['framing', 'perspective', 'tone']));
+    localStorage.setItem('photonamous.edit-tools-open', JSON.stringify({ framing: true, perspective: true, tone: true }));
     localStorage.setItem('photonamous.edit-group', 'framing');
   });
 });

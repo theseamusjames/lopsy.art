@@ -4,58 +4,58 @@ import { showGroup, showTool } from './edit-panel';
 
 /**
  * The Edit view's rail (icons down the right edge) and the panels it
- * shows, and the Edit panel's tools, which start folded. The other
+ * shows, and the Edit panel's tools, which start folded but a group's
+ * first. The other
  * specs run with every section already open (playwright.config.ts); this
  * one starts as a new user does, with nothing stored.
  */
 test.use({ storageState: { cookies: [], origins: [] } });
 
-test('the Edit panel’s tools start folded, any number open at once, mark the ones in use and what is open is remembered', async ({ page }) => {
+test('a group’s first tool starts open and the rest folded, any number open at once, mark the ones in use and what is open is remembered', async ({ page }) => {
   await openHarness(page);
   await openGeneratedImage(page);
   await waitForReady(page);
   const edits = page.getByRole('complementary', { name: 'Edits' });
 
+  // In the panel's order; the first of each group starts open.
+  const firsts = new Set(['Straighten', 'Tone', 'White balance', 'Local contrast', 'Lens corrections', 'Vignette']);
   const titles = [
+    'Straighten',
+    'Perspective',
     'Tone',
     'Curves',
-    'Local contrast',
     'White balance',
     'Vibrance & saturation',
     'Color by hue',
     'Color curves',
     'Color Grading',
+    'Local contrast',
     'Sharpening',
     'Denoise',
     'Lens corrections',
     'Edge Fringing',
-    'Straighten',
-    'Perspective',
     'Vignette',
     'Grain',
   ];
   for (const title of titles) {
     await showTool(page, title);
-    await expect(edits.getByRole('button', { name: title, exact: true })).toHaveAttribute('aria-expanded', 'false');
-    await expect(edits.getByRole('slider')).toHaveCount(0);
+    await expect(edits.getByRole('button', { name: title, exact: true })).toHaveAttribute('aria-expanded', firsts.has(title) ? 'true' : 'false');
   }
 
-  // Any number open at once: opening Local contrast folds nothing.
+  // Any number open at once: opening Curves folds nothing.
   await showGroup(page, 'Light');
   const tone = edits.getByRole('button', { name: 'Tone', exact: true });
-  const local = edits.getByRole('button', { name: 'Local contrast', exact: true });
-  await tone.click();
+  const curves = edits.getByRole('button', { name: 'Curves', exact: true });
   await expect(tone).toHaveAttribute('aria-expanded', 'true');
   await expect(edits.getByLabel('Exposure value', { exact: true })).toBeVisible();
   await expect(edits.getByLabel('Contrast value', { exact: true })).toBeVisible();
-  await local.click();
-  await expect(local).toHaveAttribute('aria-expanded', 'true');
+  await curves.click();
+  await expect(curves).toHaveAttribute('aria-expanded', 'true');
   await expect(tone).toHaveAttribute('aria-expanded', 'true');
   await expect(edits.getByLabel('Exposure value', { exact: true })).toBeVisible();
-  await expect(edits.getByRole('region', { name: 'Local contrast', exact: true }).getByRole('slider').first()).toBeVisible();
   await expect(edits.getByRole('button', { expanded: true })).toHaveCount(2);
-  await local.click();
-  await expect(local).toHaveAttribute('aria-expanded', 'false');
+  await curves.click();
+  await expect(curves).toHaveAttribute('aria-expanded', 'false');
   await expect(tone).toHaveAttribute('aria-expanded', 'true');
 
   // A section in use says so beside its name, folded or open; Reset is in the heading either way.
@@ -75,19 +75,20 @@ test('the Edit panel’s tools start folded, any number open at once, mark the o
   await expect(toneSection.getByRole('heading')).toHaveText('Tone');
   await expect(edits.getByRole('button', { expanded: true })).toHaveCount(0);
 
-  // What is open is kept on this device: two tools of Finish and one of Light, back after a reload and another group.
-  await local.click();
+  // What is open is kept on this device: Finish's first folded and its second open, Light's first folded and Curves
+  // open, back after a reload and another group.
+  await curves.click();
   await showGroup(page, 'Finish');
   await edits.getByRole('button', { name: 'Vignette', exact: true }).click();
   await edits.getByRole('button', { name: 'Grain', exact: true }).click();
   await page.reload();
   await openGeneratedImage(page);
   await waitForReady(page);
-  await expect(edits.getByRole('button', { name: 'Vignette', exact: true })).toHaveAttribute('aria-expanded', 'true');
+  await expect(edits.getByRole('button', { name: 'Vignette', exact: true })).toHaveAttribute('aria-expanded', 'false');
   await expect(edits.getByRole('button', { name: 'Grain', exact: true })).toHaveAttribute('aria-expanded', 'true');
   await showGroup(page, 'Light');
   await expect(edits.getByRole('button', { name: 'Tone', exact: true })).toHaveAttribute('aria-expanded', 'false');
-  await expect(edits.getByRole('button', { name: 'Local contrast', exact: true })).toHaveAttribute('aria-expanded', 'true');
+  await expect(edits.getByRole('button', { name: 'Curves', exact: true })).toHaveAttribute('aria-expanded', 'true');
 });
 
 /** The mean brightness of the photo as the Edit view shows it, 0..255, from a screenshot decoded in the page. */
@@ -140,7 +141,8 @@ test('a section’s eye shows the photo without that section, and the edit keeps
   await showGroup(page, 'Light');
 
   const unedited = await shownMean(page);
-  await edits.getByRole('button', { name: 'Tone', exact: true }).click();
+  // Tone, Light's first tool, starts open.
+  await expect(edits.getByRole('button', { name: 'Tone', exact: true })).toHaveAttribute('aria-expanded', 'true');
   const exposure = edits.getByLabel('Exposure value', { exact: true });
   await exposure.fill('2');
   await exposure.press('Enter');

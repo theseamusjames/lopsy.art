@@ -67,16 +67,22 @@ const DRIVE_SPECS = /\.drive\.spec\.ts$/;
 const OWN_CONFIG_SPECS = [/site\.spec\.ts$/, /roundtrip\.spec\.ts$/, /offline\.spec\.ts$/];
 
 /**
- * The Edit panel's tools start folded, and which ones are open is kept
- * in the browser. The tests run as a user who has opened most of them, so a
- * test of one slider need not unfold its section first; the tests of the
- * folding itself start from empty storage.
+ * The Edit panel's tools start folded but the first of each group, and
+ * which ones are open is kept in the browser (`src/edit/open-sections.ts`).
+ * The tests run as a user who has opened most of them, so a test of one
+ * slider need not unfold its section first; the tests of the folding
+ * itself start from empty storage.
  */
 export const EDIT_SECTIONS = ['framing', 'whiteBalance', 'tone', 'curves', 'vibrance', 'colorByHue', 'bwMix', 'colorGrading', 'localContrast', 'sharpening', 'denoise', 'vignette', 'grain'];
+/** The fold memory with each of `ids` open (`src/edit/open-sections.ts`). */
+export function openTools(ids: readonly string[]): Record<string, boolean> {
+  return Object.fromEntries(ids.map((id) => [id, true]));
+}
+
 export function withEditSectionsOpen(...origins: string[]) {
   return {
     cookies: [],
-    origins: origins.map((origin) => ({ origin, localStorage: [{ name: 'photonamous.edit-sections', value: JSON.stringify(EDIT_SECTIONS) }] })),
+    origins: origins.map((origin) => ({ origin, localStorage: [{ name: 'photonamous.edit-tools-open', value: JSON.stringify(openTools(EDIT_SECTIONS)) }] })),
   };
 }
 
