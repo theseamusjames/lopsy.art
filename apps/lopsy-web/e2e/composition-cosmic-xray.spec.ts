@@ -11,7 +11,7 @@ import { contentBounds, layerBounds } from './composition-cosmic-xray.steps.ts';
 // well over an hour headless; effects are baked (Rasterize Layer Style) as
 // each design is finished to keep frame times down.
 
-test.describe('composition: Cosmic X-Ray tattoo flash sheet', () => {
+test.describe('composition: Cosmic X-Ray tattoo flash sheet', { tag: '@expensive' }, () => {
   test.use({ viewport: { width: 1600, height: 1000 } });
 
   test('builds the sheet through the UI', async ({ page }) => {

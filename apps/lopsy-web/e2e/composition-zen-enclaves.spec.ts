@@ -10,7 +10,7 @@ import { contentBounds } from './composition-zen-enclaves.steps.ts';
 // SwiftShader renders every layer effect on the CPU, so the full build takes
 // well over an hour headless; effects are baked as each design is lined.
 
-test.describe('composition: Zen Enclaves isometric tattoo flash sheet', () => {
+test.describe('composition: Zen Enclaves isometric tattoo flash sheet', { tag: '@expensive' }, () => {
   test.use({ viewport: { width: 1600, height: 1000 } });
 
   test('builds the sheet through the UI', async ({ page }) => {

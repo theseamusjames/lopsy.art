@@ -38,7 +38,7 @@ test.use({
   },
 });
 
-test.describe('Brush performance', () => {
+test.describe('Brush performance', { tag: '@measure' }, () => {
   test.beforeEach(async ({ page }) => {
     await page.goto('/');
     await waitForStore(page);

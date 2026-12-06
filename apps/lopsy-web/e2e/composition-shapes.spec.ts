@@ -371,7 +371,7 @@ function imageMenu(page: Page) {
   return page.getByRole('navigation', { name: 'Application menu' }).getByText('Image', { exact: true });
 }
 
-test.describe('Composition 2: Geometric Design', () => {
+test.describe('Composition 2: Geometric Design', { tag: '@expensive' }, () => {
   test.beforeEach(async ({ page }) => {
     await page.goto('/');
     await waitForStore(page);

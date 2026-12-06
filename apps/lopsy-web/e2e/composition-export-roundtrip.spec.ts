@@ -389,7 +389,7 @@ async function waitForLayerCount(page: Page, count: number, timeout = 10_000) {
 // Test
 // ---------------------------------------------------------------------------
 
-test.describe('Composition: Neon City — Export Round-Trip', () => {
+test.describe('Composition: Neon City — Export Round-Trip', { tag: '@expensive' }, () => {
   test('builds 20+ layer composition and verifies PNG/PSD export round-trip', async ({ page, isMobile, allowConsoleErrors }) => {
     test.skip(isMobile, 'composition tests require sidebar, hidden on touch devices');
     // Vite HMR WebSocket can disconnect during reload

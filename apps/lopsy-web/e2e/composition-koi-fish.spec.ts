@@ -235,7 +235,7 @@ async function addMaskWithData(
 // Test
 // ---------------------------------------------------------------------------
 
-test.describe('Composition: Koi Fish Mid-Century Poster', () => {
+test.describe('Composition: Koi Fish Mid-Century Poster', { tag: '@expensive' }, () => {
   test.beforeEach(async ({ page, isMobile }) => {
     test.skip(isMobile, 'composition tests require sidebar, hidden on touch devices');
     await page.goto('/');

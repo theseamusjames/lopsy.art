@@ -1530,7 +1530,7 @@ async function checkPage(page: Page, chain: Chain): Promise<string> {
   return adapterAndGl;
 }
 
-test.describe('Edit speed on the real GPU', () => {
+test.describe('Edit speed on the real GPU', { tag: '@measure' }, () => {
   test.skip(!isHardwareGpu, 'Set PHOTONAMOUS_GPU=hardware to measure on the machine’s GPU');
   test.skip(!samples || !SAMPLES.every((s) => existsSync(join(samples, s))), 'Set LOPSY_RAF_SAMPLES to a directory holding the samples');
   test.setTimeout(90 * 60_000);

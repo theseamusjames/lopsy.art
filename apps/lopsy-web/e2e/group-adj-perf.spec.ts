@@ -7,7 +7,7 @@ import { fileURLToPath } from 'url';
 const here = dirname(fileURLToPath(import.meta.url));
 const samplePath = resolve(here, '..', 'sample.jpg');
 
-test('group adjustment perf: drag levels gamma on 23MP photo', async ({ page, browserName }) => {
+test('group adjustment perf: drag levels gamma on 23MP photo', { tag: '@measure' }, async ({ page, browserName }) => {
   test.skip(browserName !== 'chromium', 'CDP profiling requires Chromium');
   test.skip(!existsSync(samplePath), 'sample.jpg not present');
   test.setTimeout(600_000);
