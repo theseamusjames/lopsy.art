@@ -16,9 +16,11 @@
  * them add specs). A path that `docs` matches runs nothing, unless a rule
  * with `docsToo` matches it. A rule's `fallback` is used when its specs
  * match none. A rule with `whenUnmatched` applies only to a path no other
- * rule placed. A path nothing places runs both apps' smoke sets.
+ * rule placed. A path nothing places runs both apps' smoke sets. A path
+ * whose change is only to comments and layout runs nothing (with `--base`).
  * Changed specs, and specs that import a changed e2e helper, are found
- * without the map. A spec in `expensive` is chosen only by its own name.
+ * without the map. A spec in `measure` or `expensive` is chosen only by a
+ * rule that names it, and never in the gate (`--local`).
  *
  * To extend it: add a rule near the ones for the same folder. The unit test
  * (`scripts/e2e-select.test.mjs`) fails when a spec named here without a
@@ -45,8 +47,6 @@ export const apps = {
       rendering: [
         'rendering.spec.ts',
         'canvas-visible.spec.ts',
-        'composition-shapes.spec.ts',
-        'composition-koi-fish.spec.ts',
         'brush-system.spec.ts',
         'pass-through-blend.spec.ts',
         'effect-cache-invalidation.spec.ts',
@@ -89,17 +89,51 @@ export const apps = {
         'display-p3.spec.ts',
         'grade-alpha.spec.ts',
       ],
+      // Specs whose tests ask which renderer runs them (gpu-args.ts `suiteRenderer`).
+      // The gate runs these and @rendering on the second renderer too; every other
+      // spec behaves the same on both.
+      renderer: ['edit-deferred-reads.spec.ts', 'gpu-lost-engines.spec.ts', 'hdr-display.spec.ts', 'screen-views.spec.ts', 'status-bar.spec.ts'],
     },
   },
 };
 
 /**
- * Specs too slow to pick up through a wildcard, a set or a shared helper:
- * they run only when they change or a rule names them. raw-parity renders
- * every sample RAW three ways (about 40 minutes on WebGL with the samples;
- * it skips itself without them, as in CI).
+ * Specs kept out of the gate (scripts/e2e-gate.mjs) and out of the
+ * selector's wildcards, sets and helpers; the nightly runs them all. CI
+ * runs one only when a rule names it, for a change to the code it covers,
+ * never for a change to the spec itself. Each test in them carries the
+ * Playwright tag `@measure` or `@expensive`, which the gate leaves out with
+ * --grep-invert (the unit test holds the tags and these lists together).
+ *
+ * `measure`: they measure time, memory or GPU work, and most mean
+ * something only on the machine's GPU (PHOTONAMOUS_GPU / LOPSY_GPU=hardware).
  */
-export const expensive = { photonamous: ['raw-parity.spec.ts'] };
+export const measure = {
+  lopsy: [
+    'brush-perf.spec.ts',
+    'brush-perf-1080.spec.ts',
+    'brush-perf-6k.spec.ts',
+    'effect-cache-perf.spec.ts',
+    'group-adj-perf.spec.ts',
+    'marching-ants-perf.spec.ts',
+    'memory-profile.spec.ts',
+    'memory-retouch-session.spec.ts',
+    'layer-memory.spec.ts',
+    'layer-memory-realistic.spec.ts',
+  ],
+  photonamous: ['edit-speed.spec.ts', 'edit-lens-cost.spec.ts', 'edit-render-budget.spec.ts', 'edit-texture-memory.spec.ts'],
+};
+
+/**
+ * `expensive`: functional, but minutes a test. raw-parity renders every
+ * sample RAW three ways (about 40 minutes on WebGL with the samples; it
+ * skips itself without them, as in CI); export-tiles renders whole photos
+ * and their tiles; the compositions build a picture step by step.
+ */
+export const expensive = {
+  lopsy: ['composition-*.spec.ts'],
+  photonamous: ['raw-parity.spec.ts', 'export-tiles.spec.ts'],
+};
 
 /** Paths that cannot change what an e2e spec sees. */
 export const ignore = [
@@ -110,6 +144,9 @@ export const ignore = [
   '**/eslint.config.js',
   '**/test-setup.ts',
   '.githooks/**',
+  // The selector, its map and the gate choose specs; they cannot change one.
+  'scripts/e2e-{select,map,gate,quiet-watchdog}.mjs',
+  'scripts/e2e-durations.json',
   '.github/workflows/deploy.yml',
   'engine/tests/**',
   'engine/hosts/cli/**',
@@ -145,10 +182,27 @@ export const rules = [
     photonamous: ['raw-parity.spec.ts', 'edit-raw-defaults.spec.ts'],
   },
   {
+    name: 'file encoders (shared by both apps)',
+    paths: [
+      'engine/core/src/{gain_map,gain_map_jpeg,jpeg_encode,hdr_png,tiff}.rs',
+      'engine/hosts/wasm/src/api/{hdr_export,export_parts}.rs',
+      'engine/src/commands/export.rs',
+    ],
+    lopsy: ['export-*.spec.ts'],
+    photonamous: ['export-*.spec.ts'],
+  },
+  {
     name: 'engine',
     paths: ['engine/**'],
-    exclude: ['engine/src/develop/**', 'engine/src/commands/{develop,spots}.rs'],
-    lopsy: ['@rendering'],
+    exclude: [
+      'engine/src/develop/**',
+      'engine/src/commands/{develop,spots}.rs',
+      'engine/core/src/{gain_map,gain_map_jpeg,jpeg_encode,hdr_png,tiff}.rs',
+      'engine/hosts/wasm/src/api/{hdr_export,export_parts}.rs',
+      'engine/src/commands/export.rs',
+    ],
+    // The compositions are expensive: only a rule that names them runs them.
+    lopsy: ['@rendering', 'composition-shapes.spec.ts', 'composition-koi-fish.spec.ts'],
     photonamous: ['@rendering'],
   },
   {
@@ -282,7 +336,14 @@ export const rules = [
     paths: ['apps/lopsy-web/src/commands/:command/**'],
     lopsy: ['api/:command*.spec.ts'],
   },
-  { name: 'Lopsy menus', paths: ['apps/lopsy-web/src/app/MenuBar/**'], lopsy: ['surface-menu-*.spec.ts'] },
+  {
+    name: 'Lopsy menus',
+    paths: ['apps/lopsy-web/src/app/MenuBar/**'],
+    exclude: ['apps/lopsy-web/src/app/MenuBar/menus/*-menu.ts', 'apps/lopsy-web/src/app/MenuBar/{filter,view}-{actions,target}.ts'],
+    lopsy: ['surface-menu-*.spec.ts'],
+  },
+  { name: 'Lopsy menu', paths: ['apps/lopsy-web/src/app/MenuBar/menus/:menu-menu.ts'], lopsy: ['surface-menu-:menu.spec.ts'], fallback: { lopsy: ['surface-menu-*.spec.ts'] } },
+  { name: 'Lopsy menu actions', paths: ['apps/lopsy-web/src/app/MenuBar/{filter,view}-{actions,target}.ts'], lopsy: ['surface-menu-filter.spec.ts', 'surface-menu-view.spec.ts', 'filter-selection.spec.ts'] },
   {
     name: 'Lopsy keys',
     paths: ['apps/lopsy-web/src/app/shortcuts/**', 'apps/lopsy-web/src/app/useKeyboardShortcuts.ts', 'apps/lopsy-web/src/app/delete-key.ts'],
@@ -301,7 +362,7 @@ export const rules = [
   {
     name: 'Lopsy engine bridge',
     paths: ['apps/lopsy-web/src/engine-wasm/**', 'apps/lopsy-web/src/engine/**', 'apps/lopsy-web/src/app/rendering/**'],
-    lopsy: ['@rendering'],
+    lopsy: ['@rendering', 'composition-shapes.spec.ts', 'composition-koi-fish.spec.ts'],
   },
   { name: 'Lopsy layers', paths: ['apps/lopsy-web/src/layers/:file.ts'], lopsy: ['*:file*.spec.ts'], fallback: { lopsy: ['layer-panel.spec.ts', 'layer-groups.spec.ts'] } },
   { name: 'Lopsy selection', paths: ['apps/lopsy-web/src/selection/**', 'apps/lopsy-web/src/app/selection-actions.ts'], lopsy: ['selection-*.spec.ts', 'select-*.spec.ts'] },
@@ -366,10 +427,23 @@ export const rules = [
   {
     name: 'Photonamous engine glue',
     paths: ['apps/photonamous/src/engine/**'],
+    // The encoders and the files the engine makes: the export's and the previews' rules below.
+    exclude: ['apps/photonamous/src/engine/{encode/**,photo-exports.ts}'],
     photonamous: ['@rendering'],
   },
   { name: 'Photonamous engine file', paths: ['apps/photonamous/src/engine/:file.ts'], photonamous: ['*:file*.spec.ts'] },
-  { name: 'Photonamous export engine', paths: ['apps/photonamous/src/engine/{export-*,encode/**,watermark-canvas.ts,tile-plan.ts}'], photonamous: ['export-*.spec.ts'] },
+  {
+    name: 'Photonamous export engine',
+    paths: ['apps/photonamous/src/engine/{export-*,encode/**,photo-exports.ts,watermark-canvas.ts,tile-plan.ts}'],
+    exclude: ['apps/photonamous/src/engine/encode/preview-*'],
+    photonamous: ['export-*.spec.ts'],
+  },
+  { name: 'Photonamous export tiles', paths: ['apps/photonamous/src/engine/{tile-plan,photo-exports}.ts'], photonamous: ['export-tiles.spec.ts', 'edit-detail.spec.ts'] },
+  {
+    name: 'Photonamous preview encoder',
+    paths: ['apps/photonamous/src/engine/encode/preview-*'],
+    photonamous: ['library-previews.spec.ts', 'preview-refresh.drive.spec.ts', 'edit-view.spec.ts'],
+  },
   { name: 'Photonamous RAW', paths: ['apps/photonamous/src/engine/raw/**', 'apps/photonamous/src/engine/raw-develop.ts'], photonamous: ['import-*.spec.ts', 'edit-raw-defaults.spec.ts', 'edit-dng.spec.ts', 'raw-jpeg-pair.spec.ts'] },
   { name: 'Photonamous slow pictures', paths: ['apps/photonamous/src/engine/{gpu-work,full-size,upgrade-slot}.ts'], photonamous: ['edit-slow-picture.spec.ts', 'edit-render-budget.spec.ts', 'edit-full-size.spec.ts', 'edit-full-resolution.spec.ts'] },
   {

@@ -74,6 +74,121 @@ export function globToRegExp(glob) {
   return new RegExp(`^${re}$`);
 }
 
+/** The comment syntax of a source file, by its extension; null for a kind of file this does not read. */
+function commentSyntax(path) {
+  const ext = /\.([a-z]+)$/.exec(path)?.[1];
+  if (['ts', 'tsx', 'mts', 'cts', 'js', 'jsx', 'mjs', 'cjs'].includes(ext)) return { line: true, block: true, quotes: '\'"`', template: true };
+  if (ext === 'rs') return { line: true, block: true, nested: true, quotes: '"', rust: true };
+  if (ext === 'wgsl') return { line: true, block: true, nested: true, quotes: '' };
+  if (['glsl', 'vert', 'frag', 'comp'].includes(ext)) return { line: true, block: true, quotes: '' };
+  if (ext === 'css') return { line: false, block: true, quotes: '\'"' };
+  return null;
+}
+
+/**
+ * The code of a source file with its comments taken out and the space
+ * between tokens made uniform (a run of spaces is one space, a run with a
+ * line break one line break); strings are kept as they are. Two versions
+ * with the same result differ only in comments and layout. Not a parser: a
+ * `//` after `:` or `\` (a URL, an escaped slash in a regular expression)
+ * is kept as code, and anything it cannot read the same way twice shows as
+ * a difference, so its mistakes run specs rather than skip them.
+ */
+export function stripComments(text, syntax) {
+  const n = text.length;
+  let out = '';
+  let space = '';
+  // A space next to a bracket or a separator means nothing: `f( a )` is `f(a)`.
+  const flush = (next) => {
+    if (space.includes('\n')) out += '\n';
+    else if (space && !'([{,;'.includes(out.at(-1) ?? '(') && !')]},;'.includes(next)) out += ' ';
+    space = '';
+  };
+  // Open `${` of template strings, each with the `{` nesting inside it.
+  const braces = [];
+  /** Copies template text from `from` (just after its '`' or the '}' ending a `${`) to its end or its next `${`. */
+  const template = (from) => {
+    let j = from;
+    while (j < n) {
+      if (text[j] === '\\') j += 2;
+      else if (text[j] === '`') return j + 1;
+      else if (text[j] === '$' && text[j + 1] === '{') {
+        braces.push(0);
+        return j + 2;
+      } else j++;
+    }
+    return n;
+  };
+  let i = 0;
+  while (i < n) {
+    const c = text[i];
+    const next = text[i + 1];
+    if (/\s/.test(c)) {
+      space += c;
+      i++;
+      continue;
+    }
+    if (syntax.line && c === '/' && next === '/' && !/[:\\]/.test(text[i - 1] ?? '')) {
+      while (i < n && text[i] !== '\n') i++;
+      continue;
+    }
+    if (syntax.block && c === '/' && next === '*') {
+      let depth = 1;
+      i += 2;
+      while (i < n && depth > 0) {
+        if (text[i] === '*' && text[i + 1] === '/') {
+          depth--;
+          i += 2;
+        } else if (syntax.nested && text[i] === '/' && text[i + 1] === '*') {
+          depth++;
+          i += 2;
+        } else i++;
+      }
+      space += ' ';
+      continue;
+    }
+    flush(c);
+    let stop = i + 1;
+    if (syntax.rust && c === 'r' && /^r#*"/.test(text.slice(i, i + 8)) && !/\w/.test(text[i - 1] ?? '')) {
+      const hashes = /^r(#*)"/.exec(text.slice(i))[1];
+      const end = text.indexOf(`"${hashes}`, i + 2 + hashes.length);
+      stop = end < 0 ? n : end + 1 + hashes.length;
+    } else if (syntax.rust && c === "'") {
+      // A char literal ('a', '\n', '\u{1F600}'); otherwise a lifetime's quote.
+      const char = /^'(?:\\(?:u\{[0-9a-fA-F]+\}|x[0-9a-fA-F]{2}|.)|[^\\'\n])'/u.exec(text.slice(i, i + 14));
+      if (char) stop = i + char[0].length;
+    } else if (syntax.template && c === '`') {
+      stop = template(i + 1);
+    } else if (syntax.template && braces.length > 0 && c === '{') {
+      braces[braces.length - 1]++;
+    } else if (syntax.template && braces.length > 0 && c === '}') {
+      if (braces.at(-1) === 0) {
+        braces.pop();
+        stop = template(i + 1);
+      } else braces[braces.length - 1]--;
+    } else if (syntax.quotes.includes(c)) {
+      let j = i + 1;
+      while (j < n && text[j] !== c && (syntax.rust || text[j] !== '\n')) j += text[j] === '\\' ? 2 : 1;
+      stop = Math.min(n, j + 1);
+    }
+    out += text.slice(i, stop);
+    i = stop;
+  }
+  return out.trim();
+}
+
+/**
+ * Whether a file's change touches only its comments and layout: both
+ * versions exist, it is a kind of source file `stripComments` reads, and
+ * their code is the same.
+ */
+export function isCommentOnlyChange(path, before, after) {
+  if (before === null || after === null || before === undefined || after === undefined) return false;
+  const syntax = commentSyntax(path);
+  if (!syntax) return false;
+  return stripComments(before, syntax) === stripComments(after, syntax);
+}
+
 function matchAny(globs, path) {
   for (const glob of globs ?? []) {
     const m = globToRegExp(glob).exec(path);
@@ -83,25 +198,37 @@ function matchAny(globs, path) {
 }
 
 /**
- * Spec patterns (relative to e2e/) with `@set`s and `:captures` expanded,
- * against the app's specs. An expensive spec is matched only by its own
- * name, never by a wildcard or a set.
+ * What kind of spec `spec` is in `appName`: 'measure' (it measures time,
+ * memory or GPU work), 'expensive' (minutes a test), or null, from the
+ * map's `measure` and `expensive` lists (spec patterns).
  */
-function expandSpecs(patterns, app, specs, captures, expensive = []) {
+export function specKind(map, appName, spec) {
+  for (const kind of ['measure', 'expensive']) {
+    if ((map[kind]?.[appName] ?? []).some((pattern) => globToRegExp(pattern).test(spec))) return kind;
+  }
+  return null;
+}
+
+/**
+ * Spec patterns (relative to e2e/) with `@set`s and `:captures` expanded,
+ * against the app's specs. A measure or expensive spec is matched only by
+ * its own name, never by a wildcard or a set.
+ */
+function expandSpecs(patterns, app, specs, captures, isKept) {
   const out = new Set();
   for (const pattern of patterns ?? []) {
     if (pattern.startsWith('@')) {
-      for (const spec of app.sets[pattern.slice(1)] ?? []) if (specs.includes(spec) && !expensive.includes(spec)) out.add(spec);
+      for (const spec of app.sets[pattern.slice(1)] ?? []) if (specs.includes(spec) && !isKept(spec)) out.add(spec);
       continue;
     }
     let glob = pattern;
     for (const [name, value] of Object.entries(captures)) glob = glob.replaceAll(`:${name}`, kebab(value));
-    if (expensive.includes(glob)) {
+    if (isKept(glob)) {
       if (specs.includes(glob)) out.add(glob);
       continue;
     }
     const re = globToRegExp(glob);
-    for (const spec of specs) if (re.test(spec) && !expensive.includes(spec)) out.add(spec);
+    for (const spec of specs) if (re.test(spec) && !isKept(spec)) out.add(spec);
   }
   return [...out];
 }
@@ -114,13 +241,34 @@ function expandSpecs(patterns, app, specs, captures, expensive = []) {
  * (relative to e2e/) with the specs that use them, directly or through
  * another helper; see `e2eDependents`. `durations`: for each app, the
  * seconds each spec took when last recorded (`--record-durations`).
+ * `commentOnly`: changed paths whose change is only to comments and
+ * layout (`isCommentOnlyChange`); they run nothing.
+ *
+ * A measure or expensive spec is chosen only when a rule names it (the
+ * code it covers changed), never for a change to its own file, a helper
+ * or through a wildcard or a set; `local` (the gate's selection) leaves
+ * them out altogether. Either way they are listed in `leftOut`.
  */
-export function selectSpecs(changed, { map, specsByApp, e2eFiles = {}, durations = {} }) {
+export function selectSpecs(changed, { map, specsByApp, e2eFiles = {}, durations = {}, commentOnly = [], local = false }) {
   const chosen = {};
-  for (const name of Object.keys(map.apps)) chosen[name] = new Map();
-  const paths = { docs: [], ignored: [], unplaced: [], notRun: [] };
+  const leftOut = {};
+  for (const name of Object.keys(map.apps)) {
+    chosen[name] = new Map();
+    leftOut[name] = new Map();
+  }
+  const paths = { docs: [], ignored: [], unplaced: [], notRun: [], commentOnly: [] };
+  const isKept = (appName) => (spec) => specKind(map, appName, spec) !== null;
 
+  const note = (appName, spec, why) => {
+    const reasons = leftOut[appName].get(spec) ?? [];
+    if (!reasons.includes(why)) reasons.push(why);
+    leftOut[appName].set(spec, reasons);
+  };
   const add = (appName, spec, kind, why) => {
+    if (local && specKind(map, appName, spec) !== null) {
+      note(appName, spec, why);
+      return;
+    }
     const entry = chosen[appName].get(spec) ?? { priority: PRIORITY[kind], reasons: [] };
     entry.priority = Math.min(entry.priority, PRIORITY[kind]);
     if (!entry.reasons.includes(why)) entry.reasons.push(why);
@@ -135,6 +283,10 @@ export function selectSpecs(changed, { map, specsByApp, e2eFiles = {}, durations
       paths.ignored.push(path);
       continue;
     }
+    if (commentOnly.includes(path)) {
+      paths.commentOnly.push(path);
+      continue;
+    }
 
     let placed = false;
 
@@ -145,12 +297,13 @@ export function selectSpecs(changed, { map, specsByApp, e2eFiles = {}, durations
       const rel = path.slice(prefix.length);
       if (rel.endsWith('.spec.ts')) {
         placed = true;
-        if (specsByApp[appName].includes(rel)) add(appName, rel, 'changed', `changed: ${path}`);
-        else paths.notRun.push(`${path} (${app.ownConfig.includes(rel) ? 'runs under its own config' : 'deleted or not run by the main config'})`);
+        if (!specsByApp[appName].includes(rel)) {
+          paths.notRun.push(`${path} (${app.ownConfig.includes(rel) ? 'runs under its own config' : 'deleted or not run by the main config'})`);
+        } else if (specKind(map, appName, rel) !== null) note(appName, rel, `changed: ${path}`);
+        else add(appName, rel, 'changed', `changed: ${path}`);
         continue;
       }
-      const expensive = map.expensive?.[appName] ?? [];
-      const users = e2eFiles[appName]?.[rel]?.filter((spec) => !expensive.includes(spec));
+      const users = e2eFiles[appName]?.[rel]?.filter((spec) => !isKept(appName)(spec));
       if (users === undefined || matchAny(map.docs, path)) continue;
       placed = true;
       const cap = map.caps[appName];
@@ -169,9 +322,8 @@ export function selectSpecs(changed, { map, specsByApp, e2eFiles = {}, durations
       for (const appName of Object.keys(map.apps)) {
         if (!rule[appName] && !rule.fallback?.[appName]) continue;
         const app = map.apps[appName];
-        const expensive = map.expensive?.[appName] ?? [];
-        let specs = expandSpecs(rule[appName], app, specsByApp[appName], hit.captures, expensive);
-        if (specs.length === 0) specs = expandSpecs(rule.fallback?.[appName], app, specsByApp[appName], hit.captures, expensive);
+        let specs = expandSpecs(rule[appName], app, specsByApp[appName], hit.captures, isKept(appName));
+        if (specs.length === 0) specs = expandSpecs(rule.fallback?.[appName], app, specsByApp[appName], hit.captures, isKept(appName));
         for (const spec of specs) {
           const inSmoke = app.sets.smoke.includes(spec) && (rule[appName] ?? []).includes('@smoke');
           add(appName, spec, inSmoke ? 'smoke' : 'rule', `${rule.name}: ${path}`);
@@ -198,6 +350,10 @@ export function selectSpecs(changed, { map, specsByApp, e2eFiles = {}, durations
     apps[appName] = {
       specs: ordered.slice(0, cap).map(({ spec, reasons }) => ({ spec: `e2e/${spec}`, reasons, seconds: durations[appName]?.[spec] ?? null })),
       dropped: ordered.slice(cap).map(({ spec }) => `e2e/${spec}`),
+      leftOut: [...leftOut[appName].entries()]
+        .filter(([spec]) => !picked.has(spec))
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([spec, reasons]) => ({ spec: `e2e/${spec}`, kind: specKind(map, appName, spec), reasons })),
     };
   }
   return { apps, paths };
@@ -322,7 +478,7 @@ export function durationsFromReport(report) {
 
 export function formatReport(result) {
   const lines = [];
-  for (const [appName, { specs, dropped }] of Object.entries(result.apps)) {
+  for (const [appName, { specs, dropped, leftOut = [] }] of Object.entries(result.apps)) {
     const timed = specs.filter((s) => s.seconds !== null);
     const total = timed.reduce((sum, s) => sum + s.seconds, 0);
     const cost = timed.length === 0 ? '' : `, ${formatSeconds(total)} of recorded test time${timed.length < specs.length ? ` for ${timed.length} of them` : ''}`;
@@ -333,23 +489,66 @@ export function formatReport(result) {
       if (reasons.length > 3) lines.push(`      and ${reasons.length - 3} more`);
     }
     if (dropped.length > 0) lines.push(`  left out by the cap (${dropped.length}): ${dropped.join(' ')}`);
+    if (leftOut.length > 0) {
+      lines.push(`  measure and expensive specs left out (${leftOut.length}; the nightly runs them):`);
+      for (const { spec, kind, reasons } of leftOut) lines.push(`    ${spec} (${kind}): ${reasons[0]}${reasons.length > 1 ? ` and ${reasons.length - 1} more` : ''}`);
+    }
   }
-  const { docs, ignored, unplaced, notRun } = result.paths;
+  const { docs, ignored, unplaced, notRun, commentOnly = [] } = result.paths;
   if (docs.length > 0) lines.push(`documentation, runs nothing (${docs.length}): ${docs.join(' ')}`);
+  if (commentOnly.length > 0) lines.push(`only comments changed, runs nothing (${commentOnly.length}): ${commentOnly.join(' ')}`);
   if (ignored.length > 0) lines.push(`cannot change an e2e spec (${ignored.length}): ${ignored.join(' ')}`);
   if (notRun.length > 0) lines.push(`not run here: ${notRun.join('; ')}`);
   if (unplaced.length > 0) lines.push(`not in the map, smoke sets run (${unplaced.length}): ${unplaced.join(' ')}`);
   return lines.join('\n');
 }
 
+const git = (root, args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
+
+/** A file at a commit, or null where it does not exist there. */
+function fileAt(root, ref, path) {
+  try {
+    return execFileSync('git', ['show', `${ref}:${path}`], { cwd: root, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] });
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The paths changed since `base` (from where `head` left it, as
+ * `git diff base...head`), and those whose change is only to comments.
+ * With `workingTree`, the working tree is `head`: commits, uncommitted
+ * changes and new files not ignored.
+ */
+export function changedSince(root, { base, head = 'HEAD', workingTree = false }) {
+  const from = git(root, ['merge-base', base, head]).trim();
+  const lines = (text) => text.split('\n').map((p) => p.trim()).filter(Boolean);
+  const changed = workingTree
+    ? [...new Set([...lines(git(root, ['diff', '--name-only', from])), ...lines(git(root, ['ls-files', '--others', '--exclude-standard']))])]
+    : lines(git(root, ['diff', '--name-only', from, head]));
+  const commentOnly = changed.filter((path) => {
+    const before = fileAt(root, from, path);
+    let after = null;
+    if (workingTree) {
+      const full = join(root, path);
+      after = existsSync(full) ? readFileSync(full, 'utf8') : null;
+    } else after = fileAt(root, head, path);
+    return isCommentOnlyChange(path, before, after);
+  });
+  return { changed, commentOnly };
+}
+
 function parseArgs(argv) {
-  const args = { files: [], base: null, filesFrom: null, githubOutput: false, json: false, record: null };
+  const args = { files: [], base: null, head: 'HEAD', workingTree: false, filesFrom: null, githubOutput: false, json: false, local: false, record: null };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--base') args.base = argv[++i];
+    else if (a === '--head') args.head = argv[++i];
+    else if (a === '--working-tree') args.workingTree = true;
     else if (a === '--files-from') args.filesFrom = argv[++i];
     else if (a === '--github-output') args.githubOutput = true;
     else if (a === '--json') args.json = true;
+    else if (a === '--local') args.local = true;
     else if (a === '--record-durations') args.record = { app: argv[++i], report: argv[++i] };
     else if (a === '--files') {
       while (argv[i + 1] !== undefined && !argv[i + 1].startsWith('--')) args.files.push(argv[++i]);
@@ -373,19 +572,20 @@ async function main() {
     return;
   }
   let changed = args.files;
+  let commentOnly = [];
   if (args.base) {
-    changed = execFileSync('git', ['diff', '--name-only', `${args.base}...HEAD`], { cwd: root, encoding: 'utf8' }).split('\n');
+    ({ changed, commentOnly } = changedSince(root, args));
   } else if (args.filesFrom) {
     changed = readFileSync(args.filesFrom === '-' ? 0 : args.filesFrom, 'utf8').split('\n');
   }
   changed = changed.map((p) => p.trim()).filter(Boolean);
   if (!args.base && !args.filesFrom && changed.length === 0) {
-    console.error('usage: e2e-select.mjs --base <ref> | --files <path>... | --files-from <file|->');
+    console.error('usage: e2e-select.mjs [--local] --base <ref> [--head <ref> | --working-tree] | --files <path>... | --files-from <file|->');
     process.exit(2);
   }
 
   const map = await import(pathToFileURL(join(root, 'scripts/e2e-map.mjs')).href);
-  const result = selectSpecs(changed, { map, ...loadRepo(root, map), durations });
+  const result = selectSpecs(changed, { map, ...loadRepo(root, map), durations, commentOnly, local: args.local });
 
   if (args.json) console.log(JSON.stringify(result, null, 2));
   else console.log(`${changed.length} changed path${changed.length === 1 ? '' : 's'}\n${formatReport(result)}`);
