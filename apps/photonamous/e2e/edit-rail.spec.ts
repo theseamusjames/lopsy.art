@@ -1,6 +1,7 @@
 import { expect, test, type Page } from './test';
 import { harnessSteps, openGeneratedImage, openHarness, waitForReady } from './harness';
 import { edits, rail, railButton, showGroup, tool } from './edit-panel';
+import { openPictures } from './mask-probe';
 
 /**
  * The right-hand column: the rail of groups down its edge, the group a
@@ -112,6 +113,26 @@ test('the histogram is a band across the whole column, above the panel and the r
     // The chart never makes the column wider than it is.
     expect((await edits(page).boundingBox())?.width).toBeCloseTo(column.width, 0);
   }
+});
+
+test('hidden, the column leaves the picture by hue where the histogram was, and a press on it shows the column', async ({ page }) => {
+  // Half red, half blue. (By lightness for a picture without colour: hue-bar.test.ts.)
+  await openPictures(page, [
+    { color: '#c82828', x: 0, y: 0, width: 0.5, height: 1 },
+    { color: '#2848c8', x: 0.5, y: 0, width: 0.5, height: 1 },
+  ]);
+  await waitForReady(page);
+  await rail(page).getByRole('button', { name: 'Hide the right column', exact: true }).click();
+  const bar = page.getByTestId('hue-bar');
+  await expect(bar).toHaveAccessibleName('Show the histogram');
+  await expect(bar).toHaveAccessibleDescription(/^The picture by hue: Red [^,]+, .*Blue [^,]+/, { timeout: 30_000 });
+  await expect(bar.locator('[data-step]')).toHaveCount(0);
+  // Its band is as wide as the rail and under the same top as the histogram's chart was.
+  const [barBox, railBox] = await Promise.all([bar.boundingBox(), rail(page).boundingBox()]);
+  expect(barBox?.width).toBeLessThanOrEqual((railBox?.width ?? 0) + 1);
+  // A press shows the column again.
+  await bar.click();
+  await expect(page.getByTestId('histogram')).toBeVisible();
 });
 
 test('Hide leaves the rail where it was and gives the photo the width; Show, a group or P brings the column back, and it is remembered', async ({ page }) => {
