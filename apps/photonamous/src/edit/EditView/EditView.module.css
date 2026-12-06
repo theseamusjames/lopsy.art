@@ -1,4 +1,7 @@
 .editView {
+  /* The left column's width, open and folded to its strip (LeftColumn): the top bar's left end lines up with it. */
+  --left-column-width: 220px;
+  --left-strip-width: 37px;
   display: flex;
   flex-direction: column;
   width: 100%;
@@ -17,6 +20,30 @@
   background: var(--color-bg-secondary);
   border-bottom: 1px solid var(--color-border-subtle);
   flex-shrink: 0;
+}
+
+/*
+ * With a left column the bar starts at its edge: the column's button (4 px
+ * in, over the folded strip's icons) and Back beside it, in a cell that
+ * reaches at least to the photo's left edge, where the file's name starts
+ * 4 px in and follows the edge as the column folds. Where the folded
+ * column leaves too little room the cell is as wide as its buttons, and the
+ * name starts the bar's gap after Back.
+ */
+.toolbar[data-left-column] {
+  padding-left: var(--space-1);
+}
+
+.barLeft {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: calc(var(--left-column-width) - var(--space-3));
+}
+
+.toolbar[data-left-column='folded'] .barLeft {
+  min-width: calc(var(--left-strip-width) - var(--space-3));
 }
 
 .fileName {
@@ -367,6 +394,20 @@
 }
 
 /* ---- A phone's drawers (rendered only there) ------------------------- */
+
+/* The Edit drawer's views as tabs with words, over the cards of the one shown; they scroll sideways if the phone is narrow. */
+.viewTabs {
+  flex-shrink: 0;
+  padding: var(--space-1) var(--space-2);
+  border-bottom: 1px solid var(--color-border-subtle);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.viewTabs > * {
+  min-width: max-content;
+}
+
 
 /* The left column's sections, side by side: each scrolls in its own card. */
 .cards {
