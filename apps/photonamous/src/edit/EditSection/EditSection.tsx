@@ -32,8 +32,8 @@ export interface EditSectionProps {
 /**
  * One section of the Edit panel, folded to its heading until it is opened,
  * as an effect of a group is in Lopsy: an arrow, the name, and its buttons.
- * The controls are rendered only while it is open. One is open at a time
- * (`open-sections.ts`). Its eye shows the photo without the section, as an
+ * The controls are rendered only while it is open. Any number can be open
+ * at once (`open-sections.ts`). Its eye shows the photo without the section, as an
  * effect's eye does in Lopsy; the heading says so while it is hidden.
  */
 export function EditSection({ title, isOpen, onToggle, isChanged, actions, hide, titleAction, titleEditor, toggleData, children }: EditSectionProps) {

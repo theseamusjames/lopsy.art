@@ -18,18 +18,24 @@ describe('open sections', () => {
     expect([...loadOpenSections(storage)]).toEqual(['tone', 'curves']);
   });
 
-  it('opens one section at a time', () => {
+  it('opens any number at once: opening one folds nothing', () => {
     const tone = toggled(new Set(), 'tone');
     expect([...tone]).toEqual(['tone']);
-    const curves = toggled(tone, 'curves');
-    expect([...curves]).toEqual(['curves']);
-    expect([...toggled(curves, 'curves')]).toEqual([]);
+    const both = toggled(tone, 'curves');
+    expect([...both]).toEqual(['tone', 'curves']);
+    expect([...toggled(both, 'curves')]).toEqual(['tone']);
   });
 
-  it('folds only the one pressed where several were stored open', () => {
-    const several = new Set(['tone', 'curves', 'finish']);
-    expect([...toggled(several, 'curves')]).toEqual(['tone', 'finish']);
-    expect([...toggled(several, 'color')]).toEqual(['color']);
+  it('folds only the one pressed', () => {
+    const several = new Set(['tone', 'curves', 'vignette']);
+    expect([...toggled(several, 'curves')]).toEqual(['tone', 'vignette']);
+    expect([...toggled(several, 'grain')]).toEqual(['tone', 'curves', 'vignette', 'grain']);
+  });
+
+  it('keeps what is open for the next visit', () => {
+    const storage = memory();
+    saveOpenSections(toggled(toggled(new Set(), 'tone'), 'grain'), storage);
+    expect([...loadOpenSections(storage)]).toEqual(['tone', 'grain']);
   });
 
   it('ignores what it did not write', () => {

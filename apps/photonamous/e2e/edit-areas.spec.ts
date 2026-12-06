@@ -199,13 +199,15 @@ test.describe('Masks', () => {
     await expect(menu.getByRole('menuitem')).toHaveText([
       'Whites & blacks',
       'Curves',
-      'Color curves',
+      'Local contrast',
       'Vibrance',
       'Color by hue',
+      'Color curves',
       'Color grading',
-      'Local contrast',
-      'Sharpness & noise',
-      'Vignette & grain',
+      'Sharpening',
+      'Denoise',
+      'Vignette',
+      'Grain',
     ]);
     await menu.getByRole('menuitem', { name: 'Color grading', exact: true }).click();
 
@@ -276,16 +278,16 @@ test.describe('Masks', () => {
     };
 
     // Sliders of the mask's own, in the Edit panel's order whatever order they are added in.
-    await choose('Vignette & grain');
-    await expect(panel.getByRole('group', { name: 'Mask 1 vignette & grain', exact: true }).getByRole('slider', { name: 'Vignette', exact: true })).toBeFocused();
+    await choose('Vignette');
+    await expect(panel.getByRole('group', { name: 'Mask 1 vignette', exact: true }).getByRole('slider', { name: 'Vignette', exact: true })).toBeFocused();
     await choose('Whites & blacks');
     await choose('Curves');
     await expect(panel.getByRole('group', { name: 'Mask 1 curves', exact: true }).getByRole('tablist', { name: 'Curve channel' })).toBeVisible();
     await expect(panel.locator('[data-extra]')).toHaveCount(3);
-    expect(await panel.locator('[data-extra]').evaluateAll((blocks) => blocks.map((b) => b.getAttribute('data-extra')))).toEqual(['tone', 'curves', 'finish']);
+    expect(await panel.locator('[data-extra]').evaluateAll((blocks) => blocks.map((b) => b.getAttribute('data-extra')))).toEqual(['tone', 'curves', 'vignette']);
 
     // The mask's own vignette darkens the corners under the mask: the top of a flat photo, not the bottom.
-    await value('Mask 1 vignette & grain', 'Vignette', '100');
+    await value('Mask 1 vignette', 'Vignette', '100');
     await value('Mask 1 whites & blacks', 'Blacks', '-40');
     const steps = () => page.evaluate(() => window.__photosHarness?.steps ?? []);
     expect(await steps()).toEqual(['Add linear mask', 'Mask 1 vignette +100', 'Mask 1 blacks −40']);
@@ -297,14 +299,14 @@ test.describe('Masks', () => {
     const exportTop = await imageStats(page, { kind: 'export', index, half: 'top' });
     const exportBottom = await imageStats(page, { kind: 'export', index, half: 'bottom' });
     expect(exportTop.mean).toBeLessThan(exportBottom.mean - 4);
-    // The photo's own Finish and Tone are untouched: these are the mask's.
+    // The photo's own Vignette and Tone are untouched: these are the mask's.
     const recipe = (await page.evaluate(() => window.__photosHarness?.recipe)) as { finish: { vignette: number }; tone: { blacks: number } };
     expect(recipe.finish.vignette).toBe(0);
     expect(recipe.tone.blacks).toBe(0);
 
     // One taken off leaves the others.
-    await panel.getByRole('button', { name: 'Remove Vignette & grain', exact: true }).click();
-    expect((await steps()).at(-1)).toBe('Mask 1: remove vignette & grain');
+    await panel.getByRole('button', { name: 'Remove Vignette', exact: true }).click();
+    expect((await steps()).at(-1)).toBe('Mask 1: remove vignette');
     await expect(panel.locator('[data-extra]')).toHaveCount(2);
     await expect(panel.getByRole('group', { name: 'Mask 1 whites & blacks', exact: true }).getByLabel('Blacks value', { exact: true })).toHaveValue('−40');
   });

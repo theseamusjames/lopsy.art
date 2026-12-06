@@ -9,31 +9,49 @@ import { imageStats, openGeneratedImage, openHarness, waitForReady } from './har
  */
 test.use({ storageState: { cookies: [], origins: [] } });
 
-test('the Edit panel’s sections start folded, open one at a time, mark the ones in use and the open one is remembered', async ({ page }) => {
+test('the Edit panel’s tools start folded, any number open at once, mark the ones in use and what is open is remembered', async ({ page }) => {
   await openHarness(page);
   await openGeneratedImage(page);
   await waitForReady(page);
   const edits = page.getByRole('complementary', { name: 'Edits' });
 
-  const titles = ['Straighten', 'Perspective', 'White balance', 'Tone', 'Curves', 'Color curves', 'Color', 'Color by hue', 'Color Grading', 'Local contrast', 'Sharpness & noise', 'Lens', 'Finish'];
+  const titles = [
+    'Tone',
+    'Curves',
+    'Local contrast',
+    'White balance',
+    'Vibrance & saturation',
+    'Color by hue',
+    'Color curves',
+    'Color Grading',
+    'Sharpening',
+    'Denoise',
+    'Lens corrections',
+    'Edge Fringing',
+    'Straighten',
+    'Perspective',
+    'Vignette',
+    'Grain',
+  ];
   for (const title of titles) await expect(edits.getByRole('button', { name: title, exact: true })).toHaveAttribute('aria-expanded', 'false');
   await expect(edits.getByRole('slider')).toHaveCount(0);
 
-  // One is open at a time, as a group's effects are in Lopsy: opening Finish folds Tone.
+  // Any number open at once: opening Vignette folds nothing.
   const tone = edits.getByRole('button', { name: 'Tone', exact: true });
-  const finish = edits.getByRole('button', { name: 'Finish', exact: true });
+  const vignette = edits.getByRole('button', { name: 'Vignette', exact: true });
   await tone.click();
   await expect(tone).toHaveAttribute('aria-expanded', 'true');
   await expect(edits.getByLabel('Exposure value', { exact: true })).toBeVisible();
   await expect(edits.getByLabel('Contrast value', { exact: true })).toBeVisible();
-  await finish.click();
-  await expect(finish).toHaveAttribute('aria-expanded', 'true');
-  await expect(tone).toHaveAttribute('aria-expanded', 'false');
-  await expect(edits.getByLabel('Exposure value', { exact: true })).toHaveCount(0);
-  await expect(edits.getByRole('region', { name: 'Finish' }).getByRole('slider').first()).toBeVisible();
-  await expect(edits.getByRole('button', { expanded: true })).toHaveCount(1);
-  await tone.click();
-  await expect(finish).toHaveAttribute('aria-expanded', 'false');
+  await vignette.click();
+  await expect(vignette).toHaveAttribute('aria-expanded', 'true');
+  await expect(tone).toHaveAttribute('aria-expanded', 'true');
+  await expect(edits.getByLabel('Exposure value', { exact: true })).toBeVisible();
+  await expect(edits.getByRole('region', { name: 'Vignette', exact: true }).getByRole('slider').first()).toBeVisible();
+  await expect(edits.getByRole('button', { expanded: true })).toHaveCount(2);
+  await vignette.click();
+  await expect(vignette).toHaveAttribute('aria-expanded', 'false');
+  await expect(tone).toHaveAttribute('aria-expanded', 'true');
 
   // A section in use says so beside its name, folded or open; Reset is in the heading either way.
   const toneSection = edits.getByRole('region', { name: 'Tone', exact: true });
@@ -52,12 +70,14 @@ test('the Edit panel’s sections start folded, open one at a time, mark the one
   await expect(toneSection.getByRole('heading')).toHaveText('Tone');
   await expect(edits.getByRole('button', { expanded: true })).toHaveCount(0);
 
-  // The one open is kept on this device.
-  await finish.click();
+  // What is open is kept on this device: two tools, back after a reload.
+  await vignette.click();
+  await edits.getByRole('button', { name: 'Grain', exact: true }).click();
   await page.reload();
   await openGeneratedImage(page);
   await waitForReady(page);
-  await expect(edits.getByRole('button', { name: 'Finish', exact: true })).toHaveAttribute('aria-expanded', 'true');
+  await expect(edits.getByRole('button', { name: 'Vignette', exact: true })).toHaveAttribute('aria-expanded', 'true');
+  await expect(edits.getByRole('button', { name: 'Grain', exact: true })).toHaveAttribute('aria-expanded', 'true');
   await expect(edits.getByRole('button', { name: 'Tone', exact: true })).toHaveAttribute('aria-expanded', 'false');
 });
 
@@ -85,7 +105,22 @@ test('a section’s eye shows the photo without that section, and the edit keeps
   const badge = page.getByTestId('hidden-badge');
 
   // Every section that changes how the photo looks has an eye; Straighten and Perspective are framing and have none.
-  for (const title of ['White balance', 'Tone', 'Curves', 'Color curves', 'Color', 'Color by hue', 'Color Grading', 'Local contrast', 'Sharpness & noise', 'Lens', 'Finish']) {
+  for (const title of [
+    'Tone',
+    'Curves',
+    'Local contrast',
+    'White balance',
+    'Vibrance & saturation',
+    'Color by hue',
+    'Color curves',
+    'Color Grading',
+    'Sharpening',
+    'Denoise',
+    'Lens corrections',
+    'Edge Fringing',
+    'Vignette',
+    'Grain',
+  ]) {
     await expect(edits.getByRole('button', { name: `Hide ${title}`, exact: true })).toHaveAttribute('aria-pressed', 'false');
   }
   await expect(edits.getByRole('button', { name: 'Hide Straighten' })).toHaveCount(0);
@@ -113,13 +148,14 @@ test('a section’s eye shows the photo without that section, and the edit keeps
   await expect(toneSection.getByRole('button', { name: 'Auto Tone' })).toBeDisabled();
 
   // The other sections work as before, and Tone stays hidden while it is folded.
-  await edits.getByRole('button', { name: 'Color', exact: true }).click();
+  await edits.getByRole('button', { name: 'Tone', exact: true }).click();
+  await edits.getByRole('button', { name: 'Vibrance & saturation', exact: true }).click();
   await expect(edits.getByRole('slider', { name: 'Vibrance' })).toBeEnabled();
   await expect(toneSection).toHaveAttribute('data-hidden', 'true');
   await expect(badge).toHaveText('Without Tone');
-  await edits.getByRole('button', { name: 'Hide Color', exact: true }).click();
-  await expect(badge).toHaveText('Without Tone and Color');
-  await edits.getByRole('button', { name: 'Hide Color', exact: true }).click();
+  await edits.getByRole('button', { name: 'Hide Vibrance & saturation', exact: true }).click();
+  await expect(badge).toHaveText('Without Tone and Vibrance & saturation');
+  await edits.getByRole('button', { name: 'Hide Vibrance & saturation', exact: true }).click();
 
   // Only what is shown changed: the edit, its history and an export keep Tone.
   expect(await page.evaluate(() => window.__photosHarness?.steps)).toEqual(['Exposure +2.00']);

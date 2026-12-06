@@ -237,7 +237,7 @@ test.describe('lens corrections on a photo without lens data', () => {
     await waitForReady(page);
     const before = await settledHash(page);
 
-    await openSection(page, 'Lens');
+    await openSection(page, 'Lens corrections');
     const toggle = lensSwitch(page);
     await expect(toggle).not.toBeChecked();
     await expect(toggle).toHaveAttribute('aria-disabled', 'true');
@@ -261,7 +261,7 @@ test.describe('lens corrections on a photo without lens data', () => {
     }
     expect(await harnessSteps(page)).toEqual(['Distortion +35', 'Distortion 0', 'Lens vignetting −40', 'Lens vignetting 0', 'Color fringes +70', 'Color fringes 0']);
     // With everything back at 0 the section is not in use, and the render is the one from before it was touched.
-    await expect(edits(page).getByRole('region', { name: 'Lens', exact: true })).toHaveAttribute('data-in-use', 'false');
+    await expect(edits(page).getByRole('region', { name: 'Lens corrections', exact: true })).toHaveAttribute('data-in-use', 'false');
     await expectHash(page, before);
   });
 
@@ -270,7 +270,7 @@ test.describe('lens corrections on a photo without lens data', () => {
     await openGeneratedImage(page, 900, 600);
     await waitForReady(page);
     const before = await settledHash(page);
-    await openSection(page, 'Lens');
+    await openSection(page, 'Lens corrections');
     await setValue(page, 'Distortion', '50');
     const corrected = await changedHash(page, before);
     await openSection(page, 'Straighten');
@@ -285,7 +285,7 @@ test.describe('lens corrections on a photo without lens data', () => {
     await expectHash(page, turned);
     await setValue(page, 'Angle', '0');
     await expectHash(page, corrected);
-    await openSection(page, 'Lens');
+    await openSection(page, 'Lens corrections');
     await setValue(page, 'Distortion', '0');
     await expectHash(page, before);
   });
@@ -295,10 +295,10 @@ test.describe('lens corrections on a photo without lens data', () => {
     await openHarness(page, { fullSize: 'held' });
     await openGeneratedImage(page, 3000, 2000);
     await waitForReady(page);
-    await openSection(page, 'Lens');
+    await openSection(page, 'Lens corrections');
     await setValue(page, 'Distortion', '10');
     await expect.poll(() => isScreenCurrent(page)).toBe(true);
-    const track = await sliderTrack(page, 'Lens', 'Distortion');
+    const track = await sliderTrack(page, 'Lens corrections', 'Distortion');
     let at = 0.55;
     const step = async () => {
       at += 0.03;
@@ -372,7 +372,7 @@ test.describe('lens corrections on a photo without lens data', () => {
  */
 async function expectSwitchRestores(page: Page, file: string, note: string): Promise<void> {
   await openFile(page, file, HELD);
-  await openSection(page, 'Lens');
+  await openSection(page, 'Lens corrections');
   const toggle = lensSwitch(page);
   await expect(toggle).toBeChecked();
   await expect(toggle).toBeEnabled();
@@ -387,9 +387,9 @@ async function expectSwitchRestores(page: Page, file: string, note: string): Pro
   await expectHash(page, on);
   expect(await harnessSteps(page)).toEqual(['Lens data off', 'Lens data on']);
   // The section's eye shows the photo without its lens corrections, the file's included.
-  await edits(page).getByRole('button', { name: 'Hide Lens', exact: true }).click();
+  await edits(page).getByRole('button', { name: 'Hide Lens corrections', exact: true }).click();
   await expectHash(page, off);
-  await edits(page).getByRole('button', { name: 'Hide Lens', exact: true }).click();
+  await edits(page).getByRole('button', { name: 'Hide Lens corrections', exact: true }).click();
   await expectHash(page, on);
 }
 
@@ -440,7 +440,7 @@ test.describe('lens corrections from the file’s own data', () => {
   test('each manual slider changes the render and Reset restores it; History has the steps', async ({ page }) => {
     test.skip(!q2, Q2_SKIP);
     await openFile(page, q2 ?? '', HELD);
-    await openSection(page, 'Lens');
+    await openSection(page, 'Lens corrections');
     const base = await settledHash(page);
     const seen = new Set([base]);
     for (const [label, value] of [
@@ -454,9 +454,9 @@ test.describe('lens corrections from the file’s own data', () => {
     }
     // Every slider moved the render somewhere new.
     expect(seen.size).toBe(4);
-    await edits(page).getByRole('button', { name: 'Reset Lens' }).click();
+    await edits(page).getByRole('button', { name: 'Reset Lens corrections' }).click();
     await expectHash(page, base);
-    expect(await harnessSteps(page)).toEqual(['Distortion +30', 'Lens vignetting +25', 'Color fringes −50', 'Reset Lens']);
+    expect(await harnessSteps(page)).toEqual(['Distortion +30', 'Lens vignetting +25', 'Color fringes −50', 'Reset Lens corrections']);
   });
 
   test('Straighten with the lens on renders, the crop inside the picture; Rotate and Flip move the corrected render', async ({ page }) => {
@@ -549,15 +549,15 @@ test.describe('lens corrections from a RAF’s own tables', () => {
   test('a manual slider on top of the file’s corrections changes the render, and Reset restores it', async ({ page }) => {
     test.skip(!RAF_PRIME, RAF_SKIP);
     await openFile(page, RAF_PRIME ?? '', HELD);
-    await openSection(page, 'Lens');
+    await openSection(page, 'Lens corrections');
     await expect(lensSwitch(page)).toBeChecked();
     const base = await settledHash(page);
     await setValue(page, 'Distortion', '30');
     await changedHash(page, base);
-    await edits(page).getByRole('button', { name: 'Reset Lens' }).click();
+    await edits(page).getByRole('button', { name: 'Reset Lens corrections' }).click();
     await expectHash(page, base);
     await expect(lensSwitch(page)).toBeChecked();
-    expect(await harnessSteps(page)).toEqual(['Distortion +30', 'Reset Lens']);
+    expect(await harnessSteps(page)).toEqual(['Distortion +30', 'Reset Lens corrections']);
   });
 
   test('the export is the picture on screen', async ({ page }) => {
@@ -590,7 +590,7 @@ test.describe('lens corrections from an ARW’s own tables', () => {
   test('the photo opens with what its camera had on, the switch mixed; a press turns all of it on, another none, and Reset puts it back as it opened', async ({ page }) => {
     test.skip(!ARW, ARW_SKIP);
     await openFile(page, ARW ?? '', HELD);
-    await openSection(page, 'Lens');
+    await openSection(page, 'Lens corrections');
     const toggle = lensSwitch(page);
     // The A7 III sample's camera had its distortion correction off and its fringe correction on.
     const both = 'Corrects distortion and colour fringes.';
@@ -612,11 +612,11 @@ test.describe('lens corrections from an ARW’s own tables', () => {
     await toggle.click();
     await expect(toggle).toBeChecked();
     await expectHash(page, on);
-    await edits(page).getByRole('button', { name: 'Reset Lens' }).click();
+    await edits(page).getByRole('button', { name: 'Reset Lens corrections' }).click();
     await expect(toggle).toBeChecked({ indeterminate: true });
     await expect(toggle).toHaveAccessibleDescription(asOpened);
     await expectHash(page, opened);
-    expect(await harnessSteps(page)).toEqual(['Lens data on', 'Lens data off', 'Lens data on', 'Reset Lens']);
+    expect(await harnessSteps(page)).toEqual(['Lens data on', 'Lens data off', 'Lens data on', 'Reset Lens corrections']);
   });
 
   test('tiled exports with all of the lens data on are the whole photo’s; the export as the photo opens is neither that nor the one with the lens off', async ({ page }) => {
@@ -667,7 +667,7 @@ async function openFalloffFile(page: Page, dir: string): Promise<string | null> 
       console.log(`a DNG in LOPSY_DNG_LENS_SAMPLES did not open: ${String(err).split('\n')[0]}`);
       continue;
     }
-    await openSection(page, 'Lens');
+    await openSection(page, 'Lens corrections');
     if ((await lensNote(page)).includes(FALLOFF)) return file;
   }
   return null;
@@ -1061,11 +1061,11 @@ async function measureDrags(page: Page, label: string, file: string, size: 'work
   const document = await screenSize(page);
   const print = (what: string, result: unknown) => console.log(`LENS SPEED ${JSON.stringify({ renderer: suiteRenderer, photo: label, size, document, what, ...(result as object) })}`);
   print('step Exposure', await stepFrames(page, 'Tone', 'Exposure'));
-  print('step Distortion', await stepFrames(page, 'Lens', 'Distortion'));
+  print('step Distortion', await stepFrames(page, 'Lens corrections', 'Distortion'));
   print('drag Exposure', await dragSeries(page, 'Tone', 'Exposure'));
-  print('drag Distortion', await dragSeries(page, 'Lens', 'Distortion'));
+  print('drag Distortion', await dragSeries(page, 'Lens corrections', 'Distortion'));
   print('drag Angle, lens on', await dragSeries(page, 'Straighten', 'Angle'));
-  await openSection(page, 'Lens');
+  await openSection(page, 'Lens corrections');
   await lensSwitch(page).click();
   await setValue(page, 'Distortion', '0');
   print('drag Angle, lens off', await dragSeries(page, 'Straighten', 'Angle'));
@@ -1082,7 +1082,7 @@ async function measureDrags(page: Page, label: string, file: string, size: 'work
  */
 async function measureStraightenAlone(page: Page, label: string, file: string, size: 'working' | 'full'): Promise<void> {
   await openToMeasure(page, file, size);
-  await openSection(page, 'Lens');
+  await openSection(page, 'Lens corrections');
   await lensSwitch(page).click();
   const print = (what: string, result: unknown) => console.log(`LENS SPEED ${JSON.stringify({ renderer: suiteRenderer, photo: label, size, what, ...(result as object) })}`);
   print('drag Exposure, lens off, no trace', await dragSeries(page, 'Tone', 'Exposure', false));
@@ -1098,14 +1098,14 @@ async function measureStraightenAlone(page: Page, label: string, file: string, s
  */
 async function measurePerspective(page: Page, label: string, file: string, size: 'working' | 'full'): Promise<void> {
   await openToMeasure(page, file, size);
-  await openSection(page, 'Lens');
+  await openSection(page, 'Lens corrections');
   await lensSwitch(page).click();
   const print = (what: string, result: unknown) => console.log(`LENS SPEED ${JSON.stringify({ renderer: suiteRenderer, photo: label, size, what, ...(result as object) })}`);
   print('drag Vertical, lens off, no trace', await dragSeries(page, 'Perspective', 'Vertical', false));
   print('drag Vertical, lens off', await dragSeries(page, 'Perspective', 'Vertical'));
   print('drag Horizontal, lens off, no trace', await dragSeries(page, 'Perspective', 'Horizontal', false));
   print('drag Exposure, perspective set, no trace', await dragSeries(page, 'Tone', 'Exposure', false));
-  await openSection(page, 'Lens');
+  await openSection(page, 'Lens corrections');
   await lensSwitch(page).click();
   print('drag Vertical, lens on, no trace', await dragSeries(page, 'Perspective', 'Vertical', false));
 }
@@ -1165,7 +1165,7 @@ test.describe('what a lens resample costs', () => {
         console.log(`a DNG in LOPSY_DNG_LENS_SAMPLES did not open: ${String(err).split('\n')[0]}`);
         continue;
       }
-      await openSection(page, 'Lens');
+      await openSection(page, 'Lens corrections');
       const note = await lensNote(page);
       console.log(`${file.split('/').at(-1) ?? ''}: ${note}`);
       if (note.includes(FALLOFF)) files.push(file);

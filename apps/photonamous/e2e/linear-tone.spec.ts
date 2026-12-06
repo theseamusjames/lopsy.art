@@ -103,7 +103,7 @@ async function cellMeans(page: Page, source: Source, cols: number, rows: number)
 }
 
 async function setTone(page: Page, label: string, value: string): Promise<void> {
-  const readout = page.getByTestId('edit-panel').getByRole('region', { name: label === 'Saturation' ? 'Color' : 'Tone', exact: true }).getByLabel(`${label} value`, { exact: true });
+  const readout = page.getByTestId('edit-panel').getByRole('region', { name: label === 'Saturation' ? 'Vibrance & saturation' : 'Tone', exact: true }).getByLabel(`${label} value`, { exact: true });
   await readout.fill(value);
   await readout.press('Enter');
 }

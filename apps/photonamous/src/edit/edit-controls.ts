@@ -54,7 +54,21 @@ export interface ControlDef<P extends RecipeValuePath = RecipeValuePath> {
 }
 
 export interface GroupDef {
-  readonly id: 'whiteBalance' | 'tone' | 'color' | 'bwMix' | 'localContrast' | 'detail' | 'lens' | 'defringe' | 'finish' | 'calibration' | 'framing' | 'perspective';
+  readonly id:
+    | 'whiteBalance'
+    | 'tone'
+    | 'vibrance'
+    | 'bwMix'
+    | 'localContrast'
+    | 'sharpening'
+    | 'denoise'
+    | 'lens'
+    | 'defringe'
+    | 'vignette'
+    | 'grain'
+    | 'calibration'
+    | 'framing'
+    | 'perspective';
   readonly title: string;
   readonly controls: readonly ControlDef<RecipePath>[];
 }
@@ -81,8 +95,9 @@ export const GROUPS: readonly GroupDef[] = [
     ],
   },
   {
-    id: 'color',
-    title: 'Color',
+    // Named for its sliders: Color is the name of their group (`TOOL_GROUPS`).
+    id: 'vibrance',
+    title: 'Vibrance & saturation',
     controls: [
       { path: 'color.vibrance', label: 'Vibrance' },
       { path: 'color.saturation', label: 'Saturation' },
@@ -98,12 +113,18 @@ export const GROUPS: readonly GroupDef[] = [
     ],
   },
   {
-    id: 'detail',
-    title: 'Sharpness & noise',
+    id: 'sharpening',
+    title: 'Sharpening',
     controls: [
       { path: 'sharpness.amount', label: 'Sharpen', historyLabel: 'Sharpen' },
       { path: 'sharpness.radius', label: 'Radius', historyLabel: 'Sharpen radius' },
       { path: 'sharpness.edges', label: 'Edges only', historyLabel: 'Sharpen edges only' },
+    ],
+  },
+  {
+    id: 'denoise',
+    title: 'Denoise',
+    controls: [
       { path: 'noise.luminance', label: 'Denoise', historyLabel: 'Denoise' },
       { path: 'noise.color', label: 'Color denoise', historyLabel: 'Color denoise' },
       { path: 'noise.detail', label: 'Keep detail', historyLabel: 'Denoise keep detail' },
@@ -112,7 +133,7 @@ export const GROUPS: readonly GroupDef[] = [
   {
     // The file's own corrections are a switch above the sliders (`lensProfileChanges`).
     id: 'lens',
-    title: 'Lens',
+    title: 'Lens corrections',
     controls: [
       { path: 'lens.distortion', label: 'Distortion' },
       { path: 'lens.vignetting', label: 'Vignetting', historyLabel: 'Lens vignetting' },
@@ -134,13 +155,19 @@ export const GROUPS: readonly GroupDef[] = [
     ],
   },
   {
-    id: 'finish',
-    title: 'Finish',
+    id: 'vignette',
+    title: 'Vignette',
     controls: [
       { path: 'finish.vignette', label: 'Vignette' },
       { path: 'finish.vignetteSize', label: 'Midpoint', historyLabel: 'Vignette midpoint' },
       { path: 'finish.vignetteRoundness', label: 'Roundness', historyLabel: 'Vignette roundness' },
       { path: 'finish.vignetteFeather', label: 'Feather', historyLabel: 'Vignette feather' },
+    ],
+  },
+  {
+    id: 'grain',
+    title: 'Grain',
+    controls: [
       { path: 'finish.grain.amount', label: 'Grain', historyLabel: 'Grain' },
       { path: 'finish.grain.size', label: 'Grain size', historyLabel: 'Grain size' },
       { path: 'finish.grain.roughness', label: 'Roughness', historyLabel: 'Grain roughness' },
@@ -603,6 +630,8 @@ export type SectionShownFor = 'all' | 'raw' | 'colour' | 'monochrome';
 
 interface SectionBase {
   readonly title: string;
+  /** The group of the panel it is shown in (the rail's button). */
+  readonly panelGroup: PanelGroupId;
   readonly shownFor: SectionShownFor;
   /** Its name as a mask's further adjustment (Add adjustment), or null when a mask has none of it. */
   readonly area: string | null;
@@ -641,13 +670,14 @@ function groupOf(id: GroupDef['id']): GroupDef {
 /** A group of plain sliders as a section: Reset puts its sliders back, and its eye takes `hide` away where that is more. */
 function slidersSection(
   group: GroupDef,
-  options: { readonly area?: string | null; readonly shownFor?: SectionShownFor; readonly hide?: SectionEye['resetChanges'] } = {},
+  options: { readonly panelGroup: PanelGroupId; readonly area?: string | null; readonly shownFor?: SectionShownFor; readonly hide?: SectionEye['resetChanges'] },
 ): PanelSection {
   return {
     kind: 'sliders',
     id: group.id,
     title: group.title,
     group,
+    panelGroup: options.panelGroup,
     shownFor: options.shownFor ?? 'all',
     area: options.area === undefined ? group.title : options.area,
     eye: { resetChanges: (recipe, facts) => groupResetChanges(recipe, group, facts), ...(options.hide ? { hideChanges: options.hide } : {}) },
@@ -663,14 +693,15 @@ function defringeHideChanges(recipe: Recipe): RecipeValues {
 }
 
 /**
- * Sharpness & noise without its effect, for its eye: no sharpening and no
- * noise reduction at all, written as explicit zeros. Reset puts the photo's
- * defaults back, which on a RAW are some of both; the eye shows the photo
- * without any.
+ * Sharpening, or Denoise, without its effect, for its eye: none of it at
+ * all, its leaves whose default is the photo's own written as explicit
+ * zeros. Reset puts the photo's defaults back, which on a RAW are some of
+ * both; the eye shows the photo without any.
  */
-function detailHideChanges(recipe: Recipe, group: GroupDef, facts: PhotoFacts | null): RecipeValues {
+function photoDefaultHideChanges(recipe: Recipe, group: GroupDef, facts: PhotoFacts | null): RecipeValues {
   const changes = groupResetRecord(recipe, group, facts);
-  for (const path of Object.keys(PHOTO_DEFAULT_LEAVES)) {
+  for (const { path } of group.controls) {
+    if (PHOTO_DEFAULT_LEAVES[path] === undefined) continue;
     if (numberAt(recipe, path, facts) !== 0) changes[path] = 0;
     else delete changes[path];
   }
@@ -696,20 +727,43 @@ function lensHideChanges(recipe: Recipe, facts: PhotoFacts | null): RecipeValues
   return changes;
 }
 
-/** The Edit panel's sections, in its order. */
+/**
+ * The Edit panel's groups (the right-hand rail's buttons), in its order:
+ * every section belongs to one (`SectionBase.panelGroup`).
+ */
+export type PanelGroupId = 'light' | 'color' | 'detail' | 'lens' | 'framing' | 'finish';
+
+export interface PanelGroupDef {
+  readonly id: PanelGroupId;
+  readonly title: string;
+}
+
+export const PANEL_GROUPS: readonly PanelGroupDef[] = [
+  { id: 'light', title: 'Light' },
+  { id: 'color', title: 'Color' },
+  { id: 'detail', title: 'Detail' },
+  { id: 'lens', title: 'Lens' },
+  { id: 'framing', title: 'Framing' },
+  { id: 'finish', title: 'Finish' },
+];
+
+/**
+ * The Edit panel's sections, in its order: group by group, Light first.
+ * Inside Color the order runs from what the camera gave (the Profile menu,
+ * which is not a section, then White balance) to the specialised.
+ */
 export const PANEL_SECTIONS: readonly PanelSection[] = [
-  ...(FRAMING_GROUP ? [{ kind: 'straighten', id: 'framing', title: FRAMING_GROUP.title, group: FRAMING_GROUP, shownFor: 'all', area: null } as const] : []),
-  { kind: 'perspective', id: 'perspective', title: 'Perspective', shownFor: 'all', area: null },
+  slidersSection(groupOf('tone'), { panelGroup: 'light', area: 'Whites & blacks' }),
+  { kind: 'curves', id: 'curves', title: 'Curves', panelGroup: 'light', shownFor: 'all', area: 'Curves', eye: { resetChanges: curvesResetChanges } },
+  slidersSection(groupOf('localContrast'), { panelGroup: 'light' }),
   // A mask has no white balance, lens, defringe or calibration of its own: they run once, on the photo's scene data, before the masks.
-  slidersSection(groupOf('whiteBalance'), { area: null }),
-  slidersSection(groupOf('tone'), { area: 'Whites & blacks' }),
-  { kind: 'curves', id: 'curves', title: 'Curves', shownFor: 'all', area: 'Curves', eye: { resetChanges: curvesResetChanges } },
-  { kind: 'colorCurves', id: 'colorCurves', title: 'Color curves', shownFor: 'all', area: 'Color curves', eye: { resetChanges: colorCurvesResetChanges } },
-  slidersSection(groupOf('color'), { area: 'Vibrance' }),
+  slidersSection(groupOf('whiteBalance'), { panelGroup: 'color', area: null }),
+  slidersSection(groupOf('vibrance'), { panelGroup: 'color', area: 'Vibrance' }),
   {
     kind: 'tabs',
     id: 'colorByHue',
     title: 'Color by hue',
+    panelGroup: 'color',
     shownFor: 'colour',
     area: 'Color by hue',
     tabs: COLOR_BY_HUE_TABS,
@@ -717,23 +771,28 @@ export const PANEL_SECTIONS: readonly PanelSection[] = [
     eye: { resetChanges: (recipe, facts) => resetChangesFor(recipe, COLOR_BY_HUE_TABS.flatMap((t) => t.controls), facts) },
   },
   // Shown in Color by hue's place while the photo is monochrome; its eye shows the profile's own grey.
-  slidersSection(BW_MIX_GROUP, { area: null, shownFor: 'monochrome' }),
+  slidersSection(BW_MIX_GROUP, { panelGroup: 'color', area: null, shownFor: 'monochrome' }),
+  { kind: 'colorCurves', id: 'colorCurves', title: 'Color curves', panelGroup: 'color', shownFor: 'all', area: 'Color curves', eye: { resetChanges: colorCurvesResetChanges } },
   {
     kind: 'tabs',
     id: 'colorGrading',
     title: 'Color Grading',
+    panelGroup: 'color',
     shownFor: 'all',
     area: 'Color grading',
     tabs: COLOR_GRADING_TABS,
     shared: COLOR_GRADING_SHARED,
     eye: { resetChanges: (recipe, facts) => resetChangesFor(recipe, [...COLOR_GRADING_TABS.flatMap((t) => t.controls), ...COLOR_GRADING_SHARED], facts) },
   },
-  slidersSection(groupOf('localContrast')),
-  slidersSection(groupOf('detail'), { hide: (recipe, facts) => detailHideChanges(recipe, groupOf('detail'), facts) }),
-  slidersSection(groupOf('lens'), { area: null, hide: lensHideChanges }),
-  slidersSection(groupOf('defringe'), { area: null, hide: defringeHideChanges }),
-  slidersSection(groupOf('finish'), { area: 'Vignette & grain' }),
-  slidersSection(groupOf('calibration'), { area: null, shownFor: 'raw' }),
+  slidersSection(groupOf('calibration'), { panelGroup: 'color', area: null, shownFor: 'raw' }),
+  slidersSection(groupOf('sharpening'), { panelGroup: 'detail', hide: (recipe, facts) => photoDefaultHideChanges(recipe, groupOf('sharpening'), facts) }),
+  slidersSection(groupOf('denoise'), { panelGroup: 'detail', hide: (recipe, facts) => photoDefaultHideChanges(recipe, groupOf('denoise'), facts) }),
+  slidersSection(groupOf('lens'), { panelGroup: 'lens', area: null, hide: lensHideChanges }),
+  slidersSection(groupOf('defringe'), { panelGroup: 'lens', area: null, hide: defringeHideChanges }),
+  ...(FRAMING_GROUP ? [{ kind: 'straighten', id: 'framing', title: FRAMING_GROUP.title, group: FRAMING_GROUP, panelGroup: 'framing', shownFor: 'all', area: null } as const] : []),
+  { kind: 'perspective', id: 'perspective', title: 'Perspective', panelGroup: 'framing', shownFor: 'all', area: null },
+  slidersSection(groupOf('vignette'), { panelGroup: 'finish' }),
+  slidersSection(groupOf('grain'), { panelGroup: 'finish' }),
 ];
 
 /** Whether a photo shows `section`: RAW or not, monochrome or not. */
@@ -761,8 +820,8 @@ export const SECTIONS: readonly SectionDef[] = PANEL_SECTIONS.flatMap((section):
 /**
  * The recipe as the photo is shown while sections are hidden (a section's
  * eye): each hidden section as its Reset would leave it for this photo
- * (`facts`), or without its effect where that is more (Lens, Sharpness &
- * noise), the rest as they are. Only what is shown: the edit itself keeps
+ * (`facts`), or without its effect where that is more (Lens corrections,
+ * Sharpening, Denoise), the rest as they are. Only what is shown: the edit itself keeps
  * every section.
  */
 export function withoutSections(recipe: Recipe, hidden: ReadonlySet<string>, facts: PhotoFacts | null): Recipe {

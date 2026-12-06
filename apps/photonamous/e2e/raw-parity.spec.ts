@@ -276,9 +276,9 @@ async function pageKey(page: Page): Promise<string> {
 }
 
 /**
- * Adds the Lens section to the Edit panel's sections the suite starts with
+ * Adds Lens corrections to the Edit panel's tools the suite starts with
  * open (playwright.config.ts `withEditSectionsOpen`): its switch is then in
- * reach without opening it, which would fold the sections the recipes use.
+ * reach without a press on its heading.
  */
 async function keepLensSectionOpen(page: Page): Promise<void> {
   await page.addInitScript(() => {
@@ -310,7 +310,7 @@ async function lensSwitchState(page: Page): Promise<'on' | 'part' | 'off'> {
 
 /** Presses Reset Lens, which puts the switch back as the photo opened, and waits for the render. */
 async function resetLens(page: Page): Promise<void> {
-  await edit(page, () => page.getByRole('complementary', { name: 'Edits' }).getByRole('button', { name: 'Reset Lens' }).click());
+  await edit(page, () => page.getByRole('complementary', { name: 'Edits' }).getByRole('button', { name: 'Reset Lens corrections' }).click());
 }
 
 /** Turns the Lens switch to `isOn` and waits for the render, as a recipe's edit does. */

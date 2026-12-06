@@ -130,7 +130,7 @@ describe('MaskPanel', () => {
 
     click(add);
     expect([...document.querySelectorAll('[role="menuitem"]')].map((i) => i.textContent)).toEqual([
-      'Whites & blacks', 'Curves', 'Color curves', 'Vibrance', 'Color by hue', 'Color grading', 'Local contrast', 'Sharpness & noise', 'Vignette & grain',
+      'Whites & blacks', 'Curves', 'Local contrast', 'Vibrance', 'Color by hue', 'Color curves', 'Color grading', 'Sharpening', 'Denoise', 'Vignette', 'Grain',
     ]);
     click(add);
     choose(add, 'Color grading');
@@ -153,10 +153,11 @@ describe('MaskPanel', () => {
     expect(document.activeElement?.getAttribute('aria-label')).toBe('Large details');
     choose(add, 'Curves');
     choose(add, 'Whites & blacks');
-    expect([...section.querySelectorAll('[data-extra]')].map((b) => b.getAttribute('data-extra'))).toEqual(['tone', 'curves', 'colorGrading', 'localContrast']);
+    expect([...section.querySelectorAll('[data-extra]')].map((b) => b.getAttribute('data-extra'))).toEqual(['tone', 'curves', 'localContrast', 'colorGrading']);
     expect(section.querySelector('[data-extra="curves"] [role="tablist"]')?.getAttribute('aria-label')).toBe('Curve channel');
     expect(sliderNames(host).slice(8, 10)).toEqual(['Whites', 'Blacks']);
-    expect(sliderNames(host).slice(-3)).toEqual(['Large details', 'Small details', 'Haze']);
+    const names = sliderNames(host);
+    expect(names.slice(names.indexOf('Large details'), names.indexOf('Large details') + 3)).toEqual(['Large details', 'Small details', 'Haze']);
 
     // Taken off while still neutral: nothing to undo, and Add adjustment is back, with focus.
     click(button(block, 'Remove Color grading'));
@@ -186,11 +187,11 @@ describe('MaskPanel', () => {
       'Mask 1: remove color grading',
     );
     // Another it was using shows too, and is taken off on its own.
-    const detail = host.querySelector<HTMLElement>('[data-extra="detail"]');
-    if (!detail) throw new Error('no sharpness & noise');
-    expect(detail.getAttribute('aria-label')).toBe('Mask 1 sharpness & noise');
-    click(button(detail, 'Remove Sharpness & noise'));
-    expect(onCommitChanges).toHaveBeenLastCalledWith({ 'areas.r1.fx.sharpness.amount': 0 }, 'Mask 1: remove sharpness & noise');
+    const detail = host.querySelector<HTMLElement>('[data-extra="sharpening"]');
+    if (!detail) throw new Error('no sharpening');
+    expect(detail.getAttribute('aria-label')).toBe('Mask 1 sharpening');
+    click(button(detail, 'Remove Sharpening'));
+    expect(onCommitChanges).toHaveBeenLastCalledWith({ 'areas.r1.fx.sharpness.amount': 0 }, 'Mask 1: remove sharpening');
   });
 
   it('shows a mask’s own colour curves, edits them by keyboard as its own leaves, and takes them off as one step', () => {

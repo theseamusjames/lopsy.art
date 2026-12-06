@@ -28,6 +28,7 @@ import {
   COLOR_CURVE_DEFS,
   resetChangesFor,
   SECTIONS,
+  PANEL_GROUPS,
   PANEL_SECTIONS,
   isSectionShown,
   areaEffectResetChanges,
@@ -77,8 +78,8 @@ describe('group reset', () => {
   it('resets only what changed', () => {
     const r: Recipe = applyChanges(DEFAULT_RECIPE, { 'tone.exposure': 1, 'tone.blacks': -3, 'color.vibrance': 9 });
     expect(groupResetChanges(r, group('tone'), null)).toEqual({ 'tone.exposure': 0, 'tone.blacks': 0 });
-    expect(isGroupDefault(r, group('finish'), null)).toBe(true);
-    expect(isGroupDefault(r, group('color'), null)).toBe(false);
+    expect(isGroupDefault(r, group('vignette'), null)).toBe(true);
+    expect(isGroupDefault(r, group('vibrance'), null)).toBe(false);
   });
 
   it('puts white balance back to as shot', () => {
@@ -186,12 +187,65 @@ describe('hidden sections', () => {
     'framing.angle': 3,
   });
 
-  it('lists the panel’s sections in its order, Straighten left out', () => {
-    expect(SECTIONS.map((s) => s.id)).toEqual(['whiteBalance', 'tone', 'curves', 'colorCurves', 'color', 'colorByHue', 'bwMix', 'colorGrading', 'localContrast', 'detail', 'lens', 'defringe', 'finish', 'calibration']);
+  it('lists the panel’s sections with an eye in its order, Straighten and Perspective left out', () => {
+    expect(SECTIONS.map((s) => s.id)).toEqual([
+      'tone',
+      'curves',
+      'localContrast',
+      'whiteBalance',
+      'vibrance',
+      'colorByHue',
+      'bwMix',
+      'colorCurves',
+      'colorGrading',
+      'calibration',
+      'sharpening',
+      'denoise',
+      'lens',
+      'defringe',
+      'vignette',
+      'grain',
+    ]);
   });
 
-  it('draws the panel from one table: framing first, then the sections with an eye', () => {
-    expect(PANEL_SECTIONS.map((s) => s.id)).toEqual(['framing', 'perspective', ...SECTIONS.map((s) => s.id)]);
+  it('draws the panel from one table, group by group, Light first', () => {
+    expect(PANEL_SECTIONS.map((s) => [s.panelGroup, s.id])).toEqual([
+      ['light', 'tone'],
+      ['light', 'curves'],
+      ['light', 'localContrast'],
+      ['color', 'whiteBalance'],
+      ['color', 'vibrance'],
+      ['color', 'colorByHue'],
+      ['color', 'bwMix'],
+      ['color', 'colorCurves'],
+      ['color', 'colorGrading'],
+      ['color', 'calibration'],
+      ['detail', 'sharpening'],
+      ['detail', 'denoise'],
+      ['lens', 'lens'],
+      ['lens', 'defringe'],
+      ['framing', 'framing'],
+      ['framing', 'perspective'],
+      ['finish', 'vignette'],
+      ['finish', 'grain'],
+    ]);
+    expect(PANEL_GROUPS.map((g) => g.title)).toEqual(['Light', 'Color', 'Detail', 'Lens', 'Framing', 'Finish']);
+  });
+
+  it('names the tools as the panel does: what was one section of unrelated sliders is two', () => {
+    const title = (id: string) => PANEL_SECTIONS.find((s) => s.id === id)?.title;
+    expect(['vibrance', 'sharpening', 'denoise', 'lens', 'vignette', 'grain'].map(title)).toEqual([
+      'Vibrance & saturation',
+      'Sharpening',
+      'Denoise',
+      'Lens corrections',
+      'Vignette',
+      'Grain',
+    ]);
+    expect(group('sharpening').controls.map((c) => c.label)).toEqual(['Sharpen', 'Radius', 'Edges only']);
+    expect(group('denoise').controls.map((c) => c.label)).toEqual(['Denoise', 'Color denoise', 'Keep detail']);
+    expect(group('vignette').controls.map((c) => c.label)).toEqual(['Vignette', 'Midpoint', 'Roundness', 'Feather']);
+    expect(group('grain').controls.map((c) => c.label)).toEqual(['Grain', 'Grain size', 'Roughness']);
   });
 
   it('shows Calibration on RAW only, and Color by hue or the black & white mix by the photo’s colour', () => {
@@ -210,13 +264,15 @@ describe('hidden sections', () => {
     expect(areaExtras('a1', 'Sky').map((e) => [e.key, e.label])).toEqual([
       ['tone', 'Whites & blacks'],
       ['curves', 'Curves'],
-      ['colorCurves', 'Color curves'],
-      ['color', 'Vibrance'],
-      ['colorByHue', 'Color by hue'],
-      ['colorGrading', 'Color grading'],
       ['localContrast', 'Local contrast'],
-      ['detail', 'Sharpness & noise'],
-      ['finish', 'Vignette & grain'],
+      ['vibrance', 'Vibrance'],
+      ['colorByHue', 'Color by hue'],
+      ['colorCurves', 'Color curves'],
+      ['colorGrading', 'Color grading'],
+      ['sharpening', 'Sharpening'],
+      ['denoise', 'Denoise'],
+      ['vignette', 'Vignette'],
+      ['grain', 'Grain'],
     ]);
   });
 
@@ -237,7 +293,7 @@ describe('hidden sections', () => {
 
   it('shows the recipe itself while nothing is hidden, or what is hidden is at its defaults', () => {
     expect(withoutSections(edited, new Set(), null)).toBe(edited);
-    expect(withoutSections(edited, new Set(['finish']), null)).toBe(edited);
+    expect(withoutSections(edited, new Set(['vignette', 'grain']), null)).toBe(edited);
   });
 
   it('puts only the hidden sections back to their defaults', () => {
@@ -288,7 +344,7 @@ describe('changedGroups', () => {
 describe('lens', () => {
   it('has Distortion, Vignetting and Color fringes, −100..100 around 0, named in the history', () => {
     const lens = group('lens');
-    expect(lens.title).toBe('Lens');
+    expect(lens.title).toBe('Lens corrections');
     expect(lens.controls.map((c) => c.label)).toEqual(['Distortion', 'Vignetting', 'Color fringes']);
     for (const c of lens.controls) expect(RECIPE_RANGES[c.path]).toEqual({ min: -100, max: 100, step: 1 });
     const [distortion, vignetting, fringes] = lens.controls;
@@ -328,10 +384,11 @@ describe('lens', () => {
   });
 });
 
-describe("Sharpness & noise at the photo's defaults", () => {
+describe("Sharpening and Denoise at the photo's defaults", () => {
   const RAW_3200: PhotoFacts = { format: 'raf', iso: 3200 };
   const JPEG: PhotoFacts = { format: 'jpeg', iso: 3200 };
-  const detail = group('detail');
+  const sharpening = group('sharpening');
+  const denoise = group('denoise');
 
   it("shows an unset slider at the photo's default, marked there, and an explicit value as itself", () => {
     expect(numberAt(DEFAULT_RECIPE, 'sharpness.amount', RAW_3200)).toBe(35);
@@ -355,26 +412,35 @@ describe("Sharpness & noise at the photo's defaults", () => {
   });
 
   it("is not in use at the photo's defaults; Reset puts them back unset", () => {
-    expect(isGroupDefault(DEFAULT_RECIPE, detail, RAW_3200)).toBe(true);
+    expect(isGroupDefault(DEFAULT_RECIPE, sharpening, RAW_3200)).toBe(true);
+    expect(isGroupDefault(DEFAULT_RECIPE, denoise, RAW_3200)).toBe(true);
     // An explicit value equal to the default is shown as the default, and is not in use either.
-    expect(isGroupDefault(applyChanges(DEFAULT_RECIPE, { 'sharpness.amount': 35 }), detail, RAW_3200)).toBe(true);
+    expect(isGroupDefault(applyChanges(DEFAULT_RECIPE, { 'sharpness.amount': 35 }), sharpening, RAW_3200)).toBe(true);
     const off = applyChanges(DEFAULT_RECIPE, { 'sharpness.amount': 0, 'noise.color': 70, 'noise.detail': 80 });
-    expect(isGroupDefault(off, detail, RAW_3200)).toBe(false);
-    expect(groupResetChanges(off, detail, RAW_3200)).toEqual({ 'sharpness.amount': null, 'noise.color': null, 'noise.detail': 50 });
+    expect(isGroupDefault(off, sharpening, RAW_3200)).toBe(false);
+    expect(groupResetChanges(off, sharpening, RAW_3200)).toEqual({ 'sharpness.amount': null });
+    expect(groupResetChanges(off, denoise, RAW_3200)).toEqual({ 'noise.color': null, 'noise.detail': 50 });
     // A JPEG's explicit 0 is its default: nothing to reset.
-    expect(isGroupDefault(applyChanges(DEFAULT_RECIPE, { 'sharpness.amount': 0 }), detail, JPEG)).toBe(true);
-    // Reset of the section, through SECTIONS, takes the facts too.
-    expect(SECTIONS.find((s) => s.id === 'detail')?.resetChanges(off, RAW_3200)).toEqual({ 'sharpness.amount': null, 'noise.color': null, 'noise.detail': 50 });
+    expect(isGroupDefault(applyChanges(DEFAULT_RECIPE, { 'sharpness.amount': 0 }), sharpening, JPEG)).toBe(true);
+    // Reset of each tool, through SECTIONS, takes the facts too, and touches only its own sliders.
+    expect(SECTIONS.find((s) => s.id === 'sharpening')?.resetChanges(off, RAW_3200)).toEqual({ 'sharpness.amount': null });
+    expect(SECTIONS.find((s) => s.id === 'denoise')?.resetChanges(off, RAW_3200)).toEqual({ 'noise.color': null, 'noise.detail': 50 });
   });
 
-  it('hides as no sharpening and no noise reduction at all, not as the defaults', () => {
-    const shown = withoutSections(DEFAULT_RECIPE, new Set(['detail']), RAW_3200);
-    expect(shown.sharpness).toEqual({ amount: 0, radius: 1, edges: 0 });
-    expect(shown.noise).toEqual({ luminance: 0, color: 0, detail: 50 });
+  it('hides each as none of it at all, not as the defaults, and the other as it is', () => {
+    const noSharpening = withoutSections(DEFAULT_RECIPE, new Set(['sharpening']), RAW_3200);
+    expect(noSharpening.sharpness).toEqual({ amount: 0, radius: 1, edges: 0 });
+    expect(noSharpening.noise).toEqual(DEFAULT_RECIPE.noise);
+    const noNoiseReduction = withoutSections(DEFAULT_RECIPE, new Set(['denoise']), RAW_3200);
+    expect(noNoiseReduction.noise).toEqual({ luminance: 0, color: 0, detail: 50 });
+    expect(noNoiseReduction.sharpness).toEqual(DEFAULT_RECIPE.sharpness);
+    const both = withoutSections(DEFAULT_RECIPE, new Set(['sharpening', 'denoise']), RAW_3200);
+    expect(both.sharpness).toEqual({ amount: 0, radius: 1, edges: 0 });
+    expect(both.noise).toEqual({ luminance: 0, color: 0, detail: 50 });
     const edited = applyChanges(DEFAULT_RECIPE, { 'sharpness.amount': 0, 'noise.luminance': 60, 'sharpness.radius': 2 });
-    expect(withoutSections(edited, new Set(['detail']), RAW_3200).sharpness).toEqual({ amount: 0, radius: 1, edges: 0 });
+    expect(withoutSections(edited, new Set(['sharpening']), RAW_3200).sharpness).toEqual({ amount: 0, radius: 1, edges: 0 });
     // A photo that has none already: nothing to take away.
-    expect(withoutSections(DEFAULT_RECIPE, new Set(['detail']), JPEG)).toBe(DEFAULT_RECIPE);
+    expect(withoutSections(DEFAULT_RECIPE, new Set(['sharpening', 'denoise']), JPEG)).toBe(DEFAULT_RECIPE);
   });
 
   it("keeps a mask's own sliders at none: 0 is their default, written as 0", () => {
@@ -453,9 +519,9 @@ describe('colour curves', () => {
     expect(shown.curves.red).toEqual(bent.curves.red);
   });
 
-  it('are a further adjustment a mask can have, after Curves', () => {
+  it('are a further adjustment a mask can have, in Color after Color by hue', () => {
     const keys = areaExtras('a1', 'Sky').map((e) => e.key);
-    expect(keys.indexOf('colorCurves')).toBe(keys.indexOf('curves') + 1);
+    expect(keys.indexOf('colorCurves')).toBe(keys.indexOf('colorByHue') + 1);
     const extra = areaExtras('a1', 'Sky').find((e) => e.key === 'colorCurves');
     expect(extra?.kind).toBe('colorCurves');
     expect(extra?.paths).toEqual([

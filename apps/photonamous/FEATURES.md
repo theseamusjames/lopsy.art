@@ -776,22 +776,26 @@ the newer version made.
   histogram above; the one whose panel is open is blue, and pressing it
   again closes the panel and gives the photo the room. Under them,
   **Edit in Lopsy** (the paintbrush) sends this version to Lopsy.
-- **Edit panel.** The profile, then a section for each group of
-  controls: Straighten, Perspective, White balance, Tone, Curves, Color
-  curves, Color, Color by hue, Color Grading, Local contrast, Sharpness & noise, Lens and Finish. Each
-  is folded to its heading until it is opened, and one is open at a
-  time, as a group's effects are in Lopsy: opening a section folds the
-  one that was open. The one open is remembered on this device. A
-  heading keeps its Reset (and Auto, Level or Guides) while
-  folded, and has a dot after its name while its controls are not at
-  their defaults. **Reset all** is at the foot.
-- **A section's eye.** Every section but Straighten and Perspective has an eye at the
-  right of its heading. It shows the photo without that section, as its
-  Reset would leave it (Lens: with the file's corrections off too), and
+- **Edit panel.** The profile, then a tool for each set of controls, in
+  six groups: Light (Tone, Curves, Local contrast), Color (White
+  balance, Vibrance & saturation, Color by hue, Color curves, Color
+  Grading, Camera calibration), Detail (Sharpening, Denoise), Lens (Lens
+  corrections, Edge Fringing), Framing (Straighten, Perspective) and
+  Finish (Vignette, Grain). Each tool is folded to its heading until it
+  is opened, and any number can be open at once: opening one folds
+  nothing. Which are open is remembered on this device, and comes back
+  as it was left on the next photo and the next visit. A heading keeps
+  its Reset (and Auto, Level or Guides) while folded, and has a dot
+  after its name while its controls are not at their defaults. **Reset
+  all** is at the foot.
+- **A tool's eye.** Every tool but Straighten and Perspective has an eye at the
+  right of its heading. It shows the photo without that tool, as its
+  Reset would leave it (Lens corrections: with the file's corrections
+  off too; Sharpening and Denoise: with none at all), and
   changes nothing in the edit: the history,
-  the previews, Export, Done and Edit in Lopsy keep the section. While a
-  section is hidden its eye is blue, its controls wait, and the photo
-  says which are left out ("Without Tone", "Without Tone and Color",
+  the previews, Export, Done and Edit in Lopsy keep the tool. While a
+  tool is hidden its eye is blue, its controls wait, and the photo
+  says which are left out ("Without Tone", "Without Tone and Grain",
   "Without 3 sections"). Any number can be hidden at once; they are
   shown again on another photo or version. A mask has the same eye (see
   Mask below).
@@ -1090,7 +1094,7 @@ the newer version made.
   in every channel at the sensor renders neutral white, and grey when
   Exposure is pulled down, not tinted by the white balance. Auto measures
   the photo's light the same way.
-- **Color**: Vibrance, Saturation. Colour (these, Color by hue and Color
+- **Vibrance & saturation**: Vibrance, Saturation. Colour (these, Color by hue and Color
   Grading) is adjusted in a perceptual colour space (OkLab), so a change
   of saturation or hue keeps a colour's brightness.
 - **Curves**: a luminance curve and red, green and blue curves, edited by
@@ -1209,8 +1213,9 @@ the newer version made.
   details work on brightness in linear light, without the bright or dark
   rims a strong setting used to leave along edges; Haze works on the
   photo's light before the tone sliders.
-- **Sharpness & noise**: Sharpen, Radius, Edges only, Denoise, Color
-  denoise, Keep detail. While a slider of another section drags these
+- **Sharpening** (Sharpen, Radius, Edges only) and **Denoise** (Denoise,
+  Color denoise, Keep detail), the Detail group's two tools, each with
+  its own Reset and eye. While a slider of another tool drags these
   passes (and Edge Fringing) are left out, and they come back when it
   settles; Local contrast stays on through a drag.
   - A RAW photo opens with some sharpening and colour noise reduction
@@ -1222,7 +1227,7 @@ the newer version made.
     WebP or Lopsy document) opens with none. The sliders start at these
     values, and exports have them too.
   - On these four sliders the mark and a double-click are the photo's own
-    starting value, and the section's Reset puts all four back to it.
+    starting value, and each tool's Reset puts its own back to it.
     The section has no dot while they are there. Set to exactly that
     value a slider follows the photo again; any other value, 0 included,
     is kept as set.
@@ -1255,7 +1260,7 @@ the newer version made.
   - Exports made a part at a time and the picture at 100 % of a photo
     larger than the device can draw have the same noise reduction as the
     whole, exactly.
-- **Lens**: **Use the photo's lens data**, and Distortion, Vignetting
+- **Lens corrections**: **Use the photo's lens data**, and Distortion, Vignetting
   and Color fringes.
   - A RAW photo whose file carries its lens's corrections (a DNG's, a
     Fujifilm RAF's or a Sony ARW's, see *Loading, the working image and
@@ -1319,8 +1324,9 @@ the newer version made.
     is read from and written to XMP sidecars (`crs:DefringePurple…`,
     `crs:DefringeGreen…`, approximately). On a device that cannot edit in
     the linear working space it does nothing.
-- **Finish**: Vignette, with its Midpoint, Roundness and Feather; and
-  Grain, Grain size and Roughness. Grain is the same on every render and
+- **Vignette** (Vignette, with its Midpoint, Roundness and Feather) and
+  **Grain** (Grain, Grain size and Roughness), the Finish group's two
+  tools, each with its own Reset and eye. Grain is the same on every render and
   export of a photo while its three sliders stay where they are; moving
   any of them, even by one, draws another pattern, which is the way to
   vary it. Grain size runs from the finest a pixel can hold to coarse
@@ -1332,9 +1338,9 @@ the newer version made.
   photo's uncropped size counts, and a crop enlarges the grain with the
   picture). No cell is finer than a pixel, so on a small photo fine grain
   is fainter, as it would be in a large one made that small.
-- **Local contrast** (Large details, Small details, Haze) and **Sharpness
-  & noise**.
-- **Camera calibration** (RAW photos only, the last section): corrects
+- **Local contrast** (Large details, Small details, Haze), **Sharpening**
+  and **Denoise**.
+- **Camera calibration** (RAW photos only, the last tool of Color): corrects
   the camera's own colour before any other edit. **Red hue**, **Red
   saturation**, **Green hue**, **Green saturation**, **Blue hue** and
   **Blue saturation** (each −100..100) move the red, green and blue
@@ -1485,9 +1491,10 @@ the newer version made.
     sliders are, so a mask's Temperature or Exposure moves as far as the
     photo's does), and at the bottom **Add adjustment**, as Lopsy's
     adjustments have. It gives the mask a further adjustment of its own,
-    any of the Edit panel's other sections: **Whites & blacks**,
-    **Curves**, **Color curves**, **Vibrance**, **Color by hue**, **Color grading**,
-    **Local contrast**, **Sharpness & noise** and **Vignette & grain**,
+    any of the Edit panel's other tools: **Whites & blacks**,
+    **Curves**, **Local contrast**, **Vibrance**, **Color by hue**,
+    **Color curves**, **Color grading**, **Sharpening**, **Denoise**,
+    **Vignette** and **Grain**,
     each with the controls it has in the Edit panel (the curve editor,
     the tabs, the colour field), for that mask alone. They show in the
     Edit panel's order, each under its name. A further adjustment is
@@ -2251,8 +2258,8 @@ tuned for a finger. A wider window is as it was.
   it.
   - In the Edit drawer the sections are side by side in a row that
     scrolls sideways, each a card as wide as the panel is on a wide
-    window: the histogram and Profile, then Straighten, Perspective,
-    White balance, Tone, Curves and the rest. The Guides bar sits at the
+    window: the histogram and Profile, then Tone, Curves, Local
+    contrast, White balance and the rest, in the panel's order. The Guides bar sits at the
     top of the photo, above the drawer, its words over its buttons. Every section starts open, whatever was
     open last on a wide window; each folds to its heading and opens
     again by itself, for the visit. The Mask drawer has the histogram's

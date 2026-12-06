@@ -249,8 +249,8 @@ export function EditView(viewProps: EditViewProps) {
   const [hoverPreset, setHoverPreset] = useState<{ readonly values: RecipeValues } | null>(null);
   const displayedRecipe = useMemo(() => (hoverPreset ? applyChanges(shown, hoverPreset.values) : shown), [shown, hoverPreset]);
 
-  // Dragging a slider outside Local contrast, Sharpness & noise and
-  // Defringe leaves sharpening, noise reduction and Edge Fringing out
+  // Dragging a slider outside Local contrast, Sharpening, Denoise and
+  // Edge Fringing leaves sharpening, noise reduction and Edge Fringing out
   // until it is let go; local contrast stays on (D1).
   const isDraggingCheapControl = draft !== null && !Object.keys(draft).some((path) => DETAIL_PREFIXES.some((p) => path.startsWith(p)));
   useAltDragViews(engine, draft);
@@ -481,7 +481,7 @@ export function EditView(viewProps: EditViewProps) {
     if (panel === 'mask' || panel === 'spot') dispatchTool({ type: 'yield' });
     setOpenPanelState(panel);
   };
-  // Which sections are open: on a wide window one at a time, kept on the device. On a phone they are cards side by side,
+  // Which tools are open: on a wide window any number, kept on the device. On a phone they are cards side by side,
   // so each starts open and folds by itself, for this visit only.
   const storedSections = useOpenSections();
   const [foldedCards, setFoldedCards] = useState<ReadonlySet<string>>(NO_SECTIONS);

@@ -2,13 +2,14 @@ import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test, type Page } from './test';
 import { harnessSteps, imageStats, openGeneratedImage, openHarness, settledPreview, waitForPreview, waitForReady } from './harness';
+import { edits, openTool, tool } from './edit-panel';
 
 /**
  * A RAW photo opens with sharpening and noise reduction for its ISO
  * (photos-core `detail-defaults.ts`): Sharpen, Edges only, Denoise and Color
- * noise show the photo's own values, the section is not in use with them,
- * a double-click on a slider and the section's Reset go back to them, the
- * section's eye shows the photo with none at all, and an export has them.
+ * denoise show the photo's own values, Sharpening and Denoise are not in use
+ * with them, a double-click on a slider and a tool's Reset go back to them,
+ * the two eyes show the photo with none at all, and an export has them.
  * A photo that is not RAW opens with none.
  *
  * The harness's photo has no ISO unless the page is opened with one
@@ -27,25 +28,16 @@ const raf = (() => {
 })();
 const RAF_SKIP = 'Set LOPSY_RAF_SAMPLES to a directory of RAF files to run this test';
 
-const SECTION = 'Sharpness & noise';
+/** The Detail group's two tools, whose four sliders default to the photo's own. */
+const TOOLS = ['Sharpening', 'Denoise'] as const;
 const FOUR = ['Sharpen', 'Edges only', 'Denoise', 'Color denoise'] as const;
-
-function edits(page: Page) {
-  return page.getByRole('complementary', { name: 'Edits' });
-}
-
-function section(page: Page) {
-  return edits(page).getByRole('region', { name: SECTION, exact: true });
-}
 
 function readout(page: Page, label: string) {
   return edits(page).getByLabel(`${label} value`, { exact: true });
 }
 
-async function openSection(page: Page): Promise<void> {
-  const button = edits(page).getByRole('button', { name: SECTION, exact: true });
-  if ((await button.getAttribute('aria-expanded')) !== 'true') await button.click();
-  await expect(button).toHaveAttribute('aria-expanded', 'true');
+async function openTools(page: Page): Promise<void> {
+  for (const title of TOOLS) await openTool(page, title);
 }
 
 async function setValue(page: Page, label: string, value: string): Promise<void> {
@@ -59,7 +51,7 @@ async function openRaf(page: Page, iso?: number): Promise<void> {
   await openHarness(page, { fullSize: 'held', ...(iso !== undefined ? { iso } : {}) });
   await page.getByTestId('harness-file').setInputFiles(raf ?? '');
   await waitForReady(page, 150_000);
-  await openSection(page);
+  await openTools(page);
 }
 
 async function expectFour(page: Page, values: readonly [string, string, string, string]): Promise<void> {
@@ -67,9 +59,16 @@ async function expectFour(page: Page, values: readonly [string, string, string, 
 }
 
 async function expectNotInUse(page: Page): Promise<void> {
-  await expect(section(page)).toHaveAttribute('data-in-use', 'false');
-  await expect(section(page).getByRole('heading')).toHaveText(SECTION);
-  await expect(section(page).getByRole('button', { name: `Reset ${SECTION}` })).toBeDisabled();
+  for (const title of TOOLS) {
+    await expect(tool(page, title)).toHaveAttribute('data-in-use', 'false');
+    await expect(tool(page, title).getByRole('heading')).toHaveText(title);
+    await expect(tool(page, title).getByRole('button', { name: `Reset ${title}` })).toBeDisabled();
+  }
+}
+
+/** Both tools' eyes, pressed in turn. */
+async function pressEyes(page: Page): Promise<void> {
+  for (const title of TOOLS) await edits(page).getByRole('button', { name: `Hide ${title}`, exact: true }).click();
 }
 
 /**
@@ -154,49 +153,51 @@ test.describe('a RAW photo opens with sharpening and noise reduction for its ISO
     }
   });
 
-  test('a moved slider puts the section in use; a double-click and Reset return to the photo’s defaults', async ({ page }) => {
+  test('a moved slider puts its tool in use; a double-click and Reset return to the photo’s defaults', async ({ page }) => {
     await openRaf(page);
     const opened = await renderHash(page);
 
     await setValue(page, 'Sharpen', '60');
     await expect(readout(page, 'Sharpen')).toHaveValue('60');
-    await expect(section(page)).toHaveAttribute('data-in-use', 'true');
-    await expect(section(page).getByRole('heading')).toHaveText(`${SECTION}, in use`);
-    await expect(section(page).getByRole('button', { name: `Reset ${SECTION}` })).toBeEnabled();
+    const sharpening = tool(page, 'Sharpening');
+    await expect(sharpening).toHaveAttribute('data-in-use', 'true');
+    await expect(sharpening.getByRole('heading')).toHaveText('Sharpening, in use');
+    await expect(sharpening.getByRole('button', { name: 'Reset Sharpening' })).toBeEnabled();
+    await expect(tool(page, 'Denoise')).toHaveAttribute('data-in-use', 'false');
     await changedHash(page, opened);
 
     // The slider's double-click (on its label, which a press on the track would move first) is the photo's default.
-    await section(page).getByText('Sharpen', { exact: true }).dblclick();
+    await sharpening.getByText('Sharpen', { exact: true }).dblclick();
     await expect(readout(page, 'Sharpen')).toHaveValue('40');
     await expectNotInUse(page);
     await expectHash(page, opened);
 
-    // Two sliders moved, one of them to 0, and the section's Reset puts both back.
+    // Two sliders of Denoise moved, one of them to 0, and its Reset puts both back.
     await setValue(page, 'Denoise', '50');
     await setValue(page, 'Color denoise', '0');
     await expectFour(page, ['40', '0', '50', '0']);
-    await expect(section(page)).toHaveAttribute('data-in-use', 'true');
+    await expect(tool(page, 'Denoise')).toHaveAttribute('data-in-use', 'true');
+    await expect(sharpening).toHaveAttribute('data-in-use', 'false');
     await changedHash(page, opened);
-    await section(page).getByRole('button', { name: `Reset ${SECTION}` }).click();
+    await tool(page, 'Denoise').getByRole('button', { name: 'Reset Denoise' }).click();
     await expectFour(page, ['40', '0', '0', '25']);
     await expectNotInUse(page);
     await expectHash(page, opened);
 
-    expect(await harnessSteps(page)).toEqual(['Sharpen +60', 'Sharpen +40', 'Denoise +50', 'Color denoise 0', `Reset ${SECTION}`]);
+    expect(await harnessSteps(page)).toEqual(['Sharpen +60', 'Sharpen +40', 'Denoise +50', 'Color denoise 0', 'Reset Denoise']);
   });
 
-  test('the section’s eye shows the photo without any sharpening or noise reduction, and the edit keeps its defaults', async ({ page }) => {
+  test('the two eyes show the photo without any sharpening or noise reduction, and the edit keeps its defaults', async ({ page }) => {
     await openRaf(page);
     const opened = await renderHash(page);
 
-    const eye = edits(page).getByRole('button', { name: `Hide ${SECTION}`, exact: true });
-    await eye.click();
-    await expect(eye).toHaveAttribute('aria-pressed', 'true');
-    await expect(page.getByTestId('hidden-badge')).toHaveText(`Without ${SECTION}`);
+    await pressEyes(page);
+    for (const title of TOOLS) await expect(edits(page).getByRole('button', { name: `Hide ${title}`, exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByTestId('hidden-badge')).toHaveText('Without Sharpening and Denoise');
     const hidden = await changedHash(page, opened);
     expect(await harnessSteps(page), 'the eye changes what is shown, not the edit').toEqual([]);
-    await eye.click();
-    await expect(eye).toHaveAttribute('aria-pressed', 'false');
+    await pressEyes(page);
+    for (const title of TOOLS) await expect(edits(page).getByRole('button', { name: `Hide ${title}`, exact: true })).toHaveAttribute('aria-pressed', 'false');
     await expectHash(page, opened);
     await expectFour(page, ['40', '0', '0', '25']);
 
@@ -231,20 +232,19 @@ test.describe('a RAW photo opens with sharpening and noise reduction for its ISO
   });
 });
 
-test('a photo that is not RAW opens with no sharpening or noise reduction, and its eye changes nothing', async ({ page }) => {
+test('a photo that is not RAW opens with no sharpening or noise reduction, and its eyes change nothing', async ({ page }) => {
   await openHarness(page, { fullSize: 'held', iso: 3200 });
   await openGeneratedImage(page, 900, 600);
   await waitForReady(page);
-  await openSection(page);
+  await openTools(page);
   await expectFour(page, ['0', '0', '0', '0']);
   await expectNotInUse(page);
   const opened = await renderHash(page);
-  const eye = edits(page).getByRole('button', { name: `Hide ${SECTION}`, exact: true });
-  await eye.click();
-  await expect(eye).toHaveAttribute('aria-pressed', 'true');
-  // A few frames for a render the eye would have asked for: there is none to make.
+  await pressEyes(page);
+  await expect(edits(page).getByRole('button', { name: 'Hide Denoise', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  // A few frames for a render the eyes would have asked for: there is none to make.
   await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   expect(await renderHash(page)).toBe(opened);
-  await eye.click();
+  await pressEyes(page);
   expect(await harnessSteps(page)).toEqual([]);
 });
