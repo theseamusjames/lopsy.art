@@ -10,17 +10,25 @@ import type { ImportJob } from '@lopsy/photos-core/import/types';
 import type { InterruptedImport } from '@lopsy/photos-core/import/interrupted';
 import type { Connection, ExportDestinationChoice, ExportJob, StorageChoice } from './backend';
 import { EMPTY_SELECTION, type Selection } from '../library/selection';
-import { gridColumns } from '../library/grid-window';
+import { gridColumns, type SectionSpan } from '../library/grid-window';
+import type { GridRows } from '../library/grid-keys';
 import type { Collection, SortOrder } from '../library/asset-query';
 import { NO_FACETS, type FacetFilter } from '../library/finding';
+import type { GroupBy, GroupsAs } from '../library/grouping';
 import type { CopiedEdits } from '../library/recipe-copy';
 
 import type { CompareSize } from '../library/compare';
 
 /** `cull` is the view users know as Full screen: one photo filling the screen, where marking moves on. */
 export type ViewMode = 'grid' | 'single' | 'compare' | 'cull';
-/** The drawers a phone's library has in place of its side columns: the list of places, and the details. */
-export type MobilePanel = 'places' | 'details' | null;
+/**
+ * The drawers a phone's library has in place of its side columns: the list
+ * of places, and the details. And the drawer of Filter, Group and Order,
+ * open on one of its tabs (`GalleryTab`).
+ */
+export type MobilePanel = 'places' | 'details' | GalleryTab | null;
+/** The tabs of the phone's Filter, Group and Order drawer. */
+export type GalleryTab = 'filter' | 'group' | 'order';
 /** A dialog that covers the app, with what it was opened for. One at a time. */
 export type Dialog =
   | { readonly kind: 'import'; readonly files: readonly File[] }
@@ -59,6 +67,18 @@ export interface UiState {
   readonly text: string;
   readonly facets: FacetFilter;
   readonly groupBursts: boolean;
+  /** What the grid's tiles are grouped by (library/grouping.ts); 'none' until chosen. In memory, as the sort is: a new library starts with none. */
+  readonly groupBy: GroupBy;
+  /** How a wide window shows groups: sections of one grid, or a tab per group. Kept for a new library, as the tile size is; a phone ignores it (always sections). */
+  readonly groupsAs: GroupsAs;
+  /**
+   * The tab on show while groups are tabs: a group's key (`ItemGroup.key`),
+   * or null for All. It may name a group the photos no longer have (a
+   * filter took them away): what the grid shows then falls back to All
+   * (`gridShown`), and the tab is back if the group comes back. Reset to All
+   * by a new grouping, a new Groups as, a new collection and a new library.
+   */
+  readonly groupTab: string | null;
   /** Burst covers shown open. */
   readonly expandedBursts: ReadonlySet<AssetId>;
   readonly thumbSize: number;
@@ -76,6 +96,8 @@ export interface UiState {
   readonly editSizes: EditSizes | null;
   /** The grid's inner width, as measured when it resizes (0 until then): its columns, for the up and down arrows, follow from it (gridColumnsOf). */
   readonly gridWidth: number;
+  /** The sections the grid draws its tiles in, as it draws them (empty when ungrouped, or one tab is on show): the up and down arrows cross them row by row (gridRowsOf). */
+  readonly gridSections: readonly SectionSpan[];
 
   readonly importJob: ImportJob | null;
   /** What a reload left of imports, files to choose again (backend getInterruptedImport); null when nothing is missing. */
@@ -99,6 +121,12 @@ export interface UiState {
   setText(text: string): void;
   setFacets(facets: FacetFilter): void;
   setGroupBursts(on: boolean): void;
+  /** Groups the grid by this; the tab goes back to All. */
+  setGroupBy(groupBy: GroupBy): void;
+  /** Shows groups as sections or tabs; the tab goes back to All. */
+  setGroupsAs(groupsAs: GroupsAs): void;
+  /** The tab to show: a group's key, or null for All. */
+  setGroupTab(key: string | null): void;
   toggleBurst(coverId: AssetId): void;
   setThumbSize(size: number): void;
   setSelection(selection: Selection): void;
@@ -116,6 +144,7 @@ export interface UiState {
   setEditing(target: EditTarget | null): void;
   setEditSizes(sizes: EditSizes | null): void;
   setGridWidth(width: number): void;
+  setGridSections(sections: readonly SectionSpan[]): void;
   setImportJob(job: ImportJob | null): void;
   setInterruptedImport(interrupted: InterruptedImport | null): void;
   /** A new export (with what it was asked to do), or none; its outcome is not seen yet. */
@@ -143,6 +172,9 @@ export const useUi = create<UiState>()((set) => ({
   text: '',
   facets: NO_FACETS,
   groupBursts: false,
+  groupBy: 'none',
+  groupsAs: 'sections',
+  groupTab: null,
   expandedBursts: new Set<AssetId>(),
   thumbSize: THUMB_SIZE.initial,
   selection: EMPTY_SELECTION,
@@ -155,6 +187,7 @@ export const useUi = create<UiState>()((set) => ({
   editing: null,
   editSizes: null,
   gridWidth: 0,
+  gridSections: [],
   importJob: null,
   interruptedImport: null,
   exportJob: null,
@@ -166,7 +199,8 @@ export const useUi = create<UiState>()((set) => ({
   // A new library starts clean: what was found, sorted, opened, copied or
   // marked for deletion belongs to the library it was done in. What stays is
   // how this device likes to look at photos: tile size, burst grouping, the
-  // details column and the side-by-side size.
+  // details column, the side-by-side size and Groups as. The grouping goes
+  // with the sort: both are how this library's photos were being looked at.
   setConnection: (connection) =>
     set({
       connection,
@@ -177,6 +211,8 @@ export const useUi = create<UiState>()((set) => ({
       sort: { key: 'captured', descending: true },
       text: '',
       facets: NO_FACETS,
+      groupBy: 'none',
+      groupTab: null,
       expandedBursts: new Set<AssetId>(),
       copiedEdits: null,
       mobilePanel: null,
@@ -191,11 +227,15 @@ export const useUi = create<UiState>()((set) => ({
       exportAsked: null,
       exportOutcomeSeen: false,
     }),
-  setCollection: (collection) => set({ collection, selection: EMPTY_SELECTION, mode: 'grid', facets: NO_FACETS, mobilePanel: null }),
+  setCollection: (collection) =>
+    set({ collection, selection: EMPTY_SELECTION, mode: 'grid', facets: NO_FACETS, groupTab: null, mobilePanel: null }),
   setSort: (sort) => set({ sort }),
   setText: (text) => set({ text }),
   setFacets: (facets) => set({ facets }),
   setGroupBursts: (groupBursts) => set({ groupBursts, expandedBursts: new Set() }),
+  setGroupBy: (groupBy) => set({ groupBy, groupTab: null }),
+  setGroupsAs: (groupsAs) => set({ groupsAs, groupTab: null }),
+  setGroupTab: (groupTab) => set({ groupTab }),
   toggleBurst: (coverId) =>
     set((s) => {
       const next = new Set(s.expandedBursts);
@@ -217,6 +257,7 @@ export const useUi = create<UiState>()((set) => ({
   setEditSizes: (editSizes) => set({ editSizes }),
   setEditing: (editing) => set(editing ? { editing, mobilePanel: null } : { editing, editSizes: null }),
   setGridWidth: (gridWidth) => set({ gridWidth }),
+  setGridSections: (gridSections) => set({ gridSections }),
   setImportJob: (importJob) => set({ importJob }),
   setInterruptedImport: (interruptedImport) => set({ interruptedImport }),
   setExportJob: (exportJob, asked = null) => set({ exportJob, exportAsked: exportJob ? asked : null, exportOutcomeSeen: false }),
@@ -227,4 +268,9 @@ export const useUi = create<UiState>()((set) => ({
 /** The columns the grid shows: as many tiles of the chosen size as fit its width. */
 export function gridColumnsOf(ui: Pick<UiState, 'gridWidth' | 'thumbSize'>): number {
   return gridColumns(ui.gridWidth, ui.thumbSize);
+}
+
+/** How the grid's `count` tiles fall into rows, for the up and down arrows (grid-keys.ts `rowMove`). */
+export function gridRowsOf(ui: Pick<UiState, 'gridWidth' | 'thumbSize' | 'gridSections'>, count: number): GridRows {
+  return { count, columns: gridColumnsOf(ui), sections: ui.gridSections };
 }

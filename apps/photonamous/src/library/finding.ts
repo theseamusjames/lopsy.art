@@ -106,6 +106,13 @@ export interface FindResult {
   readonly bursts: ReadonlyMap<AssetId, number>;
   /** Photos to how many Lopsy documents made from them are stacked behind them. */
   readonly documents: ReadonlyMap<AssetId, number>;
+  /**
+   * Photos shown only because another photo's burst or stack is open, to
+   * that photo: a burst's other shots to its cover, a stack's documents to
+   * the photo they were made from. Their tiles follow that photo's, so a
+   * grouping puts them in its group (grouping.ts). Empty while nothing is open.
+   */
+  readonly attachedTo: ReadonlyMap<AssetId, AssetId>;
 }
 
 /**
@@ -117,7 +124,7 @@ export function stackDocuments(
   ids: readonly AssetId[],
   view: LibraryView,
   expanded: ReadonlySet<AssetId>,
-): { ids: AssetId[]; documents: Map<AssetId, number> } {
+): { ids: AssetId[]; documents: Map<AssetId, number>; attached: Map<AssetId, AssetId> } {
   const shown = new Set(ids);
   const bySource = new Map<AssetId, AssetId[]>();
   for (const id of ids) {
@@ -128,7 +135,8 @@ export function stackDocuments(
     list.push(id);
     bySource.set(source, list);
   }
-  if (bySource.size === 0) return { ids: [...ids], documents: new Map() };
+  const attached = new Map<AssetId, AssetId>();
+  if (bySource.size === 0) return { ids: [...ids], documents: new Map(), attached };
   const stacked = new Set([...bySource.values()].flat());
   const out: AssetId[] = [];
   const documents = new Map<AssetId, number>();
@@ -138,9 +146,11 @@ export function stackDocuments(
     const docs = bySource.get(id);
     if (!docs) continue;
     documents.set(id, docs.length);
-    if (expanded.has(id)) out.push(...docs);
+    if (!expanded.has(id)) continue;
+    out.push(...docs);
+    for (const doc of docs) attached.set(doc, id);
   }
-  return { ids: out, documents };
+  return { ids: out, documents, attached };
 }
 
 export function findAssets(view: LibraryView, query: FindQuery, textMatch: ((asset: Asset) => boolean) | null): FindResult {
@@ -174,19 +184,25 @@ export function findAssets(view: LibraryView, query: FindQuery, textMatch: ((ass
   };
   if (!query.groupBursts) {
     const stacked = stackDocuments(shown.map((a) => a.id), view, query.expanded);
-    return { ...finish(stacked.ids), base, bursts, documents: stacked.documents };
+    return { ...finish(stacked.ids), base, bursts, documents: stacked.documents, attachedTo: stacked.attached };
   }
   const ids: AssetId[] = [];
+  const attachedTo = new Map<AssetId, AssetId>();
   for (const burst of groupBursts(shown)) {
     const size = burst.assetIds.length;
     if (size > 1) bursts.set(burst.coverId, size);
     ids.push(burst.coverId);
     if (size > 1 && query.expanded.has(burst.coverId)) {
-      for (const id of burst.assetIds) if (id !== burst.coverId) ids.push(id);
+      for (const id of burst.assetIds) {
+        if (id === burst.coverId) continue;
+        ids.push(id);
+        attachedTo.set(id, burst.coverId);
+      }
     }
   }
   const stacked = stackDocuments(ids, view, query.expanded);
-  return { ...finish(stacked.ids), base, bursts, documents: stacked.documents };
+  for (const [doc, source] of stacked.attached) attachedTo.set(doc, source);
+  return { ...finish(stacked.ids), base, bursts, documents: stacked.documents, attachedTo };
 }
 
 /** The filter bar's counts over a result's `base`. Apart from `findAssets` because its Edited count reads the versions, which most queries do not. */

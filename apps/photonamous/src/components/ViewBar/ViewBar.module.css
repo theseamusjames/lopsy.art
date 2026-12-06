@@ -73,7 +73,20 @@
   color: var(--color-text-secondary);
 }
 
-/* The ways of looking, at the right end; alone on a line they stay at the right. */
+/* Groups as and the ways of looking, at the right end; alone on a line they stay at the right. */
+.end {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin-left: auto;
+}
+
+.divider {
+  width: 1px;
+  height: 16px;
+  background: var(--color-border);
+}
+
 .views {
   display: flex;
   align-items: center;
@@ -110,6 +123,7 @@
     height: 44px;
   }
 
+  .bar[data-view-bar='grid'] .end,
   .bar[data-view-bar='grid'] .views {
     gap: 2px;
     flex-shrink: 0;

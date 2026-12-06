@@ -1,6 +1,6 @@
 import { expect, test, type BrowserContext, type Page } from './test';
 import { raiseExposure, waitForReady } from './harness';
-import { generatedJpeg, importFiles } from './library';
+import { generatedJpeg, importFiles, orderBy } from './library';
 
 /**
  * A Lopsy document is edited in Photonamous on its flattened render, the
@@ -83,7 +83,7 @@ test('a Lopsy document is edited on its flattened render, and goes to Lopsy as i
     { name: 'beta.jpg', buffer: await generatedJpeg(page, 200, 480, 320) },
   ]);
   await page.getByRole('button', { name: /^All photos/ }).click();
-  await page.getByRole('combobox', { name: 'Order by' }).selectOption('name');
+  await orderBy(page, 'File name');
   const alpha = page.locator('[role="gridcell"][title="alpha.jpg"]');
   await expect(alpha).toBeVisible();
 

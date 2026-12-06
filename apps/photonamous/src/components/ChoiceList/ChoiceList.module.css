@@ -1,0 +1,81 @@
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+/* A choice, and beside the chosen one what goes with it (the direction buttons). */
+.row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  border-radius: var(--radius-sm);
+}
+
+/* The chosen row: filled, with its tick. */
+.row[data-on='true'] {
+  background: var(--color-bg-active);
+}
+
+.choice {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  min-height: 28px;
+  padding: var(--space-1) var(--space-2);
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text-primary);
+  font-family: var(--font-ui);
+  font-size: var(--font-size-md);
+  text-align: left;
+  cursor: pointer;
+}
+
+.choice:hover,
+.choice:focus-visible {
+  background: var(--color-bg-hover);
+}
+
+.choice:focus-visible {
+  outline: 2px solid var(--ph-focus-ring);
+  outline-offset: -2px;
+}
+
+.tick {
+  display: flex;
+  flex: none;
+  width: 14px;
+  color: var(--ph-accent-text);
+}
+
+.text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.row[data-on='true'] .name {
+  font-weight: 600;
+}
+
+.detail {
+  /* On the chosen row's fill too (4.5:1). */
+  color: var(--ph-text-muted);
+  font-size: var(--font-size-sm);
+}
+
+/* The phone's drawer: rows a finger can hit. */
+.list[data-variant='radios'] .choice {
+  min-height: 44px;
+  padding: var(--space-1) var(--space-3);
+}

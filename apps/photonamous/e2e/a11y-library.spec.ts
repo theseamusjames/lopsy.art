@@ -1,5 +1,5 @@
-import { expect, shiftTabKey, test, type Page } from './test';
-import { generatedJpeg, importFiles } from './library';
+import { clickFocusesButtons, expect, shiftTabKey, test, type Page } from './test';
+import { filterButton, generatedJpeg, importFiles, orderBy, orderDirection, setFilter } from './library';
 import { isChromium } from './gpu-args';
 
 /**
@@ -25,7 +25,7 @@ async function openLibraryWithPhotos(page: Page): Promise<void> {
   for (const [i, name] of NAMES.entries()) files.push({ name, buffer: await generatedJpeg(page, i * 60, 320, 240) });
   await importFiles(page, files);
   await page.getByRole('navigation', { name: 'Library' }).getByRole('button', { name: /^All photos/ }).click();
-  await page.getByRole('combobox', { name: 'Order by' }).selectOption('name');
+  await orderBy(page, 'File name');
   // The count under the grid's title; the status bar says it too.
   await expect(page.getByRole('main').getByText(new RegExp(`^${NAMES.length} photos$`))).toBeVisible();
   await expect(cell(page, 'a.jpg')).toBeVisible();
@@ -52,7 +52,7 @@ test('the grid is one tab stop: arrows move and select, Home and End, Single vie
   await openLibraryWithPhotos(page);
 
   // Tab from the end of the row of filters (the order's direction; Save search is off with no filter) lands on the first photo, focused but not selected.
-  await page.getByRole('group', { name: 'Filters' }).getByRole('button', { name: /\(click to reverse\)$/ }).focus();
+  await orderDirection(page).focus();
   await page.keyboard.press('Tab');
   await expect(cell(page, 'a.jpg')).toBeFocused();
   await expect(cell(page, 'a.jpg')).toHaveAttribute('aria-selected', 'false');
@@ -328,9 +328,7 @@ test('focus stays on a tile when a filter takes the focused photo away, and whil
   await page.keyboard.press('2');
   await cell(page, 'c.jpg').click();
   await page.keyboard.press('2');
-  await page.getByRole('group', { name: 'Filters' }).getByRole('button', { name: 'Filters', exact: true }).click();
-  await page.getByRole('checkbox', { name: /^2 stars or more/ }).check();
-  await page.keyboard.press('Escape');
+  await setFilter(page, 'Rating', /^2 stars or more/);
   await expect(page.getByRole('gridcell')).toHaveCount(2);
   await cell(page, 'b.jpg').click();
   await expect(cell(page, 'b.jpg')).toBeFocused();
@@ -338,10 +336,15 @@ test('focus stays on a tile when a filter takes the focused photo away, and whil
   await page.keyboard.press('0');
   await expect(cell(page, 'b.jpg')).toHaveCount(0);
   await expect(cell(page, 'c.jpg')).toBeFocused();
-  // Clear filters is in the menu; it closes the menu and gives focus back to its button.
-  await page.getByRole('group', { name: 'Filters' }).getByRole('button', { name: 'Filters, 1 on' }).click();
-  await page.getByRole('button', { name: 'Clear filters' }).click();
-  await expect(page.getByRole('group', { name: 'Filters' }).getByRole('button', { name: 'Filters', exact: true })).toBeFocused();
+  // Clear all is in the filter panel: it keeps the panel open, then turns itself off; Escape gives focus back to the button.
+  await filterButton(page).click();
+  const clear = page.getByRole('dialog', { name: 'Filter', exact: true }).getByRole('button', { name: 'Clear all filters' });
+  await clear.click();
+  await expect(clear).toHaveAttribute('aria-disabled', 'true');
+  if (clickFocusesButtons) await expect(clear).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(filterButton(page)).toHaveAccessibleName('Filter');
+  await expect(filterButton(page)).toBeFocused();
 
   // Big tiles: only a few rows are rendered. Scrolling the grid away keeps the focused tile, and focus.
   await page.getByRole('slider', { name: 'Thumbnail size' }).fill('360');
@@ -351,7 +354,7 @@ test('focus stays on a tile when a filter takes the focused photo away, and whil
   for (let i = 0; i < 16; i++) more.push({ name: `z${String(i).padStart(2, '0')}.jpg`, buffer: await generatedJpeg(page, i * 20, 64, 48) });
   await importFiles(page, more);
   await page.getByRole('navigation', { name: 'Library' }).getByRole('button', { name: /^All photos/ }).click();
-  await page.getByRole('combobox', { name: 'Order by' }).selectOption('name');
+  await orderBy(page, 'File name');
   await cell(page, 'a.jpg').click();
   const rendered = await page.getByRole('gridcell').count();
   expect(rendered).toBeLessThan(21);

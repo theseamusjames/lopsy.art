@@ -84,8 +84,25 @@ async function openLibraryWithPhotos(page: Page): Promise<void> {
   await expect(toast(page, new RegExp(`^Imported ${NAMES.length} photo`))).toBeVisible();
   // The toast would be in every picture, and over the foot of the screen, which is what is looked at here.
   await page.getByRole('button', { name: 'Dismiss', exact: true }).click();
-  await page.getByRole('combobox', { name: 'Order by' }).selectOption('name');
+  const drawer = await openGalleryDrawer(page, 'Order');
+  await drawer.getByRole('radiogroup', { name: 'Order by' }).getByRole('radio', { name: 'File name' }).click();
+  await drawer.getByRole('button', { name: /^Show \d+ photos$/ }).click();
+  await expect(drawer).toHaveCount(0);
   await expect(cell(page, 'a.jpg')).toBeVisible();
+}
+
+/** The bar of Filter, Group and Order over the size bar, at the foot of the photos. */
+function galleryBar(page: Page): Locator {
+  return page.getByRole('group', { name: 'Filter, group and order' });
+}
+
+/** Opens the drawer of Filter, Group and Order from one of the bar's buttons; it opens on that button's tab. */
+async function openGalleryDrawer(page: Page, which: 'Filter' | 'Group' | 'Order'): Promise<Locator> {
+  await galleryBar(page).getByRole('button', { name: new RegExp(`^${which}`) }).click();
+  const drawer = page.getByRole('dialog', { name: 'Filter, group and order' });
+  await expect(drawer.getByRole('tab', { name: new RegExp(`^${which}`), selected: true })).toBeVisible();
+  await atRest(drawer);
+  return drawer;
 }
 
 /** The drawer over the library with the sidebar's lists, opened from the button before the search field. */
@@ -213,37 +230,51 @@ for (const size of PHONES) {
       expect((await box(libraryButton)).y).toBeLessThan((await box(search)).bottom);
       await expect(libraryButton).toHaveAttribute('aria-expanded', 'false');
 
-      // The bar they are in is one line: the Library button, a short search field, the filters as one button, and the order. No Save search.
+      // The bar they are in is one line: the Library button and the search field. No Filter, Group, Order or Save search there.
       const filters = page.getByRole('group', { name: 'Filters' });
       expect((await box(filters)).height).toBeLessThanOrEqual(44);
-      await expect(filters.getByRole('button', { name: /Save search/ })).toHaveCount(0);
-      expect((await box(search)).width).toBeLessThanOrEqual(220);
-      const searchRow = await box(search);
-      for (const control of [libraryButton, filters.getByRole('button', { name: /^Filters/ }), filters.getByRole('combobox', { name: 'Order by' }), filters.getByRole('button', { name: /^(A to Z|Z to A) / })]) {
+      await expect(filters.getByRole('button')).toHaveText(['']);
+      expect((await box(search)).right).toBeLessThanOrEqual(win.width);
+
+      // Filter, Group and Order are a bar of three over the foot of the photos, each a finger tall, inside the screen.
+      const gallery = galleryBar(page);
+      await expect(gallery.getByRole('button')).toHaveText(['Filter', 'Group', /^Order: Name.*A to Z$/]);
+      for (const control of await gallery.getByRole('button').all()) {
         const b = await box(control);
-        expect(b.y).toBeLessThan(searchRow.bottom);
-        expect(b.bottom).toBeGreaterThan(searchRow.y);
+        expect(b.height).toBeGreaterThanOrEqual(44);
+        expect(b.x).toBeGreaterThanOrEqual(0);
         expect(b.right).toBeLessThanOrEqual(win.width);
       }
 
-      // The filters' menu opens inside the screen, though its button is nearer the right edge than the menu is wide.
-      const filtersButton = filters.getByRole('button', { name: /^Filters/ });
-      await filtersButton.click();
-      const filtersMenu = page.getByRole('dialog', { name: 'Filters', exact: true });
-      await expect(filtersMenu).toBeVisible();
-      const menuBox = await box(filtersMenu);
-      expect(menuBox.x).toBeGreaterThanOrEqual(0);
-      expect(menuBox.right).toBeLessThanOrEqual(win.width);
-      expect(menuBox.bottom).toBeLessThanOrEqual(win.height);
-      // With a filter on, the menu gains Clear filters and its button a count: still inside.
-      await filtersMenu.getByRole('checkbox', { name: /^Not edited/ }).check();
-      await expect(filtersMenu.getByRole('button', { name: /^Clear filters/ })).toBeVisible();
-      const onBox = await box(filtersMenu);
+      // Filter opens the drawer from the bottom on its tab, inside the screen; the kinds open in place to their choices.
+      const filterButton = gallery.getByRole('button', { name: /^Filter/ });
+      const drawer = await openGalleryDrawer(page, 'Filter');
+      await expect(filterButton).toHaveAttribute('aria-expanded', 'true');
+      const drawerBox = await box(drawer);
+      expect(drawerBox.x).toBeGreaterThanOrEqual(0);
+      expect(drawerBox.right).toBeLessThanOrEqual(win.width);
+      expect(Math.round(drawerBox.bottom)).toBe(win.height);
+      const clearAll = drawer.getByRole('button', { name: 'Clear all filters' });
+      await expect(clearAll).toHaveAttribute('aria-disabled', 'true');
+      const editsKind = drawer.getByRole('button', { name: /^Edits/ });
+      await editsKind.click();
+      await expect(editsKind).toHaveAttribute('aria-expanded', 'true');
+      await drawer.getByRole('checkbox', { name: /^Not edited/ }).check();
+      // A filter on: its row and its tab say so, Clear all turns on, and the drawer stays inside the screen.
+      await expect(editsKind).toHaveAccessibleName(/^Edits ?Not edited$/);
+      await expect(clearAll).not.toHaveAttribute('aria-disabled', 'true');
+      const onBox = await box(drawer);
       expect(onBox.x).toBeGreaterThanOrEqual(0);
       expect(onBox.right).toBeLessThanOrEqual(win.width);
-      expect(onBox.bottom).toBeLessThanOrEqual(win.height);
-      await filtersMenu.getByRole('button', { name: /^Clear filters/ }).click();
-      await expect(filtersMenu).toHaveCount(0);
+      expect(onBox.y).toBeGreaterThanOrEqual(0);
+      await scan(page, 'gallery drawer, a filter on');
+      await clearAll.click();
+      await expect(clearAll).toHaveAttribute('aria-disabled', 'true');
+      // Closing it gives focus back to the button that opened it.
+      await page.keyboard.press('Escape');
+      await expect(drawer).toHaveCount(0);
+      await expect(filterButton).toBeFocused();
+      await expect(filterButton).toHaveAccessibleName('Filter');
 
       // It opens the sidebar's lists as a drawer from the left: focus moves in, and the library behind is out of reach.
       let places = await openPlaces(page);
@@ -317,7 +348,7 @@ for (const size of PHONES) {
       await places.getByRole('button', { name: /^All photos/ }).click();
       await expect(cell(page, 'a.jpg')).toBeVisible();
 
-      // Two bars are pinned to the foot of the screen, over the photos, which run under them: the edits, and under them the size bar.
+      // Three bars are pinned to the foot of the screen, over the photos, which run under them: the edits, Filter, Group and Order, and under them the size bar.
       const foot = page.getByTestId('grid-foot');
       const footBox = await box(foot);
       expect(Math.round(footBox.bottom)).toBe(win.height);
@@ -332,11 +363,13 @@ for (const size of PHONES) {
 
       // Copy edits, Paste, Presets and Reset are in the upper bar, not at the top: one line, a finger tall.
       await expect(page.getByRole('group', { name: 'Edits' })).toHaveCount(1);
-      const edits = foot.getByRole('group', { name: 'Edits' });
-      const editsBox = await box(edits);
-      expect(editsBox.bottom).toBeLessThanOrEqual(barBox.y + 1);
+      const editBar = foot.getByRole('group', { name: 'Edits' });
+      const editsBox = await box(editBar);
+      const galleryBox = await box(foot.getByRole('group', { name: 'Filter, group and order' }));
+      expect(editsBox.bottom).toBeLessThanOrEqual(galleryBox.y + 1);
+      expect(galleryBox.bottom).toBeLessThanOrEqual(barBox.y + 1);
       for (const name of [/^Copy edits/, /^Paste/, /^Presets/, /^Reset/]) {
-        const b = await box(edits.getByRole('button', { name }));
+        const b = await box(editBar.getByRole('button', { name }));
         expect(b.height).toBeGreaterThanOrEqual(44);
         expect(b.y).toBeGreaterThanOrEqual(editsBox.y - 1);
         expect(b.bottom).toBeLessThanOrEqual(editsBox.bottom + 1);
@@ -347,7 +380,7 @@ for (const size of PHONES) {
       expect((await box(detailsButton)).y).toBeLessThan(heading.bottom);
       // Presets opens upwards from there, on screen.
       await cell(page, 'b.jpg').click();
-      const presetsButton = edits.getByRole('button', { name: /^Presets/ });
+      const presetsButton = editBar.getByRole('button', { name: /^Presets/ });
       await presetsButton.click();
       const presetsMenu = page.getByRole('menu', { name: 'Presets' });
       const presetsBox = await box(presetsMenu);

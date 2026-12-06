@@ -1,5 +1,5 @@
 import { expect, test, type Page } from './test';
-import { generatedJpeg, importFiles, tiles } from './library';
+import { generatedJpeg, importFiles, tiles, orderBy } from './library';
 
 /**
  * The shared components by keyboard alone (WCAG 2.1.1, 2.1.2, 2.4.3):
@@ -21,7 +21,7 @@ async function openLibrary(page: Page): Promise<void> {
   ]);
   await page.getByRole('button', { name: /^All photos/ }).click();
   await expect(tiles(page)).toHaveCount(3);
-  await page.getByRole('combobox', { name: 'Order by' }).selectOption('name');
+  await orderBy(page, 'File name');
   await tile(page, 'one.jpg').click();
   await expect(tile(page, 'one.jpg')).toHaveAttribute('aria-selected', 'true');
 }

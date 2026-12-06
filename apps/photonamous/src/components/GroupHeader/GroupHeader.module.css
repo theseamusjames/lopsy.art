@@ -1,0 +1,41 @@
+.header {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+  height: 100%;
+}
+
+.title {
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--font-size-md);
+  font-weight: 600;
+  color: var(--color-text-primary);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.count {
+  flex: none;
+  font-size: var(--font-size-sm);
+  color: var(--ph-text-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* At the line's right end; 24 px tall at least (2.5.8), a finger tall on a phone. */
+.selectAll {
+  flex: none;
+  min-height: 24px;
+  margin-left: auto;
+  color: var(--ph-accent-text);
+  white-space: nowrap;
+}
+
+@media (max-width: 760px), (max-height: 500px) {
+  .selectAll {
+    min-height: 44px;
+    padding: 0 var(--space-1);
+  }
+}

@@ -1,0 +1,54 @@
+/* The phone's Order tab: the direction's two arrows, joined; the one in use is filled with the highlight colour, as Groups as is, and the other is a plain button. */
+.directions {
+  display: inline-flex;
+  flex: none;
+  margin-right: var(--space-1);
+}
+
+.direction {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid var(--color-border);
+  background: transparent;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+}
+
+.direction:first-child {
+  border-radius: var(--radius-sm) 0 0 var(--radius-sm);
+}
+
+/* The two share the edge between them; the one in use is drawn over it, so its edge is whole. */
+.direction:last-child {
+  margin-left: -1px;
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+}
+
+.direction:hover {
+  background: var(--color-bg-hover);
+  color: var(--color-text-primary);
+}
+
+.direction[aria-pressed='true'] {
+  position: relative;
+  z-index: 1;
+  border-color: var(--color-accent);
+  background: var(--color-accent-subtle);
+  color: var(--ph-accent-text);
+}
+
+.direction:focus-visible {
+  position: relative;
+  outline: 2px solid var(--ph-focus-ring);
+  outline-offset: 1px;
+}
+
+/* The phone's drawer: arrows a finger can hit. */
+.directions[data-variant='radios'] .direction {
+  width: 44px;
+  height: 40px;
+}

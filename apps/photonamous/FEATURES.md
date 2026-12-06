@@ -136,11 +136,39 @@ is `docs/photonamous-spec.md`; running and setup are in
 
 ### Grid
 
-- Photos in a virtualised grid, newest first by default. **Order by**
-  (in the row of filters under the toolbar) Date taken, Date added, Last
-  edited, File name or Rating, each in its natural direction (newest,
-  most recently edited and best first; names A to Z); the arrow beside it
-  reverses the order.
+- Photos in a virtualised grid, newest first by default. **Order**
+  (in the row under the toolbar; the button says the order in short,
+  "Order Date") opens a menu of Date taken, Date added, Last edited, File
+  name and Rating, each taken in its natural direction (newest, most
+  recently edited and best first; names A to Z); the arrow button beside
+  it reverses the direction and is named for it ("Newest first (click to
+  reverse)").
+- **Group** (beside Order; "Group Month" when on) cuts the grid into
+  groups by Day, Month, Year, Camera, Lens, Rating or Colour label, or
+  **No groups**. Photos keep the grid's order inside each group. Dates
+  are the capture date, else the import date, newest first (oldest first
+  while the order is Date taken, reversed); cameras and lenses A to Z;
+  ratings highest first; labels in the label order. Photos without the
+  value (Unknown date, Unknown camera, No rating, No label) are a group
+  of their own, last. A photo's versions, and a burst's or stack's photos
+  shown open, stay in its group. The grouping is kept while the library
+  is open; a new library starts with none.
+  - **Sections** (the default): one grid, each group under a header
+    with its title, its count and **Select all N**, which selects that
+    group's photos alone. The header of the group at the top stays pinned
+    there while its photos scroll under it. Each group starts on a new
+    row, and the arrow keys run on across them: Down from a group's last
+    row goes to the next group's first row, in the same column or the
+    last photo of a shorter row; Left and Right go on from one group's
+    last photo to the next one's first.
+  - **Tabs**: a strip over the grid of **All** and a tab per group, each
+    with its count; a group's tab shows its photos alone, one grid with no
+    headers, with its count and Select all under the strip, and All shows
+    every group in sections. The tabs that do not fit the strip are in an
+    **N more** menu at its right end; a group picked from it takes the last
+    tab's place while it is on show, and that tab goes into the menu. A new
+    grouping, a new collection or switching back to Sections goes back to
+    All.
 - **The grid loads as you look.** Only the tiles in view and three rows
   above and below them are drawn, however large the library; the
   scrollbar, the count, the keys and the selection cover all of it. Each
@@ -162,11 +190,14 @@ is `docs/photonamous-spec.md`; running and setup are in
 - **The bar under the gallery**: **Size** at the left sets the thumbnail
   size; at the right, the ways of looking, as icons of which the current
   one is on: **Grid**, **One photo** (Space), **Two up** (C), **Four up**
-  and **Full screen** (F). The same bar, without the size, sits under the photos
-  side by side. The Presets and
-  More menus open lined up with their button's left edge, or its right
-  edge where they would otherwise run off the window (the toolbar wraps
-  to the left when the details panel is open).
+  and **Full screen** (F). While the grid is grouped, **Groups as**
+  (Sections or Tabs) sits before them; the choice is kept for the next
+  library opened in this tab. The same bar, without the size, sits under the photos
+  side by side. The Presets, More, Group and Order
+  menus and the filter panel open lined up with their button's left edge,
+  or its right edge where they would otherwise run off the window or
+  under the details panel (the toolbar wraps to the left when the details
+  panel is open).
 - **Reset** takes the selected photos back to the original: every edit
   off, crop and rotation included, as one History step for each photo.
   Photos with no edits are left alone.
@@ -332,15 +363,26 @@ is `docs/photonamous-spec.md`; running and setup are in
   list of eighty albums does not push the others off the sidebar;
   **Show fewer** folds it again.
 - **Find photos**, one row under the toolbar: a text search over file
-  names, titles, captions and keywords, then filters for rating, label (including *No label*), edits
-  (*Edited*, *Not edited*), file type (RAW (Fujifilm), RAW (DNG), RAW
-  (Sony), RAW (Canon), RAW (Nikon), JPEG, PNG, WebP, AVIF, HEIC/HEIF, JPEG XL, Lopsy document), camera and lens, and at the right end the
-  order. Where the row has not the room for all of that on one line (a
-  small window, the details panel open, or filters whose buttons have
-  grown with what they are set to), the filters are one **Filters** menu, opened by the button beside the search
-  field; it turns blue and counts the filters in use, and **Clear
-  filters** is at its foot. **Save search** keeps the filters in the
-  sidebar under a name.
+  names, titles, captions and keywords, then **Filter**, **Group** and
+  **Order** (above), and **Save search** at the right end, which keeps the
+  filters (and a date) in the sidebar under a name.
+- **Filter** is one button of one width whatever is set, so the row never
+  moves. It reads *Filter* (muted) with nothing set; with one kind set,
+  that kind's value (*4★+*, *Edited*, *Red*, *JPEG*, a camera or lens
+  name), or *2 selected* for two values of it; with two kinds or more,
+  *N filters*. It opens a panel of two parts: the six kinds as tabs down
+  the left, each with its value when set (Rating, Colour label, Edits,
+  File type, Camera, Lens), and the chosen kind's choices beside them,
+  each a checkbox with a bar and its count. Rating is a minimum (*★★★★ or
+  more*) and Edits *Edited* or *Not edited*, one choice each; Colour label
+  (including *No label*), File type (RAW (Fujifilm), RAW (DNG), RAW
+  (Sony), RAW (Canon), RAW (Nikon), JPEG, PNG, WebP, AVIF, HEIC/HEIF,
+  JPEG XL, Lopsy document), Camera and Lens take several. A list of more
+  than eight has a find field above it. Ticking filters the grid at once
+  and keeps the panel open; it opens on the first kind set. Its foot says
+  how many photos are left ("13 of 1,284 photos"), and **Clear all**
+  clears every filter, keeping it open (off with nothing set). Escape, a
+  press outside or Tab past its end close it.
 
 ### Versions, copying edits and presets
 
@@ -2292,21 +2334,35 @@ tuned for a finger. A wider window is as it was.
 - **Gallery.** The sidebar's lists (All photos, Recent imports, Dropped,
   albums, saved searches, dates, imports, keywords) are a drawer from the
   left, opened by the **Library** button before the search field;
-  choosing a place closes it. That button's bar is one line: a short
-  search field, the filters as one button, and the order's menu and
-  arrow. **Save search** is not there: a saved search is made on a wider
-  window, and those already saved are listed in the drawer. **Details** opens the photo's details as a
+  choosing a place closes it. That button's bar is one line: it and a
+  short search field. **Save search** is not there: a saved search is
+  made on a wider window, and those already saved are listed in the
+  drawer. **Details** opens the photo's details as a
   drawer from the right, closed until it is asked for. Each covers the
   library, which is out of reach behind it, and closes with Escape, its
-  Close button or a tap on the dimmed page. Two bars are pinned over the
+  Close button or a tap on the dimmed page. Three bars are pinned over the
   foot of the photos, which scroll under them and whose last row stops
   clear of them: **Copy edits**, **Paste**, **Presets** (its menu opens
-  upwards) and **Reset**, which are not at the top here, and under them
-  **Size** and the ways of looking. The top of the gallery is then its
+  upwards) and **Reset**, which are not at the top here; then **Filter**,
+  **Group** and **Order**, three equal buttons saying what is set (*3
+  filters*, *By month*, *Date ↓*), which stay when a filter leaves no
+  photo; and under them **Size** and the ways of looking. The top of the gallery is then its
   title, Details and More. On a touch screen the
   one selected photo shows its **Edit** button (with several selected,
   none does), and an album's and a saved search's Rename and Delete
   buttons are always beside its row.
+- **Filter, group and order.** Each of the three buttons opens one drawer
+  from the bottom, on its own tab; the tabs (each a caption over what is
+  set) switch without closing it. Filter lists the six kinds, each with
+  its value or *Any*, and a kind opens in place to its choices, as in the
+  wider window's panel. Group and Order are lists of one choice, rows a
+  finger can hit; the chosen order says its direction and has two arrow
+  buttons beside it. The foot has **Clear all** (on Filter) and **Show N
+  photos**, which closes it. A grouped grid is always in sections here,
+  with a row of chips over it, one per group with its count, scrolling
+  sideways: a chip scrolls the grid to its group, and the chip of the
+  group at the top is filled (the one pressed, until the grid is
+  scrolled, even when its group is too near the end to reach the top).
 - **Edit view.** The tools along the top are one row that scrolls
   sideways. The left column, the rail at the right edge, Edit in
   Lopsy and the filmstrip along the bottom are not there; a menu along
@@ -2389,7 +2445,9 @@ best-practice rules at each step; the `a11y-*.spec.ts` and
     ⌘ with Space adds or removes a photo. Home and End go to the first
     and last photo, Page Up and Page Down a screen at a time, and Shift+F10
     or the Menu key opens the photo's menu. Escape clears the selection
-    and keeps your place.
+    and keeps your place. Grouped in sections, the keys cross from group
+    to group, and each header is a row of the grid with a level-2
+    heading; the tab strip is a tab list that names the grid.
   - Focus returns to the photo you were on after Single view, Compare,
     Full screen, Edit, a dialog or the menu, and stays on a photo when photos are
     deleted, dropped or filtered out.
@@ -2412,15 +2470,16 @@ best-practice rules at each step; the `a11y-*.spec.ts` and
   none is open. An Escape typed in a text field beside a tool (the Angle
   or Temperature box) is the field's: the tool stays on. Delete opens on Keep, Settings on its first section's tab (the
   arrow keys move between sections).
-- **Drawers** (a phone's Library and Details, and the Edit view's four
+- **Drawers** (a phone's Library, Details and Filter, group and order, and the Edit view's four
   there): focus moves to the drawer when it opens and back to its button
   when it closes; Escape closes it. Library and Details keep Tab inside
   and close on a tap outside or their Close button, which like the
   buttons of the Edit view's menu is at least 44 px.
-- **Popovers** (sync, keyboard shortcuts, filters): focus moves in when
+- **Popovers** (sync, keyboard shortcuts, the filter panel): focus moves in when
   one opens and back when it closes; they close when focus moves out. The
   shortcut list scrolls with the arrow keys.
-- **Menus** (More, Photo actions, Presets, Import photos): they open on
+- **Menus** (More, Photo actions, Presets, Import photos, Group, Order,
+  a tab strip's N more): they open on
   the first item; the arrow keys move (wrapping), Home and End jump, a
   letter jumps to the next item starting with it, Enter or Space chooses,
   Escape closes with focus back on the button, and Tab closes and moves on.

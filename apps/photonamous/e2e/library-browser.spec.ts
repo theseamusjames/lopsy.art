@@ -1,6 +1,6 @@
 import { expect, test, type Locator } from './test';
 import { raiseExposure, waitForReady } from './harness';
-import { generatedJpeg, importFiles, tiles } from './library';
+import { filterRow, generatedJpeg, importFiles, openFilterPanel, tiles } from './library';
 import { exportTab, startExport } from './export-dialog';
 
 /**
@@ -135,15 +135,18 @@ test('the toolbar menus and the filters open clear of the details panel', async 
 
   const more = page.getByRole('button', { name: 'More', exact: true });
   const presets = page.getByRole('button', { name: /^Presets/ });
+  const group = filterRow(page).getByRole('button', { name: /^Group/ });
+  const order = filterRow(page).getByRole('button', { name: /^Order/ });
   await expectMenuInSight(more, 'More');
   await expectMenuInSight(presets, 'Presets');
+  await expectMenuInSight(group, 'Group by');
+  await expectMenuInSight(order, 'Order by');
 
-  // Narrow, with the panel still beside the grid: the row wraps, and the filters are one button.
+  // Narrow, with the panel still beside the grid: the row wraps, and the menus and the filter panel still open in sight.
   await page.setViewportSize({ width: 780, height: 700 });
   await expectMenuInSight(more, 'More');
   await expectMenuInSight(presets, 'Presets');
-  await page.getByRole('button', { name: 'Filters', exact: true }).click();
-  const filters = page.getByRole('dialog', { name: 'Filters' });
-  await expect(filters).toBeVisible();
-  await expectInSight(filters);
+  await expectMenuInSight(group, 'Group by');
+  await expectMenuInSight(order, 'Order by');
+  await expectInSight(await openFilterPanel(page));
 });

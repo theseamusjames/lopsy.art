@@ -51,6 +51,54 @@ export async function importFiles(page: Page, files: { name: string; buffer: Buf
   await expect(toast(page, new RegExp(`^Imported ${files.length} photo`))).toBeVisible();
 }
 
+/** The row over the grid: the search field, Filter, Group, Order and its direction, Save search. */
+export function filterRow(page: Page): Locator {
+  return page.getByRole('group', { name: 'Filters' });
+}
+
+/** The Filter button of a wide window's row, whatever it says ("Filter", "Filter: Rating, 2 stars or more", "Filter: 2 filters"). */
+export function filterButton(page: Page): Locator {
+  return filterRow(page).getByRole('button', { name: /^Filter(:|$)/ });
+}
+
+/** Opens the filter panel from the Filter button and returns it. */
+export async function openFilterPanel(page: Page): Promise<Locator> {
+  await filterButton(page).click();
+  const panel = page.getByRole('dialog', { name: 'Filter', exact: true });
+  await expect(panel).toBeVisible();
+  return panel;
+}
+
+/**
+ * Ticks (or unticks) one choice of one kind in the open filter panel: the
+ * kind's tab ("Rating", "Colour label", "Edits", "File type", "Camera",
+ * "Lens"), then its checkbox. The panel stays open.
+ */
+export async function tickFilter(panel: Locator, kind: string, choice: string | RegExp, isOn = true): Promise<void> {
+  await panel.getByRole('tab', { name: new RegExp(`^${kind}`) }).click();
+  await panel.getByRole('tabpanel').getByRole('checkbox', { name: choice }).setChecked(isOn);
+}
+
+/** Sets a filter from a wide window's row: opens the panel, ticks the choice, closes it with Escape. */
+export async function setFilter(page: Page, kind: string, choice: string | RegExp): Promise<void> {
+  const panel = await openFilterPanel(page);
+  await tickFilter(panel, kind, choice);
+  await page.keyboard.press('Escape');
+  await expect(panel).toHaveCount(0);
+}
+
+/** Orders the grid from a wide window's Order menu, by the order's full name ("Date taken", "File name", "Rating"…). */
+export async function orderBy(page: Page, order: string): Promise<void> {
+  await filterRow(page).getByRole('button', { name: /^Order/ }).click();
+  await page.getByRole('menu', { name: 'Order by' }).getByRole('menuitemradio', { name: order, exact: true }).click();
+  await expect(page.getByRole('menu', { name: 'Order by' })).toHaveCount(0);
+}
+
+/** The arrow beside Order that reverses the direction, named for the direction on show ("Newest first (click to reverse)"). */
+export function orderDirection(page: Page): Locator {
+  return filterRow(page).getByRole('button', { name: /\(click to reverse\)$/ });
+}
+
 export function tiles(page: Page) {
   return page.locator('[data-asset-id]');
 }

@@ -1,0 +1,166 @@
+/* Three tabs, each a caption over its value, on a sunken strip; the one on show is raised. */
+.tabs {
+  display: flex;
+  flex: none;
+  gap: 2px;
+  margin: var(--space-3) var(--space-3) var(--space-2);
+  padding: 2px;
+  border-radius: var(--radius-md);
+  background: var(--color-bg-primary);
+}
+
+.tab {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-width: 0;
+  min-height: 52px;
+  padding: 0 var(--space-1);
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text-primary);
+  font-family: var(--font-ui);
+  line-height: 1.15;
+  cursor: pointer;
+}
+
+.tab[aria-selected='true'] {
+  background: var(--color-bg-tertiary);
+}
+
+.tab:focus-visible {
+  outline: 2px solid var(--ph-focus-ring);
+  outline-offset: -2px;
+}
+
+.caption {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+}
+
+.tab[aria-selected='true'] .caption {
+  color: var(--ph-accent-text);
+}
+
+.value {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  max-width: 100%;
+  overflow: hidden;
+  font-size: var(--font-size-md);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.value[data-muted='true'] {
+  color: var(--color-text-secondary);
+  font-weight: normal;
+}
+
+/* What the tab shows; it scrolls, the tabs and the foot stay. */
+.panel {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 0 var(--space-3);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.rows {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.kind[data-open='true'] {
+  border-radius: var(--radius-md);
+  background: var(--color-bg-primary);
+}
+
+.kindRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  min-height: 44px;
+  padding: 0 var(--space-2) 0 var(--space-3);
+  border: none;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--color-text-primary);
+  font-family: var(--font-ui);
+  font-size: var(--font-size-md);
+  text-align: left;
+  cursor: pointer;
+}
+
+.kindRow:focus-visible {
+  outline: 2px solid var(--ph-focus-ring);
+  outline-offset: -2px;
+}
+
+.kindName {
+  flex: none;
+}
+
+.kindValue {
+  min-width: 0;
+  margin-left: auto;
+  overflow: hidden;
+  color: var(--color-text-secondary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A kind that is set: its value in the accent text colour. */
+.kindValue[data-set='true'] {
+  color: var(--ph-accent-text);
+  font-weight: 600;
+}
+
+.chevron {
+  flex: none;
+  color: var(--color-text-secondary);
+  transition: transform var(--transition-fast);
+}
+
+.kind[data-open='true'] .chevron {
+  transform: rotate(90deg);
+}
+
+.kindChoices {
+  padding: 0 var(--space-1) var(--space-1) var(--space-3);
+}
+
+.foot {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-3) calc(var(--space-3) + env(safe-area-inset-bottom, 0px));
+  border-top: 1px solid var(--color-border-subtle);
+}
+
+.clear {
+  flex: none;
+  min-height: 44px;
+}
+
+.show {
+  flex: 1;
+  min-height: 44px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chevron {
+    transition: none;
+  }
+}

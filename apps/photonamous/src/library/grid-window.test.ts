@@ -1,5 +1,25 @@
 import { describe, expect, it } from 'vitest';
-import { anchorScroll, GRID_GAP, gridColumns, gridGeometry, renderedRows, scrollToReveal, visibleRange } from './grid-window';
+import {
+  anchorScroll,
+  GRID_GAP,
+  gridColumns,
+  gridGeometry,
+  headerAriaRow,
+  renderedRows,
+  scrollToReveal,
+  sectionAnchorScroll,
+  sectionAtY,
+  sectionLayout,
+  sectionOfIndex,
+  sectionRenderedRows,
+  sectionRowItems,
+  sectionRowOfIndex,
+  sectionRowTop,
+  sectionScrollToReveal,
+  sectionVisibleRange,
+  tileAriaRow,
+  visibleRange,
+} from './grid-window';
 
 describe('gridGeometry', () => {
   it('fits as many columns as the target size allows and stretches tiles', () => {
@@ -103,5 +123,112 @@ describe('gridColumns', () => {
     expect(gridColumns(1000, 160)).toBe(6); // (1000 + 6) / (160 + 6) = 6.06
     expect(gridColumns(0, 160)).toBe(1);
     expect(gridColumns(100, 400)).toBe(1);
+  });
+});
+
+describe('sectionLayout', () => {
+  // Rows of four 100 px tiles, no gap; sections of 5, 4 and 1 tiles under 40 px headers.
+  const flat = gridGeometry({ width: 400, targetSize: 100, gap: 0, itemCount: 10 });
+  const spans = [
+    { start: 0, count: 5 },
+    { start: 5, count: 4 },
+    { start: 9, count: 1 },
+  ];
+  const layout = sectionLayout(flat, spans, 40);
+
+  it('starts each section on a new row, under its header', () => {
+    expect(layout.sections.map((s) => [s.firstRow, s.rowCount, s.top])).toEqual([
+      [0, 2, 0],
+      [2, 1, 240],
+      [3, 1, 380],
+    ]);
+    expect(layout.geometry.rowCount).toBe(4);
+    expect(layout.geometry.totalHeight).toBe(520);
+    expect(layout.itemCount).toBe(10);
+  });
+
+  it('leaves the gap under each section but not under the last', () => {
+    const g = gridGeometry({ width: 400, targetSize: 100, gap: 6, itemCount: 10 });
+    const l = sectionLayout(g, spans, 40);
+    expect(l.sections[1]?.top).toBeCloseTo(40 + 2 * g.rowHeight);
+    expect(l.geometry.totalHeight).toBeCloseTo(3 * 40 + l.geometry.rowCount * g.rowHeight - 6);
+  });
+
+  it('finds rows, tiles and places by lookup', () => {
+    expect([0, 1, 2, 3].map((r) => sectionRowItems(layout, r))).toEqual([
+      { start: 0, end: 4 },
+      { start: 4, end: 5 },
+      { start: 5, end: 9 },
+      { start: 9, end: 10 },
+    ]);
+    expect([0, 1, 2, 3].map((r) => sectionRowTop(layout, r))).toEqual([40, 140, 280, 420]);
+    expect([0, 3, 4, 5, 8, 9].map((i) => sectionRowOfIndex(layout, i))).toEqual([0, 0, 1, 2, 2, 3]);
+    expect([0, 4, 5, 9].map((i) => sectionOfIndex(layout, i))).toEqual([0, 0, 1, 2]);
+    expect([0, 239, 240, 379, 380, 9999].map((y) => sectionAtY(layout, y))).toEqual([0, 0, 1, 1, 2, 2]);
+  });
+
+  it('covers the rows in view plus overscan, a header counting as its section\'s first row', () => {
+    expect(sectionVisibleRange(layout, 250, 100, 0)).toEqual({ firstRow: 2, lastRow: 2, startIndex: 5, endIndex: 9 });
+    expect(sectionVisibleRange(layout, 150, 100, 0)).toEqual({ firstRow: 1, lastRow: 2, startIndex: 4, endIndex: 9 });
+    expect(sectionVisibleRange(layout, 250, 100, 1)).toEqual({ firstRow: 1, lastRow: 3, startIndex: 4, endIndex: 10 });
+    expect(sectionVisibleRange(layout, 5000, 100, 2)).toEqual({ firstRow: 1, lastRow: 3, startIndex: 4, endIndex: 10 });
+    expect(sectionVisibleRange(layout, 0, 0)).toEqual({ firstRow: 0, lastRow: -1, startIndex: 0, endIndex: 0 });
+  });
+
+  it('keeps the focused tile\'s row, in order', () => {
+    const range = sectionVisibleRange(layout, 250, 100, 0);
+    expect(sectionRenderedRows(layout, range, 0)).toEqual([0, 2]);
+    expect(sectionRenderedRows(layout, range, 9)).toEqual([2, 3]);
+    expect(sectionRenderedRows(layout, range, 6)).toEqual([2]);
+    expect(sectionRenderedRows(layout, range, 10)).toEqual([2]);
+  });
+
+  it('reveals a tile below the pinned header, a section\'s first row with its own header', () => {
+    expect(sectionScrollToReveal(layout, 5, 300, 200)).toBe(240);
+    expect(sectionScrollToReveal(layout, 4, 300, 200)).toBe(100);
+    expect(sectionScrollToReveal(layout, 9, 0, 300)).toBe(220);
+    expect(sectionScrollToReveal(layout, 0, 0, 300)).toBeNull();
+    expect(sectionScrollToReveal(layout, 6, 240, 200)).toBeNull();
+  });
+
+  it('keeps the first tile in view in place when the columns change', () => {
+    const narrow = sectionLayout(gridGeometry({ width: 200, targetSize: 100, gap: 0, itemCount: 10 }), spans, 40);
+    expect(narrow.sections.map((s) => s.top)).toEqual([0, 340, 580]);
+    // The second section's header at the top: it is at the top after too.
+    expect(sectionAnchorScroll(layout, narrow, 240)).toBe(340);
+    expect(sectionAnchorScroll(layout, narrow, 0)).toBe(0);
+    // Tile 4 (the first section's second row) is in the narrow grid's third row of that section.
+    expect(sectionAnchorScroll(layout, narrow, 100)).toBe(200);
+  });
+
+  it('numbers the header rows and the tile rows together for ARIA', () => {
+    expect(headerAriaRow(layout, 0)).toBe(1);
+    expect([0, 1].map((r) => tileAriaRow(layout, r))).toEqual([2, 3]);
+    expect(headerAriaRow(layout, 1)).toBe(4);
+    expect(tileAriaRow(layout, 2)).toBe(5);
+    expect(headerAriaRow(layout, 2)).toBe(6);
+    expect(tileAriaRow(layout, 3)).toBe(7);
+  });
+
+  it('stays a lookup with 50,000 tiles in thousands of sections', () => {
+    const many: { start: number; count: number }[] = [];
+    let start = 0;
+    for (let i = 0; start < 50_000; i++) {
+      const count = Math.min(50_000 - start, 1 + ((i * 7) % 40));
+      many.push({ start, count });
+      start += count;
+    }
+    const g = gridGeometry({ width: 1200, targetSize: 160, gap: GRID_GAP, itemCount: 50_000 });
+    const big = sectionLayout(g, many, 44);
+    expect(big.itemCount).toBe(50_000);
+    for (const y of [0, 12_345, big.geometry.totalHeight / 2, big.geometry.totalHeight - 10]) {
+      const range = sectionVisibleRange(big, y, 800, 0);
+      // The first row in range is the one at y: it starts at or above y and ends below it.
+      expect(sectionRowTop(big, range.firstRow) - big.headerHeight).toBeLessThanOrEqual(y + 0.001);
+      expect(sectionRowTop(big, range.firstRow) + g.rowHeight).toBeGreaterThan(y);
+      expect(range.endIndex).toBeGreaterThan(range.startIndex);
+    }
+    const last = big.sections[big.sections.length - 1];
+    expect(last && last.firstRow + last.rowCount).toBe(big.geometry.rowCount);
   });
 });

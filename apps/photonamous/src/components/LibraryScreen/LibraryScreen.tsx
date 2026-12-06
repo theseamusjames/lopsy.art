@@ -21,6 +21,10 @@ import { GridEdits } from '../GridEdits/GridEdits';
 import { GridToolbar } from '../GridToolbar/GridToolbar';
 import { useCollectionTitle } from '../GridToolbar/collection-title';
 import { FilterBar } from '../FilterBar/FilterBar';
+import { GalleryBar } from '../GalleryBar/GalleryBar';
+import { GalleryDrawer } from '../GalleryDrawer/GalleryDrawer';
+import { GroupChips } from '../GroupChips/GroupChips';
+import { GroupTabs } from '../GroupTabs/GroupTabs';
 import { Header } from '../Header/Header';
 import { ImportStrip } from '../ImportStrip/ImportStrip';
 import { InterruptedImport } from '../InterruptedImport/InterruptedImport';
@@ -187,21 +191,24 @@ export function LibraryScreen() {
             <div className={styles.grid} data-covered={isViewOpen}>
               {!libraryEmpty && <GridToolbar orderedIds={orderedIds} />}
               {!libraryEmpty && <FilterBar />}
+              {/* With a grouping on: the tab strip (a wide window, Groups as Tabs), or a phone's jump chips. Each draws nothing otherwise. */}
+              {!libraryEmpty && (isMobile ? <GroupChips /> : <GroupTabs />)}
               {orderedIds.length === 0 ? (
                 <EmptyState libraryEmpty={libraryEmpty} collection={collection} searching={text.trim() !== ''} setup={librarySetup(libraryEmpty, syncStatus)} />
               ) : (
                 <PhotoGrid orderedIds={orderedIds} />
               )}
-              {orderedIds.length > 0 &&
-                (isMobile ? (
-                  // A phone: two bars pinned over the foot of the photos, the edits above the size bar.
-                  <div className={styles.foot} data-testid="grid-foot">
-                    <GridEdits orderedIds={orderedIds} placement="foot" />
-                    <ViewBar orderedIds={orderedIds} />
-                  </div>
-                ) : (
-                  <ViewBar orderedIds={orderedIds} />
-                ))}
+              {isMobile
+                ? // A phone: bars pinned over the foot of the photos: the edits, Filter, Group and Order, then the size bar.
+                  // Filter, Group and Order stay when the filters leave no photo, to be cleared from there.
+                  !libraryEmpty && (
+                    <div className={styles.foot} data-testid="grid-foot">
+                      {orderedIds.length > 0 && <GridEdits orderedIds={orderedIds} placement="foot" />}
+                      <GalleryBar />
+                      {orderedIds.length > 0 && <ViewBar orderedIds={orderedIds} />}
+                    </div>
+                  )
+                : orderedIds.length > 0 && <ViewBar orderedIds={orderedIds} />}
             </div>
             {isViewOpen && (
               <div className={styles.view}>
@@ -224,6 +231,9 @@ export function LibraryScreen() {
         <Drawer label="Details" side="right" onClose={closeMobilePanel}>
           <InfoPanel />
         </Drawer>
+      )}
+      {(mobilePanel === 'filter' || mobilePanel === 'group' || mobilePanel === 'order') && (
+        <GalleryDrawer tab={mobilePanel} onTab={(tab) => useUi.getState().setMobilePanel(tab)} onClose={closeMobilePanel} />
       )}
       <p className="sr-only" role="status">
         {announcement}

@@ -1,0 +1,129 @@
+.choices {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.find {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-1);
+  height: 24px;
+  margin: var(--space-1);
+  padding: 0 var(--space-2);
+  background: var(--color-input-bg);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-sm);
+  color: var(--color-text-secondary);
+}
+
+.find:focus-within {
+  border-color: var(--color-accent);
+  outline: 2px solid var(--ph-focus-ring);
+  outline-offset: 1px;
+}
+
+.find input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  color: var(--color-text-primary);
+  font-family: var(--font-ui);
+  font-size: var(--font-size-sm);
+  outline: none;
+}
+
+.find input::placeholder {
+  color: var(--ph-text-muted);
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+/* Name, bar, count: the bars and counts line up down the list. */
+.option {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) 72px 40px;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 28px;
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-sm);
+  color: var(--color-text-primary);
+  font-size: var(--font-size-md);
+  cursor: pointer;
+}
+
+.option:hover,
+.option:focus-within {
+  background: var(--color-bg-hover);
+}
+
+.option input {
+  margin: 0;
+  accent-color: var(--color-accent);
+}
+
+.option input:focus-visible {
+  outline: 2px solid var(--ph-focus-ring);
+  outline-offset: 2px;
+}
+
+.name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.track {
+  display: block;
+  height: 5px;
+}
+
+.bar {
+  display: block;
+  width: calc(var(--bar, 0) * 100%);
+  min-width: 2px;
+  height: 100%;
+  border-radius: var(--radius-round);
+  background: var(--color-border-strong);
+}
+
+.option[data-on='true'] .bar {
+  background: var(--color-accent);
+}
+
+.count {
+  color: var(--ph-text-muted);
+  font-size: var(--font-size-sm);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.none {
+  padding: var(--space-2);
+  color: var(--ph-text-muted);
+  font-size: var(--font-size-sm);
+}
+
+/* The phone's drawer: rows and boxes a finger can hit. */
+.choices[data-size='touch'] .find {
+  height: 40px;
+}
+
+.choices[data-size='touch'] .option {
+  grid-template-columns: auto minmax(0, 1fr) 56px 40px;
+  min-height: 44px;
+}
+
+.choices[data-size='touch'] .option input {
+  width: 18px;
+  height: 18px;
+}
