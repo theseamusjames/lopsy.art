@@ -104,3 +104,233 @@ describe('LayerPanel', () => {
     expect(thumb?.getAttribute('aria-pressed')).toBe('true');
   });
 });
+
+/**
+ * The mask row, the Add Mask button and the effects buttons, through the
+ * panel's own controls (moved from e2e/layer-panel.spec.ts; the drawer's
+ * place on the page stays there).
+ */
+describe('LayerPanel mask row and effects buttons', () => {
+  type Stores = [typeof import('../../app/editor-store'), typeof import('../../app/ui-store')];
+  let stores: Stores;
+  let container: HTMLElement;
+
+  beforeAll(async () => {
+    // The toolbar buttons run mask.add and layer.add, registered as the app's entry point does.
+    await Promise.all([import('../../commands/mask/mask'), import('../../commands/layer/layer')]);
+    stores = await Promise.all([import('../../app/editor-store'), import('../../app/ui-store')]);
+  }, 60_000);
+
+  function editor() {
+    return stores[0].useEditorStore.getState();
+  }
+
+  function ui() {
+    const state = stores[1].useUIStore.getState();
+    return { showEffectsDrawer: state.showEffectsDrawer, maskEditMode: state.maskMode === 'layerMask' };
+  }
+
+  function mount(): void {
+    const [{ act, createElement }, { createRoot }, , { LayerPanel }] = mods;
+    editor().createDocument(400, 300, false);
+    stores[1].useUIStore.getState().setMaskEditMode(false);
+    stores[1].useUIStore.getState().setShowEffectsDrawer(false);
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+    act(() => root!.render(createElement(LayerPanel)));
+  }
+
+  function all(selector: string): HTMLElement[] {
+    return [...container.querySelectorAll<HTMLElement>(selector)];
+  }
+
+  function one(selector: string): HTMLElement {
+    const found = all(selector);
+    expect(found, selector).toHaveLength(1);
+    return found[0]!;
+  }
+
+  function last(selector: string): HTMLElement {
+    const found = all(selector);
+    return found[found.length - 1]!;
+  }
+
+  function click(el: HTMLElement): void {
+    mods[0].act(() => el.click());
+  }
+
+  function layers() {
+    return editor().document.layers;
+  }
+
+  /** The panel's Add Mask button, on the active layer. */
+  function addMask(): void {
+    click(one('[aria-label="Add Mask"]'));
+  }
+
+  function addLayer(): void {
+    click(one('[aria-label="Add Layer"]'));
+  }
+
+  afterEach(() => {
+    container?.remove();
+  });
+
+  describe('Mask Sub-Row', () => {
+    it('mask row appears below layer when mask is added', () => {
+      mount();
+      expect(all('button[title="Delete mask"]')).toHaveLength(0);
+      addMask();
+      const layerId = editor().document.activeLayerId!;
+      const row = one(`[data-layer-id="${layerId}"]`);
+      // The mask row follows the layer's own row.
+      expect(row.nextElementSibling?.getAttribute('data-mask-layer-id')).toBe(layerId);
+      one('button[title="Delete mask"]');
+      one('button[title="Convert mask to selection"]');
+    });
+
+    it('clicking delete mask button removes the mask', () => {
+      mount();
+      addMask();
+      click(one('button[title="Delete mask"]'));
+      expect(layers().find((l) => l.id === editor().document.activeLayerId)!.mask).toBeNull();
+      expect(all('button[title="Delete mask"]')).toHaveLength(0);
+    });
+
+    it('clicking mask thumbnail enters mask edit mode', () => {
+      mount();
+      addMask();
+      const layerId = editor().document.activeLayerId!;
+      // Add Mask enters mask edit mode; clicking the layer row leaves it.
+      click(one(`[data-layer-id="${layerId}"]`));
+      expect(ui().maskEditMode).toBe(false);
+      click(one('[title="Click to edit mask"]'));
+      expect(ui().maskEditMode).toBe(true);
+    });
+
+    it('clicking mask thumbnail again stays in mask edit mode (not a toggle)', () => {
+      mount();
+      addMask();
+      click(one('[title="Click to edit mask"]'));
+      expect(ui().maskEditMode).toBe(true);
+      click(one('[title="Click to edit mask"]'));
+      expect(ui().maskEditMode).toBe(true);
+    });
+
+    it('clicking the layer row exits mask edit mode', () => {
+      mount();
+      addMask();
+      const layerId = editor().document.activeLayerId!;
+      click(one('[title="Click to edit mask"]'));
+      expect(ui().maskEditMode).toBe(true);
+      click(one(`[data-layer-id="${layerId}"]`));
+      expect(ui().maskEditMode).toBe(false);
+    });
+
+    it('clicking a different layer mask switches edit target to that layer', () => {
+      mount();
+      addLayer();
+      const layer1Id = layers()[0]!.id;
+      const layer2Id = layers()[1]!.id;
+      click(one(`[data-layer-id="${layer1Id}"]`));
+      addMask();
+      click(one(`[data-layer-id="${layer2Id}"]`));
+      addMask();
+
+      click(one(`[data-mask-layer-id="${layer1Id}"] [title="Click to edit mask"]`));
+      expect(ui().maskEditMode).toBe(true);
+      expect(editor().document.activeLayerId).toBe(layer1Id);
+
+      click(one(`[data-mask-layer-id="${layer2Id}"] [title="Click to edit mask"]`));
+      expect(ui().maskEditMode).toBe(true);
+      expect(editor().document.activeLayerId).toBe(layer2Id);
+      expect(one(`[data-mask-layer-id="${layer2Id}"] [title="Click to edit mask"]`).getAttribute('aria-pressed')).toBe('true');
+      expect(one(`[data-mask-layer-id="${layer1Id}"] [title="Click to edit mask"]`).getAttribute('aria-pressed')).toBe('false');
+    });
+
+    it('deleting mask exits mask edit mode', () => {
+      mount();
+      addMask();
+      click(one('[title="Click to edit mask"]'));
+      expect(ui().maskEditMode).toBe(true);
+      click(one('button[title="Delete mask"]'));
+      expect(ui().maskEditMode).toBe(false);
+    });
+
+    it('mask row only appears on layers that have masks', () => {
+      mount();
+      expect(all('[data-layer-id]').length).toBeGreaterThan(1);
+      addMask();
+      expect(all('button[title="Delete mask"]')).toHaveLength(1);
+      expect(all('[data-mask-layer-id]').map((el) => el.getAttribute('data-mask-layer-id'))).toEqual([editor().document.activeLayerId]);
+    });
+  });
+
+  describe('Add Mask Button', () => {
+    it('add mask button is visible when active layer has no mask', () => {
+      mount();
+      one('[aria-label="Add Mask"]');
+    });
+
+    it('clicking add mask button creates a mask on the active layer', () => {
+      mount();
+      addMask();
+      const active = layers().find((l) => l.id === editor().document.activeLayerId)!;
+      expect(active.mask).not.toBeNull();
+      expect(active.mask!.enabled).toBe(true);
+      // The new mask is the edit target.
+      expect(ui().maskEditMode).toBe(true);
+    });
+
+    it('add mask button is hidden when active layer already has a mask', () => {
+      mount();
+      addMask();
+      expect(all('[aria-label="Add Mask"]')).toHaveLength(0);
+    });
+
+    it('add mask button reappears after deleting mask', () => {
+      mount();
+      addMask();
+      expect(all('[aria-label="Add Mask"]')).toHaveLength(0);
+      click(one('button[title="Delete mask"]'));
+      one('[aria-label="Add Mask"]');
+    });
+  });
+
+  describe('Layer Effects Button', () => {
+    it('effects button exists on each layer row', () => {
+      mount();
+      // Two layers (Background + Layer 1) = two effects buttons
+      expect(all('button[title="Layer effects"]')).toHaveLength(2);
+      addLayer();
+      expect(all('button[title="Layer effects"]')).toHaveLength(3);
+    });
+
+    it('clicking effects button opens the effects drawer', () => {
+      mount();
+      expect(ui().showEffectsDrawer).toBe(false);
+      click(all('button[title="Layer effects"]')[0]!);
+      expect(ui().showEffectsDrawer).toBe(true);
+    });
+
+    it('clicking effects button selects that layer', () => {
+      mount();
+      const backgroundLayerId = layers()[0]!.id;
+      expect(editor().document.activeLayerId).not.toBe(backgroundLayerId);
+      // Rows are listed top layer first: Background's button is the last.
+      click(last('button[title="Layer effects"]'));
+      expect(editor().document.activeLayerId).toBe(backgroundLayerId);
+    });
+
+    it('clicking effects button when drawer is open just selects layer', () => {
+      mount();
+      addLayer();
+      click(all('button[title="Layer effects"]')[0]!);
+      expect(ui().showEffectsDrawer).toBe(true);
+      click(last('button[title="Layer effects"]'));
+      expect(ui().showEffectsDrawer).toBe(true);
+      expect(editor().document.activeLayerId).toBe(layers()[0]!.id);
+    });
+  });
+});
