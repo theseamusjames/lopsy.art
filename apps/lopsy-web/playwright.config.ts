@@ -53,6 +53,9 @@ export default defineConfig({
   testIgnore: PHOTOS_SPECS,
   timeout: 600000,
   workers: 2,
+  // Each test gets its own page and keeps no state between tests, so a file's tests
+  // spread over the workers rather than one worker taking a long file alone.
+  fullyParallel: true,
   retries: 1,
   use: {
     baseURL: `http://localhost:${port}`,

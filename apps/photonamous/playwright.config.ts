@@ -142,8 +142,10 @@ export default defineConfig({
   // The gate (scripts/e2e-gate.mjs) sets 15 s: every expect the suite makes without
   // a timeout of its own has answered in under 10 s. The full suite keeps 30.
   expect: { timeout: Number(process.env.E2E_EXPECT_TIMEOUT ?? 30_000) },
-  // Four at once: the suite is long, and its specs keep their state per page.
+  // Four at once: the suite is long, and its specs keep their state per page, so
+  // a file's tests spread over the workers too.
   workers: 4,
+  fullyParallel: true,
   retries: 0,
   use: {
     baseURL: `http://localhost:${port}`,
