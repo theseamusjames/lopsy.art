@@ -57,10 +57,4 @@ test.describe('agent docs', () => {
     expect(firstBodyComment).toContain('We accept pull');
     expect(firstBodyComment).toContain('Agents are welcome to sign our guestbook!');
   });
-
-  test('SKILL.md sends agents to the editor', () => {
-    const skill = readFileSync('SKILL.md', 'utf8');
-    expect(skill).toContain('Open <https://lopsy.art/>');
-    expect(skill).toContain("const LOPSY_URL = process.env.LOPSY_URL ?? 'https://lopsy.art/';");
-  });
 });

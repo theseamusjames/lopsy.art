@@ -19,6 +19,10 @@ const llms = Object.values(
   import.meta.glob('/public/llms.txt', { eager: true, query: '?raw', import: 'default' }) as Record<string, string>,
 )[0]!;
 
+const skill = Object.values(
+  import.meta.glob('/SKILL.md', { eager: true, query: '?raw', import: 'default' }) as Record<string, string>,
+)[0]!;
+
 /** The tagline opens a sentence in some places, so its first letter's case varies. */
 function saysTagline(text: string): boolean {
   return text.toLowerCase().includes(SITE_TAGLINE.toLowerCase());
@@ -91,5 +95,13 @@ describe('the editor page, as a crawler that runs no scripts reads it', () => {
       expect(fallback).toContain(`href="${path}"`);
     }
     expect(fallback).toContain(`href="${SOURCE_URL}"`);
+  });
+});
+
+// Moved from e2e/agent-docs.spec.ts, which keeps the served documents and Help > Agents.
+describe('SKILL.md', () => {
+  it('SKILL.md sends agents to the editor', () => {
+    expect(skill).toContain('Open <https://lopsy.art/>');
+    expect(skill).toContain("const LOPSY_URL = process.env.LOPSY_URL ?? 'https://lopsy.art/';");
   });
 });
