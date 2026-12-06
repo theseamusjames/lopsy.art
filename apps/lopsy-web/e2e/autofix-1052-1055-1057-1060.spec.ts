@@ -9,6 +9,8 @@ import {
   getRootGroupId,
   addAdjustment,
   undo,
+  gestureSettled,
+  settled,
 } from './helpers';
 
 /**
@@ -30,18 +32,18 @@ async function dragMarquee(page: Page, x0: number, y0: number, x1: number, y1: n
   await page.mouse.down();
   await page.mouse.move(end.x, end.y, { steps: 6 });
   await page.mouse.up();
-  await page.waitForTimeout(100);
+  await gestureSettled(page);
 }
 
 async function editFill(page: Page): Promise<void> {
   await page.click('button:has-text("Edit")');
   await page.getByRole('menuitem', { name: 'Fill', exact: true }).click();
-  await page.waitForTimeout(150);
+  await settled(page);
 }
 
 async function deselect(page: Page): Promise<void> {
   await page.keyboard.press('Control+d');
-  await page.waitForTimeout(100);
+  await settled(page);
 }
 
 async function historyLabels(page: Page): Promise<string[]> {
@@ -105,7 +107,7 @@ test.describe('autofix #1052 #1055 #1057 #1060', () => {
 
   test('#1060 a marquee released over the top ruler reaches the release point', async ({ page }) => {
     await createDocument(page, 800, 600, false);
-    await page.waitForTimeout(300);
+    await settled(page);
 
     const box = (await page.locator('[data-testid="canvas-container"]').boundingBox())!;
     const origin = await docToScreen(page, 0, 0);
@@ -132,7 +134,7 @@ test.describe('autofix #1052 #1055 #1057 #1060', () => {
     await page.mouse.down();
     await page.mouse.move(rulerX, rulerY, { steps: 4 });
     await page.mouse.up();
-    await page.waitForTimeout(150);
+    await gestureSettled(page);
 
     const bounds = await selectionBounds(page);
     expect(bounds).not.toBeNull();
@@ -154,7 +156,7 @@ test.describe('autofix #1052 #1055 #1057 #1060', () => {
 
   test('#1055 ⌘-click another layer\'s thumbnail, then Delete, clears only that shape', async ({ page }) => {
     await createDocument(page, 400, 300, true);
-    await page.waitForTimeout(300);
+    await settled(page);
     const layer1 = (await getEditorState(page)).document.activeLayerId!;
 
     await setForegroundColor(page, 0, 0, 255);
@@ -172,7 +174,7 @@ test.describe('autofix #1052 #1055 #1057 #1060', () => {
 
     const thumbnail = page.locator(`[data-layer-id="${layer1}"] div[class*="thumbnail"]`).first();
     await thumbnail.click({ modifiers: ['ControlOrMeta'] });
-    await page.waitForTimeout(300);
+    await settled(page);
     expect(await selectionBounds(page)).toEqual({ x: 100, y: 100, width: 100, height: 100 });
     expect((await getEditorState(page)).document.activeLayerId).toBe(layer2);
 
@@ -180,7 +182,7 @@ test.describe('autofix #1052 #1055 #1057 #1060', () => {
     await page.mouse.move(hover.x, hover.y);
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
     await page.keyboard.press('Delete');
-    await page.waitForTimeout(200);
+    await settled(page);
 
     // Only the 100 × 20 part of the bar inside the square is gone.
     expect(await opaqueCount(page, layer2)).toBe(4000);
@@ -189,13 +191,13 @@ test.describe('autofix #1052 #1055 #1057 #1060', () => {
     expect((await historyLabels(page)).at(-1)).toBe('Clear Selection');
 
     await undo(page);
-    await page.waitForTimeout(200);
+    await settled(page);
     expect(await opaqueCount(page, layer2)).toBe(6000);
   });
 
   test('#1055 ⌘-click the active layer\'s own thumbnail, then Delete, still clears it', async ({ page }) => {
     await createDocument(page, 400, 300, true);
-    await page.waitForTimeout(300);
+    await settled(page);
     const layer1 = (await getEditorState(page)).document.activeLayerId!;
     await setForegroundColor(page, 0, 0, 255);
     await dragMarquee(page, 100, 100, 200, 200);
@@ -204,25 +206,25 @@ test.describe('autofix #1052 #1055 #1057 #1060', () => {
 
     const thumbnail = page.locator(`[data-layer-id="${layer1}"] div[class*="thumbnail"]`).first();
     await thumbnail.click({ modifiers: ['ControlOrMeta'] });
-    await page.waitForTimeout(300);
+    await settled(page);
     const hover = await docToScreen(page, 300, 250);
     await page.mouse.move(hover.x, hover.y);
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
     await page.keyboard.press('Delete');
-    await page.waitForTimeout(200);
+    await settled(page);
     expect(await opaqueCount(page, layer1)).toBe(0);
   });
 
   test('#1057 mask data survives an edit on a document whose width isn\'t a multiple of 4', async ({ page }) => {
     await createDocument(page, 401, 300, false);
-    await page.waitForTimeout(300);
+    await settled(page);
     const layerId = (await getEditorState(page)).document.activeLayerId!;
     await setForegroundColor(page, 255, 0, 0);
     await editFill(page);
 
     await page.locator('[aria-label="Add Mask"]').click();
     await page.locator('[aria-label="Edit mask for Layer 1"]').click();
-    await page.waitForTimeout(100);
+    await settled(page);
 
     await dragMarquee(page, 100, 100, 300, 250);
     await setForegroundColor(page, 0, 0, 0);
@@ -230,7 +232,7 @@ test.describe('autofix #1052 #1055 #1057 #1060', () => {
     await deselect(page);
 
     await page.locator(`[data-layer-id="${layerId}"]`).click();
-    await page.waitForTimeout(300);
+    await settled(page);
 
     // The GPU readback lands in mask.data: black inside the fill, white
     // outside. Before the fix every byte read back as 0.
@@ -241,7 +243,7 @@ test.describe('autofix #1052 #1055 #1057 #1060', () => {
 
   test('#1052 adjustment node edits are undoable one gesture at a time', async ({ page }) => {
     await createDocument(page, 400, 300, false);
-    await page.waitForTimeout(300);
+    await settled(page);
 
     // A brush stroke to stand in for the unrelated work before the edit.
     await page.keyboard.press('b');
@@ -251,7 +253,7 @@ test.describe('autofix #1052 #1055 #1057 #1060', () => {
     await page.mouse.down();
     await page.mouse.move(b.x, b.y, { steps: 10 });
     await page.mouse.up();
-    await page.waitForTimeout(200);
+    await gestureSettled(page);
     expect((await historyLabels(page)).at(-1)).toBe('Brush');
 
     const rootId = await getRootGroupId(page);
@@ -278,7 +280,7 @@ test.describe('autofix #1052 #1055 #1057 #1060', () => {
     await page.mouse.down();
     await page.mouse.move(sb.x + sb.width * 0.85, sb.y + sb.height / 2, { steps: 8 });
     await page.mouse.up();
-    await page.waitForTimeout(100);
+    await gestureSettled(page);
     expect(await adjustmentValue(page, rootId, 'vignette', 'vignette')).toBeGreaterThan(70);
     labels = await historyLabels(page);
     expect(labels.length).toBe(before + 1);
@@ -287,17 +289,17 @@ test.describe('autofix #1052 #1055 #1057 #1060', () => {
 
     // ⌘Z steps back through the edits, one at a time, and keeps the stroke.
     await undo(page);
-    await page.waitForTimeout(150);
+    await settled(page);
     expect(await adjustmentValue(page, rootId, 'vignette', 'vignette')).toBe(45);
     await undo(page);
-    await page.waitForTimeout(150);
+    await settled(page);
     expect(await adjustmentValue(page, rootId, 'vignette', 'vignette')).toBe(22);
     await undo(page);
-    await page.waitForTimeout(150);
+    await settled(page);
     expect(await adjustmentValue(page, rootId, 'vignette', 'vignette')).toBe(0);
     expect((await historyLabels(page)).at(-1)).toBe('Add Adjustment');
     await undo(page);
-    await page.waitForTimeout(150);
+    await settled(page);
     expect(await adjustmentValue(page, rootId, 'vignette', 'vignette')).toBeNull();
     expect((await historyLabels(page)).at(-1)).toBe('Brush');
   });

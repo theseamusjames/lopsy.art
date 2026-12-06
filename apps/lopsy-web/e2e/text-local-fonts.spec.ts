@@ -1,5 +1,5 @@
 import { test, expect, type Page } from './fixtures';
-import { createDocument, waitForStore } from './helpers';
+import { createDocument, waitForStore, settled, waitForTextCommitted } from './helpers';
 import { clickAtDoc } from './text-edit-helpers';
 
 // Fonts that ship with macOS, look nothing like Inter, and each trip a
@@ -66,7 +66,7 @@ async function commitText(page: Page, docX: number, docY: number, text: string):
   await clickAtDoc(page, docX, docY);
   await page.keyboard.type(text);
   await page.keyboard.press('Shift+Enter');
-  await page.waitForTimeout(300);
+  await waitForTextCommitted(page);
   const added = (await getTextLayerIds(page)).filter((id) => !before.has(id));
   expect(added).toHaveLength(1);
   return added[0]!;
@@ -95,7 +95,7 @@ test.describe('Local fonts (Local Font Access API)', () => {
       .locator('button[aria-label="Hide layer"], button[aria-label="Show layer"]')
       .click();
     await page.locator('[aria-label="Add Layer"]').click();
-    await page.waitForTimeout(100);
+    await settled(page);
 
     // The editor-load query has had time to finish: the group is there with
     // at least one family, and no manual load is offered.
@@ -115,7 +115,7 @@ test.describe('Local fonts (Local Font Access API)', () => {
     for (const family of installed) {
       await openFontPicker(page);
       await page.locator('input[aria-label="Search fonts"]').fill(family);
-      await page.waitForTimeout(150);
+      await settled(page);
       const row = page.locator('[role="option"]').filter({ hasText: new RegExp(`^${family}$`) });
       // Exactly one row: a family both installed and in the catalog (Impact)
       // must be listed once, under Local, not twice.
@@ -147,7 +147,7 @@ test.describe('Local fonts (Local Font Access API)', () => {
         .locator('button[aria-label="Hide layer"], button[aria-label="Show layer"]')
         .click();
       await page.locator('[aria-label="Add Layer"]').click();
-      await page.waitForTimeout(100);
+      await settled(page);
     }
   });
 

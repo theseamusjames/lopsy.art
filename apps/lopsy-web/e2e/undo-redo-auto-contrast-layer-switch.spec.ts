@@ -9,6 +9,8 @@ import {
   getPixelAt,
   undo,
   redo,
+  gestureSettled,
+  settled,
 } from './helpers';
 
 // #858 — Auto Contrast, then undo / redo / undo with layer switches between.
@@ -28,7 +30,7 @@ async function dragDoc(page: Page, x0: number, y0: number, x1: number, y1: numbe
   await page.mouse.down();
   await page.mouse.move(b.x, b.y, { steps: 8 });
   await page.mouse.up();
-  await page.waitForTimeout(150);
+  await gestureSettled(page);
 }
 
 interface Bounds { x: number; y: number; width: number; height: number }
@@ -63,10 +65,14 @@ async function layerIds(page: Page): Promise<{ pool: string; background: string 
 async function autoContrast(page: Page): Promise<void> {
   await page.locator('button:has-text("Image")').first().click();
   await page.locator('[role="menuitem"]:has-text("Auto Contrast")').click();
-  await page.waitForTimeout(300);
+  await settled(page);
 }
 
-/** Switch layers and give the deferred crop of the old layer time to run. */
+/**
+ * Switch layers and give the deferred crop of the old layer time to run. The
+ * crop runs on an idle callback (500 ms timeout) and the page exposes no
+ * count of pending crops, so this stays a sleep.
+ */
 async function switchTo(page: Page, id: string): Promise<void> {
   await setActiveLayer(page, id);
   await page.waitForTimeout(700);
@@ -82,7 +88,7 @@ test('#858: undo/redo across Auto Contrast with layer switches keeps the layer i
   await waitForStore(page);
   await createDocument(page, 1500, 500, false);
   await page.waitForSelector('[data-testid="canvas-container"]');
-  await page.waitForTimeout(300);
+  await settled(page);
   const { pool, background } = await layerIds(page);
 
   // Pool: blue rectangle (400,300)-(700,420).
@@ -91,9 +97,9 @@ test('#858: undo/redo across Auto Contrast with layer switches keeps the layer i
   await setForegroundColor(page, 0x30, 0x70, 0xff);
   await page.getByRole('button', { name: /^Edit$/ }).click();
   await page.getByRole('menuitem', { name: /^Fill$/ }).click();
-  await page.waitForTimeout(150);
+  await settled(page);
   await page.keyboard.press('Control+d');
-  await page.waitForTimeout(300);
+  await settled(page);
 
   // Crop Pool to its content and expand it back.
   await switchTo(page, background);
@@ -102,12 +108,13 @@ test('#858: undo/redo across Auto Contrast with layer switches keeps the layer i
   await autoContrast(page);
   await switchTo(page, background);
   await undo(page);
+  // As in switchTo: lets an idle-time layer crop run.
   await page.waitForTimeout(700);
   await switchTo(page, background);
   await redo(page);
-  await page.waitForTimeout(300);
+  await settled(page);
   await undo(page);
-  await page.waitForTimeout(300);
+  await settled(page);
 
   // Before re-activating Pool: its texture must match its stored bounds.
   // The bug left store 400,300 300x120 over a 1500x500 texture here.

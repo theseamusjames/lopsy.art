@@ -10,6 +10,10 @@ import {
   setEffectColor,
   closeEffectsPanel,
   openEffectsPanel,
+  gestureSettled,
+  settled,
+  waitForTextInput,
+  waitForTextCommitted,
 } from './helpers';
 
 /**
@@ -28,7 +32,7 @@ interface Composite { width: number; height: number; pixels: number[] }
 async function menu(page: Page, top: string, item: RegExp): Promise<void> {
   await page.locator('nav[aria-label="Application menu"]').getByRole('button', { name: top, exact: true }).click();
   await page.locator(`[role="menu"][aria-label="${top}"]`).getByRole('menuitem', { name: item }).first().click();
-  await page.waitForTimeout(250);
+  await settled(page);
 }
 
 async function dragDoc(page: Page, x0: number, y0: number, x1: number, y1: number, steps = 10): Promise<void> {
@@ -38,13 +42,13 @@ async function dragDoc(page: Page, x0: number, y0: number, x1: number, y1: numbe
   await page.mouse.down();
   await page.mouse.move(end.x, end.y, { steps });
   await page.mouse.up();
-  await page.waitForTimeout(200);
+  await gestureSettled(page);
 }
 
 async function clickDoc(page: Page, x: number, y: number): Promise<void> {
   const p = await docToScreen(page, x, y);
   await page.mouse.click(p.x, p.y);
-  await page.waitForTimeout(150);
+  await gestureSettled(page);
 }
 
 async function fillMarquee(page: Page, x0: number, y0: number, x1: number, y1: number): Promise<void> {
@@ -52,7 +56,7 @@ async function fillMarquee(page: Page, x0: number, y0: number, x1: number, y1: n
   await dragDoc(page, x0, y0, x1, y1);
   await menu(page, 'Edit', /^Fill(\s*⇧F5)?$/);
   await page.keyboard.press('Control+d');
-  await page.waitForTimeout(150);
+  await settled(page);
 }
 
 async function undoLabels(page: Page): Promise<string[]> {
@@ -194,13 +198,13 @@ test.describe('Autofix #1511, #1517, #1523, #1525', () => {
 
     // One undo removes the copy and lands on Fill.
     await page.keyboard.press('Control+z');
-    await page.waitForTimeout(250);
+    await settled(page);
     expect((await layers(page)).length).toBe(layerCount);
     expect(await undoLabels(page)).toEqual(before);
 
     // One redo brings the moved copy back.
     await page.keyboard.press('Control+Shift+z');
-    await page.waitForTimeout(250);
+    await settled(page);
     expect((await layers(page)).length).toBe(layerCount + 1);
     const redone = (await layers(page)).find((l) => l.name === 'Layer 1 copy')!;
     expect(await contentBounds(page, redone.id)).toEqual(moved);
@@ -214,11 +218,11 @@ test.describe('Autofix #1511, #1517, #1523, #1525', () => {
 
     await setForegroundColor(page, 30, 90, 200);
     await page.locator('[aria-label="Add Layer"]').click();
-    await page.waitForTimeout(100);
+    await settled(page);
     const boxA = await activeLayerId(page);
     await fillMarquee(page, 300, 100, 400, 200);
     await page.locator('[aria-label="Add Layer"]').click();
-    await page.waitForTimeout(100);
+    await settled(page);
     const boxB = await activeLayerId(page);
     await fillMarquee(page, 500, 350, 600, 450);
     const a0 = (await contentBounds(page, boxA))!;
@@ -231,11 +235,11 @@ test.describe('Autofix #1511, #1517, #1523, #1525', () => {
     await page.locator(`[data-layer-id="${boxA}"]`).click();
     await page.locator(`[data-layer-id="${boxB}"]`).click({ modifiers: ['Shift'] });
     await page.keyboard.press('v');
-    await page.waitForTimeout(200);
+    await settled(page);
     const labelsBefore = await undoLabels(page);
 
     await page.locator('button[aria-label="Align left"]').click();
-    await page.waitForTimeout(300);
+    await settled(page);
     await page.screenshot({ path: 'e2e/screenshots/align-left-multi-1517.png' });
 
     const leftDx = a0.left - b0.left;
@@ -244,13 +248,13 @@ test.describe('Autofix #1511, #1517, #1523, #1525', () => {
     expect((await undoLabels(page)).slice(labelsBefore.length)).toEqual(['Align Layer']);
 
     await page.locator('button[aria-label="Align bottom"]').click();
-    await page.waitForTimeout(300);
+    await settled(page);
     expect(await contentBounds(page, boxA)).toEqual(shifted(a0, 0, b0.bottom - a0.bottom));
     expect(await contentBounds(page, boxB)).toEqual(shifted(b0, leftDx, 0));
 
     await page.keyboard.press('Control+z');
     await page.keyboard.press('Control+z');
-    await page.waitForTimeout(300);
+    await settled(page);
     expect(await contentBounds(page, boxA)).toEqual(a0);
     expect(await contentBounds(page, boxB)).toEqual(b0);
   });
@@ -260,7 +264,7 @@ test.describe('Autofix #1511, #1517, #1523, #1525', () => {
     await waitForStore(page);
     await createDocument(page, 1500, 1200, false);
     await page.waitForSelector('[data-testid="canvas-container"]');
-    await page.waitForTimeout(300);
+    await settled(page);
 
     await setForegroundColor(page, 38, 16, 31);
     await page.keyboard.press('Control+a');
@@ -272,7 +276,7 @@ test.describe('Autofix #1511, #1517, #1523, #1525', () => {
     await dragDoc(page, 265, 580, 325, 380, 6);
     await dragDoc(page, 1235, 580, 1295, 780, 6);
     await page.locator('[aria-label="Commit path"]').click();
-    await page.waitForTimeout(200);
+    await settled(page);
     const pathId = await page.evaluate(() => {
       const store = (window as unknown as Record<string, unknown>).__editorStore as {
         getState: () => { paths: { id: string }[] };
@@ -284,25 +288,26 @@ test.describe('Autofix #1511, #1517, #1523, #1525', () => {
     await setToolOption(page, 'Size', 200);
     await setForegroundColor(page, 255, 194, 61);
     await clickDoc(page, 300, 1000);
+    await waitForTextInput(page);
     await page.keyboard.type('XIPHIAS');
     await page.keyboard.press('Tab');
-    await page.waitForTimeout(300);
+    await waitForTextCommitted(page);
     await page.locator('[aria-label="Text path"]').selectOption(pathId);
     await expect.poll(async () => (await layers(page)).some((l) => l.type === 'text' && l.y < 700), { timeout: 15000 }).toBe(true);
-    await page.waitForTimeout(500);
+    await settled(page);
     await page.keyboard.press('v');
     await page.keyboard.press('Control+0');
-    await page.waitForTimeout(300);
+    await settled(page);
 
     const before = await readComposite(page);
     await page.screenshot({ path: 'e2e/screenshots/path-text-200px-before-1523.png' });
 
     await menu(page, 'Image', /^Rotate 90° CW/);
-    await page.waitForTimeout(400);
+    await settled(page);
     await menu(page, 'Image', /^Rotate 90° CCW/);
-    await page.waitForTimeout(600);
+    await settled(page);
     await page.keyboard.press('Control+0');
-    await page.waitForTimeout(300);
+    await settled(page);
     const after = await readComposite(page);
     await page.screenshot({ path: 'e2e/screenshots/path-text-200px-after-1523.png' });
 
@@ -322,7 +327,7 @@ test.describe('Autofix #1511, #1517, #1523, #1525', () => {
     await waitForStore(page);
     await createDocument(page, 800, 600, false);
     await page.waitForSelector('[data-testid="canvas-container"]');
-    await page.waitForTimeout(300);
+    await settled(page);
 
     const background = (await layers(page)).find((l) => l.name === 'Background')!;
     await page.locator(`[data-layer-id="${background.id}"]`).click();
@@ -339,17 +344,17 @@ test.describe('Autofix #1511, #1517, #1523, #1525', () => {
     await dragDoc(page, 200, 220, 600, 380);
     await menu(page, 'Edit', /^Fill(\s*⇧F5)?$/);
     await page.keyboard.press('Control+d');
-    await page.waitForTimeout(150);
+    await settled(page);
 
     await setBlendMode(page, 'multiply');
     await configureEffect(page, 'Drop Shadow', {
       'Offset X': 10, 'Offset Y': 10, 'Blur': 0, 'Spread': 0, 'Opacity': 100,
     });
     await setEffectColor(page, 'Shadow color', 27, 26, 31);
-    await page.waitForTimeout(300);
+    await settled(page);
     await closeEffectsPanel(page);
     await page.keyboard.press('v');
-    await page.waitForTimeout(300);
+    await settled(page);
 
     const live = await readComposite(page);
     await page.screenshot({ path: 'e2e/screenshots/multiply-shadow-live-1525.png' });
@@ -366,9 +371,9 @@ test.describe('Autofix #1511, #1517, #1523, #1525', () => {
 
     await openEffectsPanel(page);
     await page.getByTestId('effects-drawer').getByRole('button', { name: 'Rasterize Layer Style' }).click();
-    await page.waitForTimeout(600);
+    await settled(page);
     await closeEffectsPanel(page);
-    await page.waitForTimeout(300);
+    await settled(page);
     const baked = await readComposite(page);
     await page.screenshot({ path: 'e2e/screenshots/multiply-shadow-baked-1525.png' });
 

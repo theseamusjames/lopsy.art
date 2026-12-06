@@ -11,6 +11,8 @@ import {
   enableEffect,
   setEffectColor,
   undo,
+  gestureSettled,
+  settled,
 } from './helpers';
 
 /**
@@ -34,18 +36,18 @@ async function dragMarquee(page: Page, x0: number, y0: number, x1: number, y1: n
   await page.mouse.move(end.x, end.y, { steps: 6 });
   await page.mouse.up();
   if (isAdditive) await page.keyboard.up('Shift');
-  await page.waitForTimeout(100);
+  await gestureSettled(page);
 }
 
 async function clickMenu(page: Page, menu: string, item: string): Promise<void> {
   await page.click(`button:has-text("${menu}")`);
   await page.getByRole('menuitem', { name: item, exact: true }).click();
-  await page.waitForTimeout(150);
+  await settled(page);
 }
 
 async function deselect(page: Page): Promise<void> {
   await page.keyboard.press('Control+d');
-  await page.waitForTimeout(150);
+  await settled(page);
 }
 
 async function dragDoc(page: Page, from: { x: number; y: number }, to: { x: number; y: number }): Promise<void> {
@@ -55,7 +57,7 @@ async function dragDoc(page: Page, from: { x: number; y: number }, to: { x: numb
   await page.mouse.down();
   await page.mouse.move(b.x, b.y, { steps: 12 });
   await page.mouse.up();
-  await page.waitForTimeout(150);
+  await gestureSettled(page);
 }
 
 async function historyLabels(page: Page): Promise<string[]> {
@@ -90,25 +92,25 @@ test.describe('autofix #1130 #1133 #1136 #1138 #1142 #1145 #1146', () => {
     await page.goto('/');
     await waitForStore(page);
     await createDocument(page, 800, 600, false);
-    await page.waitForTimeout(300);
+    await settled(page);
   });
 
   test('#1136 a colour edit on Color Overlay is its own undo step', async ({ page }) => {
     await setForegroundColor(page, 0, 0, 0);
     await clickMenu(page, 'Edit', 'Fill');
     await enableEffect(page, 'Color Overlay');
-    await page.waitForTimeout(150);
+    await settled(page);
     const before = await historyLabels(page);
     expect(before[before.length - 1]).toBe('Enable Color Overlay');
 
     await setEffectColor(page, 'Overlay color', 0x20, 0x40, 0xc0);
-    await page.waitForTimeout(200);
+    await settled(page);
     expect(await compositeAt(page, 400, 300)).toEqual([0x20, 0x40, 0xc0]);
     const after = await historyLabels(page);
     expect(after).toEqual([...before, 'Edit Color Overlay']);
 
     await undo(page);
-    await page.waitForTimeout(250);
+    await settled(page);
     expect(await historyLabels(page)).toEqual(before);
     // The overlay is still on, back at its default red.
     const [r, g, b] = await compositeAt(page, 400, 300);
@@ -119,13 +121,13 @@ test.describe('autofix #1130 #1133 #1136 #1138 #1142 #1145 #1146', () => {
 
   test('#1145 Add Layer with a collapsed group active adds a visible sibling', async ({ page }) => {
     await page.locator('[aria-label="New Group"]').click();
-    await page.waitForTimeout(100);
+    await settled(page);
     const groupId = (await getEditorState(page)).document.activeLayerId!;
     await page.locator('button[aria-label="Collapse group Group"]').click();
-    await page.waitForTimeout(100);
+    await settled(page);
 
     await page.locator('[aria-label="Add Layer"]').click();
-    await page.waitForTimeout(150);
+    await settled(page);
 
     const { document: doc } = await getEditorState(page);
     const newId = doc.activeLayerId!;
@@ -156,7 +158,7 @@ test.describe('autofix #1130 #1133 #1136 #1138 #1142 #1145 #1146', () => {
 
     // Fill a fresh layer with the new pattern: it must be the red square.
     await page.locator('[aria-label="Add Layer"]').click();
-    await page.waitForTimeout(100);
+    await settled(page);
     const target = (await getEditorState(page)).document.activeLayerId!;
     await page.click('button:has-text("Edit")');
     await page.click('button[role="menuitem"]:has-text("Fill with Pattern")');
@@ -167,7 +169,7 @@ test.describe('autofix #1130 #1133 #1136 #1138 #1142 #1145 #1146', () => {
     await swatches.first().click();
     await dialog.locator('button:has-text("Apply")').click();
     await expect(dialog).not.toBeVisible();
-    await page.waitForTimeout(200);
+    await settled(page);
 
     const px = await getPixelAt(page, 30, 30, target);
     expect(px.r).toBeGreaterThan(200);
@@ -181,7 +183,7 @@ test.describe('autofix #1130 #1133 #1136 #1138 #1142 #1145 #1146', () => {
     await dragMarquee(page, 200, 250, 600, 350);
     await clickMenu(page, 'Edit', 'Fill');
     await page.keyboard.press('v');
-    await page.waitForTimeout(100);
+    await settled(page);
 
     const theta = -Math.PI / 6;
     const cos = Math.cos(theta);
@@ -217,7 +219,7 @@ test.describe('autofix #1130 #1133 #1136 #1138 #1142 #1145 #1146', () => {
 
     await dragMarquee(page, 150, 150, 550, 450);
     await page.keyboard.press('v');
-    await page.waitForTimeout(100);
+    await settled(page);
     await dragDoc(page, { x: 570, y: 130 }, { x: 640, y: 260 });
     await expect(page.getByText('Deselect to transform the whole group', { exact: false })).toBeVisible();
     await deselect(page);
@@ -258,19 +260,19 @@ test.describe('autofix #1130 #1133 #1136 #1138 #1142 #1145 #1146', () => {
     await deselect(page);
 
     await page.keyboard.press('s');
-    await page.waitForTimeout(100);
+    await settled(page);
     await setToolOption(page, 'Size', 120);
     const source = await docToScreen(page, 200, 200);
     await page.keyboard.down('Alt');
     await page.mouse.click(source.x, source.y);
     await page.keyboard.up('Alt');
-    await page.waitForTimeout(100);
+    await gestureSettled(page);
 
     const previewRed = async (): Promise<number> => {
       const hover = await docToScreen(page, 550, 300);
       await page.mouse.move(hover.x - 2, hover.y);
       await page.mouse.move(hover.x, hover.y);
-      await page.waitForTimeout(250);
+      await settled(page);
       // The engine draws the preview disc on the screen canvas, under the
       // overlay's ring. Count red samples a few pixels off-centre; the
       // document under the cursor is white.
@@ -287,7 +289,7 @@ test.describe('autofix #1130 #1133 #1136 #1138 #1142 #1145 #1146', () => {
 
     // Layer 1 is empty: the stamp paints nothing, and the preview agrees.
     await setActiveLayer(page, layer1);
-    await page.waitForTimeout(100);
+    await settled(page);
     expect(await previewRed()).toBe(0);
   });
 });

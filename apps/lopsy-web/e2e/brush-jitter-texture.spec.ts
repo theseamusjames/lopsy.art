@@ -1,5 +1,5 @@
 import { test, expect, type Page } from './fixtures';
-import { setToolOption, setBrushModalOption, openBrushModal, closeBrushModal } from './helpers';
+import { setToolOption, setBrushModalOption, openBrushModal, closeBrushModal, gestureSettled, settled } from './helpers';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -60,7 +60,7 @@ async function drawStroke(page: Page, from: { x: number; y: number }, to: { x: n
   await page.mouse.down();
   await page.mouse.move(end.x, end.y, { steps });
   await page.mouse.up();
-  await page.waitForTimeout(400);
+  await gestureSettled(page);
 }
 
 async function readCompositedStrip(
@@ -114,7 +114,7 @@ async function readCompositedStrip(
 
 async function setupBrush(page: Page, opts: { size: number; opacity: number; hardness: number }) {
   await page.keyboard.press('b');
-  await page.waitForTimeout(100);
+  await settled(page);
   await setToolOption(page, 'Size', opts.size);
   await setToolOption(page, 'Opacity', opts.opacity);
   await setToolOption(page, 'Hardness', opts.hardness);
@@ -133,7 +133,7 @@ async function setupBrush(page: Page, opts: { size: number; opacity: number; har
 async function selectBrushTab(page: Page, tabName: string) {
   await openBrushModal(page);
   await page.locator(`[role="dialog"][aria-label="Brushes"] [role="option"]:has-text("${tabName}")`).click();
-  await page.waitForTimeout(50);
+  await settled(page);
 }
 
 async function setJitter(page: Page, sizeJ: number, angleJ: number, opacityJ: number) {
@@ -148,7 +148,7 @@ async function selectTexture(page: Page, textureName: string) {
   await selectBrushTab(page, 'Texture');
   const select = page.locator('[role="dialog"][aria-label="Brushes"] select[title="Brush texture"]');
   await select.selectOption({ label: textureName });
-  await page.waitForTimeout(100);
+  await settled(page);
   await closeBrushModal(page);
 }
 
@@ -156,7 +156,7 @@ async function selectTextureBlendMode(page: Page, mode: string) {
   await selectBrushTab(page, 'Texture');
   const select = page.locator('[role="dialog"][aria-label="Brushes"] select[title="Texture blend mode"]');
   await select.selectOption({ label: mode });
-  await page.waitForTimeout(100);
+  await settled(page);
   await closeBrushModal(page);
 }
 
@@ -174,7 +174,7 @@ test.describe('Brush jitter (#346)', () => {
     await waitForStore(page);
     await createDocument(page, 400, 200, false);
     await page.waitForSelector('[data-testid="canvas-container"]');
-    await page.waitForTimeout(500);
+    await settled(page);
 
     // Use a larger brush so we can sample at the edge to detect size variation.
     // At size 40 with 80% jitter, min dab is 8px (radius 4). Sampling at
@@ -192,7 +192,7 @@ test.describe('Brush jitter (#346)', () => {
 
     // Undo and draw with size jitter at 80%
     await page.keyboard.press('Control+z');
-    await page.waitForTimeout(300);
+    await settled(page);
 
     await setJitter(page, 80, 0, 0);
     await drawStroke(page, { x: 50, y: 100 }, { x: 350, y: 100 }, 40);
@@ -230,7 +230,7 @@ test.describe('Brush jitter (#346)', () => {
     // through, making the green channel vary along the stroke.
     await createDocument(page, 400, 200, false);
     await page.waitForSelector('[data-testid="canvas-container"]');
-    await page.waitForTimeout(500);
+    await settled(page);
 
     // Use wide spacing so individual dabs are distinguishable
     await setupBrush(page, { size: 20, opacity: 100, hardness: 100 });
@@ -248,7 +248,7 @@ test.describe('Brush jitter (#346)', () => {
 
     // Undo and draw with opacity jitter
     await page.keyboard.press('Control+z');
-    await page.waitForTimeout(300);
+    await settled(page);
 
     await setJitter(page, 0, 0, 80);
     await drawStroke(page, { x: 50, y: 100 }, { x: 350, y: 100 }, 40);
@@ -283,11 +283,11 @@ test.describe('Brush jitter (#346)', () => {
     await waitForStore(page);
     await createDocument(page, 400, 200, false);
     await page.waitForSelector('[data-testid="canvas-container"]');
-    await page.waitForTimeout(500);
+    await settled(page);
 
     // Select the Slash preset (elongated brush tip where rotation is visible)
     await page.keyboard.press('b');
-    await page.waitForTimeout(100);
+    await settled(page);
 
     await page.evaluate(() => {
       const ts = (window as unknown as Record<string, unknown>).__toolSettingsStore as {
@@ -300,7 +300,7 @@ test.describe('Brush jitter (#346)', () => {
       const slash = s.presets.find((p) => p.name === 'Slash');
       if (slash) s.setActivePreset(slash.id);
     });
-    await page.waitForTimeout(100);
+    await settled(page);
 
     await setToolOption(page, 'Size', 30);
     await setToolOption(page, 'Opacity', 100);
@@ -323,7 +323,7 @@ test.describe('Brush jitter (#346)', () => {
 
     // Undo and draw with angle jitter
     await page.keyboard.press('Control+z');
-    await page.waitForTimeout(300);
+    await settled(page);
 
     await setJitter(page, 0, 100, 0);
     await drawStroke(page, { x: 50, y: 100 }, { x: 350, y: 100 }, 20);
@@ -359,7 +359,7 @@ test.describe('Brush jitter (#346)', () => {
     await waitForStore(page);
     await createDocument(page, 400, 200, false);
     await page.waitForSelector('[data-testid="canvas-container"]');
-    await page.waitForTimeout(500);
+    await settled(page);
 
     await setupBrush(page, { size: 20, opacity: 100, hardness: 100 });
     await setJitter(page, 0, 0, 0);
@@ -369,7 +369,7 @@ test.describe('Brush jitter (#346)', () => {
     const firstSamples = await readCompositedStrip(page, 100, 80, 320, 10);
 
     await page.keyboard.press('Control+z');
-    await page.waitForTimeout(300);
+    await settled(page);
 
     await drawStroke(page, { x: 50, y: 100 }, { x: 350, y: 100 }, 40);
     const secondSamples = await readCompositedStrip(page, 100, 80, 320, 10);
@@ -400,7 +400,7 @@ test.describe('Brush speed size (#346)', () => {
     await waitForStore(page);
     await createDocument(page, 400, 200, false);
     await page.waitForSelector('[data-testid="canvas-container"]');
-    await page.waitForTimeout(500);
+    await settled(page);
 
     await setupBrush(page, { size: 40, opacity: 100, hardness: 100 });
     await setJitter(page, 0, 0, 0);
@@ -418,7 +418,7 @@ test.describe('Brush speed size (#346)', () => {
 
     // Undo and draw a fast stroke (few steps = fast mouse movement)
     await page.keyboard.press('Control+z');
-    await page.waitForTimeout(300);
+    await settled(page);
 
     await drawStroke(page, { x: 50, y: 60 }, { x: 350, y: 60 }, 3);
 
@@ -443,7 +443,7 @@ test.describe('Brush speed size (#346)', () => {
     await waitForStore(page);
     await createDocument(page, 400, 200, false);
     await page.waitForSelector('[data-testid="canvas-container"]');
-    await page.waitForTimeout(500);
+    await settled(page);
 
     await setupBrush(page, { size: 40, opacity: 100, hardness: 100 });
     await setJitter(page, 0, 0, 0);
@@ -481,7 +481,7 @@ test.describe('Brush texture (#346)', () => {
     // alpha so the white bg bleeds through in a pattern, visible in green channel.
     await createDocument(page, 400, 200, false);
     await page.waitForSelector('[data-testid="canvas-container"]');
-    await page.waitForTimeout(500);
+    await settled(page);
 
     await setupBrush(page, { size: 30, opacity: 100, hardness: 100 });
     await setJitter(page, 0, 0, 0);
@@ -496,7 +496,7 @@ test.describe('Brush texture (#346)', () => {
 
     // Undo and draw with Noise texture
     await page.keyboard.press('Control+z');
-    await page.waitForTimeout(300);
+    await settled(page);
 
     await selectTexture(page, 'Noise');
     await drawStroke(page, { x: 50, y: 100 }, { x: 350, y: 100 }, 40);
@@ -531,7 +531,7 @@ test.describe('Brush texture (#346)', () => {
     await waitForStore(page);
     await createDocument(page, 400, 200, false);
     await page.waitForSelector('[data-testid="canvas-container"]');
-    await page.waitForTimeout(500);
+    await settled(page);
 
     await setupBrush(page, { size: 30, opacity: 100, hardness: 100 });
     await setJitter(page, 0, 0, 0);
@@ -546,7 +546,7 @@ test.describe('Brush texture (#346)', () => {
 
     // Undo and draw with Subtract mode
     await page.keyboard.press('Control+z');
-    await page.waitForTimeout(300);
+    await settled(page);
 
     await selectTextureBlendMode(page, 'Subtract');
     await drawStroke(page, { x: 50, y: 100 }, { x: 350, y: 100 }, 40);
@@ -574,7 +574,7 @@ test.describe('Brush texture (#346)', () => {
     await waitForStore(page);
     await createDocument(page, 400, 200, false);
     await page.waitForSelector('[data-testid="canvas-container"]');
-    await page.waitForTimeout(500);
+    await settled(page);
 
     await setupBrush(page, { size: 30, opacity: 100, hardness: 100 });
     await setJitter(page, 0, 0, 0);
@@ -593,7 +593,7 @@ test.describe('Brush texture (#346)', () => {
 
     // Undo and draw with 200% scale (larger tiles, less oscillation)
     await page.keyboard.press('Control+z');
-    await page.waitForTimeout(300);
+    await settled(page);
 
     await selectBrushTab(page, 'Texture');
     await setBrushModalOption(page, 'Scale', 200);
@@ -646,7 +646,7 @@ test.describe('Brush texture (#346)', () => {
     await waitForStore(page);
     await createDocument(page, 400, 200, false);
     await page.waitForSelector('[data-testid="canvas-container"]');
-    await page.waitForTimeout(500);
+    await settled(page);
 
     await setupBrush(page, { size: 20, opacity: 100, hardness: 100 });
     await setJitter(page, 0, 0, 0);

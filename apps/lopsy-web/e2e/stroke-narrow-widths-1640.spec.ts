@@ -17,6 +17,7 @@ import {
   configureEffect,
   setEffectColor,
   closeEffectsPanel,
+  settled,
 } from './helpers';
 
 const mod = process.platform === 'darwin' ? 'Meta' : 'Control';
@@ -69,9 +70,9 @@ async function fillSquare(page: Page): Promise<void> {
   await page.mouse.up();
   await page.getByRole('button', { name: 'Edit', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Fill', exact: true }).click();
-  await page.waitForTimeout(150);
+  await settled(page);
   await page.keyboard.press(`${mod}+d`);
-  await page.waitForTimeout(100);
+  await settled(page);
 }
 
 test.describe('Stroke effect at narrow widths (#1640)', () => {
@@ -95,9 +96,9 @@ test.describe('Stroke effect at narrow widths (#1640)', () => {
         await configureEffect(page, 'Stroke', { Width: width });
         await page.locator(`[aria-label="Stroke position: ${position}"]`).click();
         await setEffectColor(page, 'Stroke color', 0, 0, 0);
-        await page.waitForTimeout(150);
+        await settled(page);
         await page.getByTestId('effects-drawer').getByRole('button', { name: 'Rasterize Layer Style' }).click();
-        await page.waitForTimeout(200);
+        await settled(page);
 
         const px = await readLayer(page, layerId);
         const runs = ROWS.map((y) => darkRun(px, y, SQUARE.x0 - width - 6));
@@ -106,7 +107,7 @@ test.describe('Stroke effect at narrow widths (#1640)', () => {
         if (Math.abs(mean - width) > 1) failures.push(`${position} W${width}: ring ${mean.toFixed(1)} px`);
 
         await page.keyboard.press(`${mod}+z`);
-        await page.waitForTimeout(200);
+        await settled(page);
       }
     }
     await closeEffectsPanel(page);

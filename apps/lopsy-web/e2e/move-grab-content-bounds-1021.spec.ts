@@ -1,5 +1,5 @@
 import { test, expect, type Page } from './fixtures';
-import { waitForStore, createDocument, selectTool, setToolOption, setForegroundColor, docToScreen, undo, getPixelAt, skipOnWgpu } from './helpers';
+import { waitForStore, createDocument, selectTool, setToolOption, setForegroundColor, docToScreen, undo, getPixelAt, skipOnWgpu, gestureSettled, settled } from './helpers';
 
 skipOnWgpu(test, 'counts readPixels on the WebGL context, and a click shorter than a readback does not start a grab on wgpu');
 
@@ -90,7 +90,7 @@ async function drag(page: Page, from: [number, number], to: [number, number]): P
   await page.mouse.down();
   await page.mouse.move(b.x, b.y, { steps: 6 });
   await page.mouse.up();
-  await page.waitForTimeout(100);
+  await gestureSettled(page);
 }
 
 /**
@@ -121,7 +121,7 @@ async function dragWholePixels(
   await page.mouse.down();
   await page.mouse.move(bx, by, { steps: 6 });
   await page.mouse.up();
-  await page.waitForTimeout(100);
+  await gestureSettled(page);
   return { dx: Math.round((bx - ax) / zoom), dy: Math.round((by - ay) / zoom) };
 }
 
@@ -130,7 +130,7 @@ test.describe('Move grab reads back strips, not the layer (#1021)', () => {
     await page.goto('/');
     await waitForStore(page);
     await createDocument(page, DOC_W, DOC_H, true);
-    await page.waitForTimeout(200);
+    await settled(page);
   });
 
   test('repeated grabs of a full-canvas layer read back at most w + h pixels each', async ({ page }) => {
@@ -141,7 +141,7 @@ test.describe('Move grab reads back strips, not the layer (#1021)', () => {
     await selectTool(page, 'fill');
     const centre = await docToScreen(page, DOC_W / 2, DOC_H / 2);
     await page.mouse.click(centre.x, centre.y);
-    await page.waitForTimeout(200);
+    await gestureSettled(page);
     const filled = await activeLayer(page);
     expect(filled.type).toBe('raster');
     expect(await getPixelAt(page, 10, 10)).toMatchObject({ r: 40, g: 120, b: 200, a: 255 });
@@ -226,7 +226,7 @@ test.describe('Move grab reads back strips, not the layer (#1021)', () => {
     await page.mouse.move(grab.x, grab.y);
     await page.mouse.down();
     await page.mouse.up();
-    await page.waitForTimeout(100);
+    await gestureSettled(page);
     await page.screenshot({ path: 'e2e/screenshots/move-grab-soft-stroke.png' });
 
     const cropped = await activeLayer(page);

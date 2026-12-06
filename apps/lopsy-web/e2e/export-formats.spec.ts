@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures';
-import { waitForStore, createDocument, drawRect } from './helpers';
+import { waitForStore, createDocument, drawRect, settled } from './helpers';
 
 /**
  * Opens the Export dialog via File > Export…, selects a format, and clicks Export.
@@ -7,7 +7,7 @@ import { waitForStore, createDocument, drawRect } from './helpers';
  */
 async function exportViaDialog(page: import('@playwright/test').Page, format: 'PNG' | 'JPEG' | 'WebP' | 'BMP') {
   await page.getByRole('button', { name: 'File' }).click();
-  await page.waitForTimeout(200);
+  await settled(page);
   await page.getByRole('menuitem', { name: 'Export…' }).click();
 
   const dialog = page.getByRole('dialog', { name: 'Export' });
@@ -15,7 +15,7 @@ async function exportViaDialog(page: import('@playwright/test').Page, format: 'P
 
   // Select the desired format
   await dialog.getByRole('button', { name: format, exact: true }).click();
-  await page.waitForTimeout(100);
+  await settled(page);
 
   // Click Export
   await dialog.getByRole('button', { name: 'Export', exact: true }).click();
@@ -26,14 +26,14 @@ test.describe('Export formats (#57)', () => {
     await page.goto('/');
     await waitForStore(page);
     await createDocument(page, 100, 100, false);
-    await page.waitForTimeout(300);
+    await settled(page);
     await drawRect(page, 10, 10, 20, 20, { r: 255, g: 0, b: 0 });
-    await page.waitForTimeout(200);
+    await settled(page);
   });
 
   test('export menu shows all format options', async ({ page }) => {
     await page.getByRole('button', { name: 'File' }).click();
-    await page.waitForTimeout(200);
+    await settled(page);
 
     await expect(page.getByRole('menuitem', { name: 'Export…' })).toBeVisible();
     await expect(page.getByRole('menuitem', { name: 'Quick Export PNG' })).toBeVisible();

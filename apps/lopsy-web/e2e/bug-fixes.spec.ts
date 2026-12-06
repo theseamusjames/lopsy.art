@@ -24,6 +24,7 @@ import {
   addAdjustment,
   toggleAdjustmentsEnabled,
   setGroupBlendMode,
+  settled,
 } from './helpers';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -167,17 +168,17 @@ async function fitToView(page: Page): Promise<void> {
     };
     store.getState().fitToView();
   });
-  await page.waitForTimeout(300);
+  await settled(page);
 }
 
 async function selectMoveTool(page: Page): Promise<void> {
   await page.keyboard.press('v');
-  await page.waitForTimeout(100);
+  await settled(page);
 }
 
 async function clickAlignButton(page: Page, label: string): Promise<void> {
   await page.click(`button[aria-label="${label}"]`);
-  await page.waitForTimeout(100);
+  await settled(page);
 }
 
 async function getLayerPosition(page: Page, layerId?: string): Promise<{ x: number; y: number }> {
@@ -267,7 +268,7 @@ test.describe('Bug Fix: Layer Masks', () => {
       layerId,
     );
 
-    await page.waitForTimeout(300);
+    await settled(page);
 
     // Verify compositing: left side should be transparent, right side should be red
     const leftPixel = await getCompositePixelAt(page, 25, 100);
@@ -329,7 +330,7 @@ test.describe('Bug Fix: Selection Constraining Painting', () => {
     // drawRect drags a 50,50 → 150,150 marquee and fills inside it.
     await setActiveLayer(page, layerId);
     await drawRect(page, 50, 50, 100, 100, { r: 0, g: 255, b: 0 });
-    await page.waitForTimeout(300);
+    await settled(page);
 
     // Inside painted region: should be green
     const insidePixel = await getCompositePixelAt(page, 100, 100);
@@ -380,7 +381,7 @@ test.describe('Bug Fix: Flatten Image', () => {
       };
       return store.getState().flattenImage();
     });
-    await page.waitForTimeout(300);
+    await settled(page);
 
     const flatState = await getEditorState(page);
     expect(flatState.document.layers).toHaveLength(2);
@@ -420,12 +421,12 @@ test.describe('Bug Fix: Flatten Image', () => {
       };
       return store.getState().flattenImage();
     });
-    await page.waitForTimeout(300);
+    await settled(page);
 
     expect((await getEditorState(page)).document.layers).toHaveLength(2);
 
     await undo(page);
-    await page.waitForTimeout(500);
+    await settled(page);
     const restored = await getEditorState(page);
     expect(restored.document.layers).toHaveLength(4);
 
@@ -487,7 +488,7 @@ test.describe('Bug Fix: Clone Stamp', () => {
       },
       layerId,
     );
-    await page.waitForTimeout(200);
+    await settled(page);
 
     // Verify the cloned region matches the source
     // Source (15,15) = red -> Dest (105,105) should be red
@@ -548,14 +549,14 @@ test.describe('Bug Fix: Clone Stamp', () => {
     );
 
     // Cloned pixel should exist — use composite readback since JS data may be flushed to GPU
-    await page.waitForTimeout(200);
+    await settled(page);
     const clonedPixel = await getCompositePixelAt(page, 55, 55);
     expect(clonedPixel.r).toBeGreaterThan(200);
     expect(clonedPixel.a).toBeGreaterThan(200);
 
     // Undo the clone
     await undo(page);
-    await page.waitForTimeout(200);
+    await settled(page);
     const afterUndo = await getCompositePixelAt(page, 55, 55);
     expect(afterUndo.r).toBeLessThan(50);
   });
@@ -573,13 +574,13 @@ test.describe('Bug Fix: Move/Align Buttons', () => {
 
     // Paint a 40x40 block at top-left corner
     await drawRect(page, 0, 0, 40, 40, { r: 255, g: 0, b: 0 });
-    await page.waitForTimeout(200);
+    await settled(page);
 
     const posBefore = await getLayerPosition(page);
     expect(posBefore.x).toBe(0);
 
     await clickAlignButton(page, 'Align center horizontally');
-    await page.waitForTimeout(200);
+    await settled(page);
 
     const posAfter = await getLayerPosition(page);
     // Content at (0,0) size 40x40, canvas 200 wide
@@ -593,10 +594,10 @@ test.describe('Bug Fix: Move/Align Buttons', () => {
     await selectMoveTool(page);
 
     await drawRect(page, 0, 0, 40, 40, { r: 255, g: 0, b: 0 });
-    await page.waitForTimeout(200);
+    await settled(page);
 
     await clickAlignButton(page, 'Align center vertically');
-    await page.waitForTimeout(200);
+    await settled(page);
 
     const posAfter = await getLayerPosition(page);
     expect(posAfter.y).toBe(80);
@@ -608,11 +609,11 @@ test.describe('Bug Fix: Move/Align Buttons', () => {
     await selectMoveTool(page);
 
     await drawRect(page, 10, 10, 20, 30, { r: 0, g: 0, b: 255 });
-    await page.waitForTimeout(200);
+    await settled(page);
 
     await clickAlignButton(page, 'Align center horizontally');
     await clickAlignButton(page, 'Align center vertically');
-    await page.waitForTimeout(200);
+    await settled(page);
 
     const pos = await getLayerPosition(page);
     // GPU texture is cropped to content size; antialiasing can add ±1px to bounds.
@@ -638,7 +639,7 @@ test.describe('Bug Fix: Image Adjustments', () => {
     // Paint a mid-gray rectangle
     await setActiveLayer(page, layerId);
     await drawRect(page, 0, 0, 100, 100, { r: 128, g: 128, b: 128 });
-    await page.waitForTimeout(300);
+    await settled(page);
 
     // Read baseline composite pixel
     const before = await getCompositePixelAt(page, 50, 50);
@@ -647,7 +648,7 @@ test.describe('Bug Fix: Image Adjustments', () => {
     const groupId = await getRootGroupId(page);
     await setGroupBlendMode(page, groupId, 'normal');
     await addAdjustment(page, groupId, 'exposure', { exposure: 1.0 });
-    await page.waitForTimeout(500);
+    await settled(page);
 
     // Re-render and check composite
     const after = await getCompositePixelAt(page, 50, 50);
@@ -669,7 +670,7 @@ test.describe('Bug Fix: Image Adjustments', () => {
   test('disabling adjustments restores original composite', async ({ page }) => {
     await createDocument(page, 100, 100, false);
     await drawRect(page, 0, 0, 100, 100, { r: 100, g: 100, b: 100 });
-    await page.waitForTimeout(300);
+    await settled(page);
 
     const original = await getCompositePixelAt(page, 50, 50);
 
@@ -677,14 +678,14 @@ test.describe('Bug Fix: Image Adjustments', () => {
     const groupId = await getRootGroupId(page);
     await setGroupBlendMode(page, groupId, 'normal');
     await addAdjustment(page, groupId, 'contrast', { contrast: 50 });
-    await page.waitForTimeout(500);
+    await settled(page);
 
     const adjusted = await getCompositePixelAt(page, 50, 50);
     expect(adjusted.r).not.toBe(original.r);
 
     // Disable adjustments via the UI toggle
     await toggleAdjustmentsEnabled(page, groupId);
-    await page.waitForTimeout(500);
+    await settled(page);
 
     const restored = await getCompositePixelAt(page, 50, 50);
     expect(Math.abs(restored.r - original.r)).toBeLessThan(5);
@@ -878,7 +879,7 @@ test.describe('Masterpiece: Full Feature Integration', () => {
       'horizontal',
       bgId,
     );
-    await page.waitForTimeout(300);
+    await settled(page);
 
     // -----------------------------------------------------------------------
     // Layer 1: Sun (yellow/orange circle) with outer glow
@@ -900,7 +901,7 @@ test.describe('Masterpiece: Full Feature Integration', () => {
     });
     await setEffectColor(page, 'Glow color', 255, 200, 50);
     await closeEffectsPanel(page);
-    await page.waitForTimeout(300);
+    await settled(page);
 
     // -----------------------------------------------------------------------
     // Layer 2: Mountains (dark green triangles) with drop shadow
@@ -925,7 +926,7 @@ test.describe('Masterpiece: Full Feature Integration', () => {
     await enableEffect(page, 'Color Overlay');
     await setEffectColor(page, 'Overlay color', 30, 80, 30);
     await closeEffectsPanel(page);
-    await page.waitForTimeout(300);
+    await settled(page);
 
     // -----------------------------------------------------------------------
     // Layer 3: Clouds (white circles) with 60% opacity
@@ -946,7 +947,7 @@ test.describe('Masterpiece: Full Feature Integration', () => {
 
     // Set cloud layer to 60% opacity
     await setLayerOpacity(page, cloudLayerId, 60);
-    await page.waitForTimeout(300);
+    await settled(page);
 
     // -----------------------------------------------------------------------
     // Layer 4: Abstract brush strokes in various colors
@@ -970,7 +971,7 @@ test.describe('Masterpiece: Full Feature Integration', () => {
     });
     await setEffectColor(page, 'Glow color', 255, 240, 200);
     await closeEffectsPanel(page);
-    await page.waitForTimeout(300);
+    await settled(page);
 
     // -----------------------------------------------------------------------
     // Apply image adjustments: slight exposure boost + vignette
@@ -996,7 +997,7 @@ test.describe('Masterpiece: Full Feature Integration', () => {
         vibrance: 0,
       });
     });
-    await page.waitForTimeout(300);
+    await settled(page);
 
     // -----------------------------------------------------------------------
     // Verify the composition
@@ -1018,13 +1019,13 @@ test.describe('Masterpiece: Full Feature Integration', () => {
     expect(cloudLayer.opacity).toBe(0.6);
 
     // Verify some composite pixels are non-transparent
-    await page.waitForTimeout(500);
+    await settled(page);
     const centerPixel = await getCompositePixelAt(page, 300, 200);
     expect(centerPixel.a).toBeGreaterThan(0);
 
     // Take screenshot
     await fitToView(page);
-    await page.waitForTimeout(500);
+    await settled(page);
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'masterpiece-viewport.png') });
 
     // -----------------------------------------------------------------------

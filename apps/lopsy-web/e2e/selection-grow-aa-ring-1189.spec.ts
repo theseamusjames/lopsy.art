@@ -1,5 +1,5 @@
 import { test, expect, type Page } from './fixtures';
-import { waitForStore, createDocument, docToScreen } from './helpers';
+import { waitForStore, createDocument, docToScreen, gestureSettled, settled } from './helpers';
 
 // #1189 — Select → Grow kept the old anti-aliased edge pixels at their
 // partial coverage, so filling the grown selection left a faint ring of the
@@ -12,13 +12,13 @@ async function dragOnCanvas(page: Page, x0: number, y0: number, x1: number, y1: 
   await page.mouse.down();
   await page.mouse.move(end.x, end.y, { steps: 8 });
   await page.mouse.up();
-  await page.waitForTimeout(150);
+  await gestureSettled(page);
 }
 
 async function menu(page: Page, top: string, item: RegExp): Promise<void> {
   await page.locator('nav[aria-label="Application menu"]').getByRole('button', { name: top, exact: true }).click();
   await page.locator(`[role="menu"][aria-label="${top}"]`).getByRole('menuitem', { name: item }).first().click();
-  await page.waitForTimeout(200);
+  await settled(page);
 }
 
 async function growBy(page: Page, amount: number): Promise<void> {
@@ -29,7 +29,7 @@ async function growBy(page: Page, amount: number): Promise<void> {
   await input.fill(String(amount));
   await input.press('Tab');
   await modal.getByRole('button', { name: 'Apply' }).click();
-  await page.waitForTimeout(300);
+  await settled(page);
 }
 
 interface AlphaStats {
@@ -78,7 +78,7 @@ test.describe('Select → Grow anti-aliased edge (#1189)', () => {
     await growBy(page, 10);
     await menu(page, 'Edit', /^Fill$/);
     await page.keyboard.press('Control+d');
-    await page.waitForTimeout(200);
+    await settled(page);
     await page.screenshot({ path: 'e2e/screenshots/selection-grow-aa-ring.png' });
 
     const stats = await alphaInsideGrownEllipse(page);

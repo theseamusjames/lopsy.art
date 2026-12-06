@@ -1,5 +1,5 @@
 import { test, expect, type Page } from './fixtures';
-import { setToolOption, setForegroundColor, openBrushModal, closeBrushModal } from './helpers';
+import { setToolOption, setForegroundColor, openBrushModal, closeBrushModal, gestureSettled, settled } from './helpers';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -60,7 +60,7 @@ async function drawStroke(page: Page, from: { x: number; y: number }, to: { x: n
   await page.mouse.down();
   await page.mouse.move(end.x, end.y, { steps });
   await page.mouse.up();
-  await page.waitForTimeout(300);
+  await gestureSettled(page);
 }
 
 type PixelSnapshot = { width: number; height: number; pixels: number[] };
@@ -86,14 +86,14 @@ function pixelDiff(a: PixelSnapshot, b: PixelSnapshot): number {
 
 async function makeRectSelection(page: Page, x: number, y: number, w: number, h: number) {
   await page.keyboard.press('m');
-  await page.waitForTimeout(100);
+  await settled(page);
   const start = await docToScreen(page, x, y);
   const end = await docToScreen(page, x + w, y + h);
   await page.mouse.move(start.x, start.y);
   await page.mouse.down();
   await page.mouse.move(end.x, end.y, { steps: 5 });
   await page.mouse.up();
-  await page.waitForTimeout(300);
+  await gestureSettled(page);
 }
 
 async function pushHistory(page: Page) {
@@ -103,7 +103,7 @@ async function pushHistory(page: Page) {
     };
     store.getState().pushHistory('test');
   });
-  await page.waitForTimeout(200);
+  await settled(page);
 }
 
 // ---------------------------------------------------------------------------
@@ -139,7 +139,7 @@ test.describe('Define Brush from Selection', () => {
     await page.evaluate(() => { window.prompt = () => 'PaintBlob'; });
     await page.locator('nav[aria-label="Application menu"] button:has-text("Edit")').click();
     await page.locator('[role="menu"][aria-label="Edit"] button:has-text("Define Brush...")').click();
-    await page.waitForTimeout(500);
+    await settled(page);
 
     // Verify tip was created with meaningful dimensions
     const tipInfo = await page.evaluate(() => {
@@ -176,19 +176,19 @@ test.describe('Define Brush from Selection', () => {
 
     // Create a fresh document and dab the blob brush
     await page.keyboard.press('Escape');
-    await page.waitForTimeout(200);
+    await settled(page);
     await createDocument(page, 400, 300, true);
-    await page.waitForTimeout(300);
+    await settled(page);
 
     await page.keyboard.press('b');
     await setForegroundColor(page, 255, 0, 0);
     await setToolOption(page, 'Size', 150);
     // Wait for the frame sync to re-upload the brush tip to the new engine
-    await page.waitForTimeout(1000);
+    await settled(page);
 
     const center = await docToScreen(page, 200, 150);
     await page.mouse.click(center.x, center.y);
-    await page.waitForTimeout(500);
+    await gestureSettled(page);
 
     // Flush the stroke to the layer texture
     await pushHistory(page);
@@ -271,7 +271,7 @@ test.describe('Define Brush from Selection', () => {
     });
     await page.locator('nav[aria-label="Application menu"] button:has-text("Edit")').click();
     await page.locator('[role="menu"][aria-label="Edit"] button:has-text("Define Color Brush...")').click();
-    await page.waitForTimeout(500);
+    await settled(page);
 
     // Verify the tip kind is 'color'
     const tipInfo = await page.evaluate(() => {
@@ -290,18 +290,18 @@ test.describe('Define Brush from Selection', () => {
     // Set foreground to RED — if the brush paints green (source color)
     // instead of red (foreground), that proves color tip works.
     await page.keyboard.press('Escape');
-    await page.waitForTimeout(200);
+    await settled(page);
     await createDocument(page, 400, 300, true);
-    await page.waitForTimeout(300);
+    await settled(page);
 
     await page.keyboard.press('b');
     await setForegroundColor(page, 255, 0, 0);
     await setToolOption(page, 'Size', 100);
-    await page.waitForTimeout(200);
+    await settled(page);
 
     const center = await docToScreen(page, 200, 150);
     await page.mouse.click(center.x, center.y);
-    await page.waitForTimeout(500);
+    await gestureSettled(page);
 
     await page.screenshot({ path: 'e2e/screenshots/brush-define-color.png' });
 
@@ -341,7 +341,7 @@ test.describe('Sub-Brushes', () => {
     await createDocument(page, 600, 400, true);
     await page.waitForSelector('[data-testid="canvas-container"]');
     await page.keyboard.press('b');
-    await page.waitForTimeout(200);
+    await settled(page);
   });
 
   test('adding a sub-brush produces more paint per stroke', async ({ page }) => {
@@ -359,7 +359,7 @@ test.describe('Sub-Brushes', () => {
 
     // Undo
     await page.keyboard.press('Control+z');
-    await page.waitForTimeout(500);
+    await settled(page);
 
     // Add a sub-brush via store
     await page.evaluate(() => {
@@ -455,7 +455,7 @@ test.describe('Sub-Brushes', () => {
 
     // Undo
     await page.keyboard.press('Control+z');
-    await page.waitForTimeout(500);
+    await settled(page);
 
     // Set angle jitter to 100 on the sub-brush
     await page.evaluate(() => {
@@ -491,14 +491,14 @@ test.describe('Sub-Brushes', () => {
     // Navigate to Sub-Brushes tab
     const dialog = page.locator('[role="dialog"][aria-label="Brushes"]');
     await dialog.locator('text=Sub-Brushes').click();
-    await page.waitForTimeout(100);
+    await settled(page);
 
     // Initially no sub-brushes
     await expect(dialog.locator('text=Add Sub-Brush')).toBeVisible();
 
     // Add a sub-brush
     await dialog.locator('text=Add Sub-Brush').click();
-    await page.waitForTimeout(100);
+    await settled(page);
 
     // Should see "Sub-Brush 1" and a Remove button
     await expect(dialog.locator('text=Sub-Brush 1')).toBeVisible();
@@ -506,12 +506,12 @@ test.describe('Sub-Brushes', () => {
 
     // Add another
     await dialog.locator('text=Add Sub-Brush').click();
-    await page.waitForTimeout(100);
+    await settled(page);
     await expect(dialog.locator('text=Sub-Brush 2')).toBeVisible();
 
     // Remove the first one
     await dialog.locator('text=Remove').first().click();
-    await page.waitForTimeout(100);
+    await settled(page);
 
     // Only one sub-brush remains
     const subBrushCount = await page.evaluate(() => {
@@ -534,7 +534,7 @@ test.describe('Sub-Brushes', () => {
     await openBrushModal(page);
     const dialog = page.locator('[role="dialog"][aria-label="Brushes"]');
     await dialog.locator('text=Dynamics').click();
-    await page.waitForTimeout(100);
+    await settled(page);
 
     // Scatter slider should be visible in the dynamics panel
     const scatterInput = dialog.locator('[aria-label="Scatter value"]');
@@ -556,7 +556,7 @@ test.describe('Brush Modal Preview', () => {
     await createDocument(page, 400, 300, true);
     await page.waitForSelector('[data-testid="canvas-container"]');
     await page.keyboard.press('b');
-    await page.waitForTimeout(200);
+    await settled(page);
   });
 
   test('preview area has increased height (100px)', async ({ page }) => {
