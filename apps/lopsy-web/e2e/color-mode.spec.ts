@@ -8,6 +8,7 @@
 import { test, expect, type Page } from './fixtures';
 import {
   createDocument,
+  settled,
   waitForStore,
   drawRect,
   undo,
@@ -397,7 +398,9 @@ test.describe('Document color mode', () => {
     const flattened = (await getEditorState(page)).document.layers.length;
     expect(flattened).toBeLessThan(beforeLayers);
 
-    await addLayer(page);
+    // Refused: addLayer would wait for a new active layer that never comes.
+    await page.locator('[aria-label="Add Layer"]').click();
+    await settled(page);
     expect((await getEditorState(page)).document.layers.length).toBe(flattened);
 
     // Flatten + convert is a single undo step.

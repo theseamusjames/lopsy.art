@@ -1,4 +1,5 @@
 import { expect, test, type Page } from './test';
+import { openControl } from './edit-panel';
 import { openGeneratedImage, openHarness, waitForPreview, waitForReady } from './harness';
 
 /**
@@ -44,6 +45,7 @@ async function previewCount(page: Page): Promise<number> {
 }
 
 async function setValue(page: Page, label: string, value: string): Promise<void> {
+  await openControl(page, label);
   const readout = page.getByLabel(`${label} value`, { exact: true });
   await readout.fill(value);
   await readout.press('Enter');
