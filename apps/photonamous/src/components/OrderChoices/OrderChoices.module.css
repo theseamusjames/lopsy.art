@@ -1,0 +1,45 @@
+/* The direction's two arrows on a sunken strip; the one on is raised, as a segmented control's is. */
+.directions {
+  display: inline-flex;
+  flex: none;
+  gap: 2px;
+  margin-right: var(--space-1);
+  padding: 2px;
+  border-radius: var(--radius-sm);
+  background: var(--color-bg-primary);
+}
+
+.direction {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+}
+
+.direction:hover {
+  color: var(--color-text-primary);
+}
+
+.direction[aria-checked='true'],
+.direction[aria-pressed='true'] {
+  background: var(--color-bg-tertiary);
+  color: var(--color-text-primary);
+}
+
+.direction:focus-visible {
+  outline: 2px solid var(--ph-focus-ring);
+  outline-offset: -2px;
+}
+
+/* The phone's drawer: arrows a finger can hit. */
+.directions[data-variant='radios'] .direction {
+  width: 44px;
+  height: 40px;
+}

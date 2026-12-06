@@ -1,0 +1,59 @@
+.button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 24px;
+  max-width: 260px;
+  height: 24px;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-bg-tertiary);
+  color: var(--color-text-secondary);
+  font-family: var(--font-ui);
+  font-size: var(--font-size-sm);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.button:hover {
+  background: var(--color-bg-hover);
+}
+
+.button:focus-visible {
+  outline: 2px solid var(--ph-focus-ring);
+  outline-offset: 1px;
+}
+
+/* Open: filled, as a pressed button is. */
+.button[data-open='true'] {
+  border-color: var(--color-accent);
+  background: var(--color-accent-subtle);
+}
+
+/* The Filter button: one width in every state; its words are cut, the chevron keeps to the right. */
+.button[data-fixed='true'] {
+  width: 148px;
+}
+
+.button[data-fixed='true'] .end {
+  margin-left: auto;
+}
+
+.name {
+  flex: none;
+}
+
+.value {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color-text-primary);
+  font-weight: 600;
+  text-overflow: ellipsis;
+}
+
+.end {
+  display: inline-flex;
+  flex: none;
+  color: var(--color-text-primary);
+}

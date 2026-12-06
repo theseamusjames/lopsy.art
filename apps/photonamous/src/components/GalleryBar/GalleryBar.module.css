@@ -1,0 +1,60 @@
+/* 52 px tall (8 px over 44 px buttons): the grid leaves room for it at its foot (PhotoGrid.module.css). */
+.bar {
+  display: flex;
+  flex: none;
+  padding: var(--space-2) var(--space-2) 0;
+}
+
+/* Three joined buttons of one width. */
+.button {
+  display: inline-flex;
+  flex: 1 1 0;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--color-border);
+  background: var(--color-bg-tertiary);
+  color: var(--color-text-primary);
+  font-family: var(--font-ui);
+  font-size: var(--font-size-md);
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.button + .button {
+  border-left: none;
+}
+
+.button:first-child {
+  border-radius: var(--radius-md) 0 0 var(--radius-md);
+}
+
+.button:last-child {
+  border-radius: 0 var(--radius-md) var(--radius-md) 0;
+}
+
+.button:hover {
+  background: var(--color-bg-hover);
+}
+
+.button:focus-visible {
+  position: relative;
+  outline: 2px solid var(--ph-focus-ring);
+  outline-offset: -2px;
+}
+
+/* Nothing set: the kind's own word, muted. */
+.button[data-muted='true'] {
+  color: var(--color-text-secondary);
+  font-weight: normal;
+}
+
+.words {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

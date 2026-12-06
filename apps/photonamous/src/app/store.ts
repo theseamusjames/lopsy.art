@@ -10,7 +10,8 @@ import type { ImportJob } from '@lopsy/photos-core/import/types';
 import type { InterruptedImport } from '@lopsy/photos-core/import/interrupted';
 import type { Connection, ExportDestinationChoice, ExportJob, StorageChoice } from './backend';
 import { EMPTY_SELECTION, type Selection } from '../library/selection';
-import { gridColumns } from '../library/grid-window';
+import { gridColumns, type SectionSpan } from '../library/grid-window';
+import type { GridRows } from '../library/grid-keys';
 import type { Collection, SortOrder } from '../library/asset-query';
 import { NO_FACETS, type FacetFilter } from '../library/finding';
 import type { GroupBy, GroupsAs } from '../library/grouping';
@@ -20,8 +21,14 @@ import type { CompareSize } from '../library/compare';
 
 /** `cull` is the view users know as Full screen: one photo filling the screen, where marking moves on. */
 export type ViewMode = 'grid' | 'single' | 'compare' | 'cull';
-/** The drawers a phone's library has in place of its side columns: the list of places, and the details. */
-export type MobilePanel = 'places' | 'details' | null;
+/**
+ * The drawers a phone's library has in place of its side columns: the list
+ * of places, and the details. And the drawer of Filter, Group and Order,
+ * open on one of its tabs (`GalleryTab`).
+ */
+export type MobilePanel = 'places' | 'details' | GalleryTab | null;
+/** The tabs of the phone's Filter, Group and Order drawer. */
+export type GalleryTab = 'filter' | 'group' | 'order';
 /** A dialog that covers the app, with what it was opened for. One at a time. */
 export type Dialog =
   | { readonly kind: 'import'; readonly files: readonly File[] }
@@ -89,6 +96,8 @@ export interface UiState {
   readonly editSizes: EditSizes | null;
   /** The grid's inner width, as measured when it resizes (0 until then): its columns, for the up and down arrows, follow from it (gridColumnsOf). */
   readonly gridWidth: number;
+  /** The sections the grid draws its tiles in, as it draws them (empty when ungrouped, or one tab is on show): the up and down arrows cross them row by row (gridRowsOf). */
+  readonly gridSections: readonly SectionSpan[];
 
   readonly importJob: ImportJob | null;
   /** What a reload left of imports, files to choose again (backend getInterruptedImport); null when nothing is missing. */
@@ -135,6 +144,7 @@ export interface UiState {
   setEditing(target: EditTarget | null): void;
   setEditSizes(sizes: EditSizes | null): void;
   setGridWidth(width: number): void;
+  setGridSections(sections: readonly SectionSpan[]): void;
   setImportJob(job: ImportJob | null): void;
   setInterruptedImport(interrupted: InterruptedImport | null): void;
   /** A new export (with what it was asked to do), or none; its outcome is not seen yet. */
@@ -177,6 +187,7 @@ export const useUi = create<UiState>()((set) => ({
   editing: null,
   editSizes: null,
   gridWidth: 0,
+  gridSections: [],
   importJob: null,
   interruptedImport: null,
   exportJob: null,
@@ -246,6 +257,7 @@ export const useUi = create<UiState>()((set) => ({
   setEditSizes: (editSizes) => set({ editSizes }),
   setEditing: (editing) => set(editing ? { editing, mobilePanel: null } : { editing, editSizes: null }),
   setGridWidth: (gridWidth) => set({ gridWidth }),
+  setGridSections: (gridSections) => set({ gridSections }),
   setImportJob: (importJob) => set({ importJob }),
   setInterruptedImport: (interruptedImport) => set({ interruptedImport }),
   setExportJob: (exportJob, asked = null) => set({ exportJob, exportAsked: exportJob ? asked : null, exportOutcomeSeen: false }),
@@ -256,4 +268,9 @@ export const useUi = create<UiState>()((set) => ({
 /** The columns the grid shows: as many tiles of the chosen size as fit its width. */
 export function gridColumnsOf(ui: Pick<UiState, 'gridWidth' | 'thumbSize'>): number {
   return gridColumns(ui.gridWidth, ui.thumbSize);
+}
+
+/** How the grid's `count` tiles fall into rows, for the up and down arrows (grid-keys.ts `rowMove`). */
+export function gridRowsOf(ui: Pick<UiState, 'gridWidth' | 'thumbSize' | 'gridSections'>, count: number): GridRows {
+  return { count, columns: gridColumnsOf(ui), sections: ui.gridSections };
 }
