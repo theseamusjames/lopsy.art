@@ -329,7 +329,8 @@ export async function isAtFullSize(page: Page): Promise<boolean> {
  */
 export async function waitForFullSize(page: Page, timeout = 5 * 60_000): Promise<void> {
   await page.waitForFunction(() => window.__photonamousScreenEngine?.isSettled() === true, undefined, { timeout });
-  await expect(page.getByTestId('loading-badge')).toHaveCount(0);
+  // The badge leaves with the load's last frame, which can take a while on a loaded machine.
+  await expect(page.getByTestId('loading-badge')).toHaveCount(0, { timeout });
 }
 
 /** The full-size loads the Edit view's engine has started, and those that replaced a working image (development builds). */
