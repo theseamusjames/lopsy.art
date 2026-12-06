@@ -1,18 +1,33 @@
 name: PR Checks
 
+# Once per push to a PR: a push to a branch with a PR used to start a second
+# run on `push` as well, with every job but e2e. A branch with no PR gets no
+# run until its PR opens; run one by hand with
+# `gh workflow run "PR Checks" --ref <branch>` (no e2e: it has no base).
+#
+# On a push to main only the three jobs that fill a cache run (Build WASM
+# engine, Rust tests, WGSL): a cache saved on a PR's run is scoped to that
+# PR's merge ref and no other PR can restore it, while one saved on main can
+# be restored by every PR. So a PR whose engine matches main's skips the
+# WASM build, and the cargo caches stop being rebuilt and saved per PR. Every
+# other job has `if: github.event_name != 'push'`.
 on:
   pull_request:
+  workflow_dispatch:
   push:
-    branches-ignore: [main]
+    branches: [main]
 
-# Cancel in-progress runs for the same ref when a new push arrives.
+# Cancel in-progress runs for the same ref when a new push arrives: a PR's
+# runs share refs/pull/<n>/merge, and on main the newest merge wins.
 concurrency:
   group: pr-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
+  # Not on main, where deploy.yml checks it.
   tutorial-projects:
     name: Tutorial projects on R2
+    if: github.event_name != 'push'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -35,9 +50,21 @@ jobs:
           node-version: 22
           cache: pnpm
 
+      # The runner image's Rust, in the cache keys: a build or target folder
+      # from another compiler is no use, and a key that hits is never saved
+      # again, so without it a new image would restore a stale one forever.
+      - name: Rust version (for the cache keys)
+        id: rust
+        run: echo "version=$(rustc --version | cut -d' ' -f2)" >> "$GITHUB_OUTPUT"
+
       # Both builds: Photonamous runs WebGPU by default and WebGL where it is
-      # not offered. The key's prefix changed when pkg-wgpu joined, so no
-      # entry holding pkg alone is restored.
+      # not offered. The key covers what the build reads: all of engine/
+      # (sources, shaders, and the brushes, fonts, ICC and camera data it
+      # embeds), the build scripts with their flags (engine-web's
+      # package.json, the root one that forwards to it), this workflow's
+      # steps, and the compiler. Not pnpm-lock.yaml: wasm-pack reads no
+      # node_modules. wasm-pack itself is the installer's latest and is not
+      # in the key.
       - name: Cache WASM pkg output
         id: wasm-cache
         uses: actions/cache@v4
@@ -45,7 +72,7 @@ jobs:
           path: |
             packages/engine-web/pkg
             packages/engine-web/pkg-wgpu
-          key: wasm-pkgs-${{ hashFiles('engine/**/*.rs', 'engine/**/Cargo.toml', 'engine/**/Cargo.lock', 'engine/**/*.wgsl') }}
+          key: wasm-pkgs-${{ runner.os }}-rustc-${{ steps.rust.outputs.version }}-${{ hashFiles('engine/**', '!engine/target/**', 'packages/engine-web/package.json', 'package.json', '.github/workflows/pr.yml') }}
 
       - name: Cache cargo registry, git, and target
         if: steps.wasm-cache.outputs.cache-hit != 'true'
@@ -55,9 +82,9 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             engine/target
-          key: cargo-${{ runner.os }}-${{ hashFiles('engine/**/Cargo.lock') }}
+          key: cargo-${{ runner.os }}-rustc-${{ steps.rust.outputs.version }}-${{ hashFiles('engine/**/Cargo.lock') }}
           restore-keys: |
-            cargo-${{ runner.os }}-
+            cargo-${{ runner.os }}-rustc-${{ steps.rust.outputs.version }}-
 
       - name: Install wasm-pack
         if: steps.wasm-cache.outputs.cache-hit != 'true'
@@ -83,7 +110,9 @@ jobs:
       - name: Show wgpu bundle size
         run: wc -c packages/engine-web/pkg-wgpu/lopsy_wasm_bg.wasm packages/engine-web/pkg-wgpu/lopsy_wasm.js
 
+      # For the jobs below, which do not run on main.
       - name: Upload WASM pkg artifact
+        if: github.event_name != 'push'
         uses: actions/upload-artifact@v4
         with:
           name: wasm-pkg
@@ -91,6 +120,7 @@ jobs:
           retention-days: 1
 
       - name: Upload WASM pkg-wgpu artifact
+        if: github.event_name != 'push'
         uses: actions/upload-artifact@v4
         with:
           name: wasm-pkg-wgpu
@@ -108,6 +138,11 @@ jobs:
         with:
           node-version: 22
 
+      # See wasm-build.
+      - name: Rust version (for the cache key)
+        id: rust
+        run: echo "version=$(rustc --version | cut -d' ' -f2)" >> "$GITHUB_OUTPUT"
+
       - name: Cache cargo registry, git, and target
         uses: actions/cache@v4
         with:
@@ -115,9 +150,9 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             engine/target
-          key: cargo-test-${{ runner.os }}-${{ hashFiles('engine/**/Cargo.lock') }}
+          key: cargo-test-${{ runner.os }}-rustc-${{ steps.rust.outputs.version }}-${{ hashFiles('engine/**/Cargo.lock') }}
           restore-keys: |
-            cargo-test-${{ runner.os }}-
+            cargo-test-${{ runner.os }}-rustc-${{ steps.rust.outputs.version }}-
 
       # No install: the script only runs cargo.
       - run: pnpm run wasm:test
@@ -152,6 +187,11 @@ jobs:
           node-version: 22
           cache: pnpm
 
+      # See wasm-build.
+      - name: Rust version (for the cache key)
+        id: rust
+        run: echo "version=$(rustc --version | cut -d' ' -f2)" >> "$GITHUB_OUTPUT"
+
       - name: Cache cargo registry, git, and target
         uses: actions/cache@v4
         with:
@@ -159,9 +199,9 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             engine/target
-          key: cargo-shaderc-${{ runner.os }}-${{ hashFiles('engine/**/Cargo.lock') }}
+          key: cargo-shaderc-${{ runner.os }}-rustc-${{ steps.rust.outputs.version }}-${{ hashFiles('engine/**/Cargo.lock') }}
           restore-keys: |
-            cargo-shaderc-${{ runner.os }}-
+            cargo-shaderc-${{ runner.os }}-rustc-${{ steps.rust.outputs.version }}-
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -176,6 +216,7 @@ jobs:
     name: Lint (ESLint + pixel-debt)
     runs-on: ubuntu-latest
     needs: wasm-build
+    if: github.event_name != 'push'
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1, pnpm from packageManager
@@ -196,6 +237,7 @@ jobs:
     name: Typecheck
     runs-on: ubuntu-latest
     needs: wasm-build
+    if: github.event_name != 'push'
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1, pnpm from packageManager
@@ -216,6 +258,7 @@ jobs:
     name: Photonamous (typecheck, lint, unit tests)
     runs-on: ubuntu-latest
     needs: wasm-build
+    if: github.event_name != 'push'
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1, pnpm from packageManager
@@ -259,6 +302,7 @@ jobs:
     name: Unit tests (Vitest)
     runs-on: ubuntu-latest
     needs: wasm-build
+    if: github.event_name != 'push'
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1, pnpm from packageManager
@@ -280,39 +324,67 @@ jobs:
   # The Playwright specs this PR's changes can affect, chosen by
   # scripts/e2e-select.mjs from scripts/e2e-map.mjs; its log says why each
   # one runs. Every PR, stacked ones too: the files are the PR's own diff
-  # against its base branch, whichever branch that is. Not on plain pushes,
-  # which have no base to diff against.
+  # against its base branch, whichever branch that is. Not on a run started
+  # by hand, which has no base to diff against.
   e2e-select:
     name: E2E (choose specs)
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      pull-requests: read
     outputs:
       any: ${{ steps.select.outputs.any }}
-      matrix: ${{ steps.select.outputs.matrix }}
+      shards: ${{ steps.shard.outputs.matrix }}
+      apps: ${{ steps.shard.outputs.apps }}
     steps:
+      # A pull_request run checks out the PR merged into its base branch: its
+      # first parent is the base branch's tip, so that commit and its parents
+      # are all the history the diff needs.
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      # From GitHub's API: the checkout is shallow, so git cannot diff it
-      # against the base. A renamed file counts under both names.
-      - name: List the PR's changed files
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: >-
-          gh api --paginate "repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}/files"
-          --jq '.[] | .filename, (.previous_filename // empty)' > "$RUNNER_TEMP/changed.txt"
-      # Plain Node, no install.
+      # Plain Node, no install. The PR's changes are the merge against its base
+      # (a rename counts under both names); with both versions of each file,
+      # a change only to comments runs nothing.
       - id: select
-        run: node scripts/e2e-select.mjs --files-from "$RUNNER_TEMP/changed.txt" --github-output
+        run: node scripts/e2e-select.mjs --base HEAD^1 --github-output
+      # Each app's specs split into up to three Playwright shards (--shard),
+      # one job each, never more shards than specs. Playwright splits by test
+      # count, not time. An entry the selector has already split (it carries
+      # `shard` and `shards`, with its own specs) runs as it is, whole; one
+      # with only a `shards` count gets that many Playwright shards.
+      - id: shard
+        name: Split into shards
+        env:
+          MATRIX: ${{ steps.select.outputs.matrix }}
+        run: |
+          node -e '
+            const { include } = JSON.parse(process.env.MATRIX);
+            const out = [];
+            for (const entry of include) {
+              if (entry.shard !== undefined) {
+                out.push({ ...entry, playwright: "1/1" });
+                continue;
+              }
+              const count = entry.specs.split(" ").filter(Boolean).length;
+              const shards = entry.shards ?? Math.min(3, count);
+              for (let shard = 1; shard <= shards; shard++) out.push({ ...entry, shard, shards, playwright: `${shard}/${shards}` });
+            }
+            console.log(out.map((e) => `${e.app} ${e.shard}/${e.shards}: --shard=${e.playwright}`).join("\n"));
+            const apps = [...new Map(include.map(({ app, dir }) => [app, { app, dir }])).values()];
+            require("fs").appendFileSync(
+              process.env.GITHUB_OUTPUT,
+              `matrix=${JSON.stringify({ include: out })}\napps=${JSON.stringify({ include: apps })}\n`,
+            );
+          '
 
-  # One Playwright run per app, on headless Chromium's WebGL (SwiftShader).
-  # No WebGPU and no real GPU here: those stay local checks.
+  # The chosen specs on headless Chromium's WebGL (SwiftShader), one job per
+  # shard. No WebGPU and no real GPU here: those stay local checks.
   e2e:
-    name: E2E targeted (${{ matrix.app }})
+    name: E2E targeted (${{ matrix.app }}, ${{ matrix.shard }}/${{ matrix.shards }})
     needs: [wasm-build, e2e-select]
     if: needs.e2e-select.outputs.any == 'true'
     # Not `ubuntu-latest`: see wgsl-check.
@@ -320,7 +392,7 @@ jobs:
     timeout-minutes: 60
     strategy:
       fail-fast: false
-      matrix: ${{ fromJSON(needs.e2e-select.outputs.matrix) }}
+      matrix: ${{ fromJSON(needs.e2e-select.outputs.shards) }}
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1, pnpm from packageManager
@@ -345,23 +417,82 @@ jobs:
         run: pnpm --filter lopsy-web exec playwright install --with-deps chromium
       # Two workers on the runner's four cores: SwiftShader uses several
       # threads a page. Lopsy's mobile-chrome project matches only its
-      # mobile-*.spec.ts; Firefox is left out.
+      # mobile-*.spec.ts; Firefox is left out. The blob report is for
+      # E2E report, which merges the shards'.
       - name: Run the chosen specs
         working-directory: ${{ matrix.dir }}
         env:
           PHOTONAMOUS_RENDERER: webgl
           PLAYWRIGHT_HTML_OPEN: never
           SPECS: ${{ matrix.specs }}
+          SHARD: ${{ matrix.playwright }}
           PROJECTS: ${{ matrix.app == 'lopsy' && '--project=chromium --project=mobile-chrome' || '' }}
         run: |
           # shellcheck disable=SC2086
-          pnpm exec playwright test $SPECS $PROJECTS --workers=2 --pass-with-no-tests --reporter=list,html
-      - name: Upload the Playwright report
+          pnpm exec playwright test $SPECS $PROJECTS --shard="$SHARD" --workers=2 --pass-with-no-tests --reporter=list,blob
+      - name: Upload the shard's results
         if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-shard-${{ matrix.app }}-${{ matrix.shard }}
+          path: |
+            ${{ matrix.dir }}/blob-report
+            ${{ matrix.dir }}/test-results
+          retention-days: 7
+
+  # When a shard fails: one HTML report per app from its failed shards' blob
+  # reports, as `playwright-report-<app>` with each shard's test-results
+  # beside it. An app whose shards all passed has nothing to merge.
+  e2e-report:
+    name: E2E report (${{ matrix.app }})
+    needs: [e2e-select, e2e]
+    if: ${{ !cancelled() && needs.e2e.result == 'failure' }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.e2e-select.outputs.apps) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1, pnpm from packageManager
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      # Finds nothing for an app with no failed shard.
+      - name: Download the failed shards' results
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          pattern: e2e-shard-${{ matrix.app }}-*
+          path: ${{ runner.temp }}/shards
+      - name: Merge the shards' reports
+        working-directory: ${{ matrix.dir }}
+        env:
+          PLAYWRIGHT_HTML_OPEN: never
+          SHARDS: ${{ runner.temp }}/shards
+        run: |
+          mkdir -p "$RUNNER_TEMP/blobs" test-results
+          for dir in "$SHARDS"/*/; do
+            [ -d "$dir" ] || continue
+            shard=$(basename "$dir")
+            for zip in "$dir"blob-report/*.zip; do
+              if [ -f "$zip" ]; then cp "$zip" "$RUNNER_TEMP/blobs/$shard-$(basename "$zip")"; fi
+            done
+            if [ -d "${dir}test-results" ]; then cp -R "${dir}test-results" "test-results/$shard"; fi
+          done
+          if ls "$RUNNER_TEMP"/blobs/*.zip > /dev/null 2>&1; then
+            pnpm exec playwright merge-reports --reporter=html "$RUNNER_TEMP/blobs"
+          else
+            echo "No shard of ${{ matrix.app }} left a report."
+          fi
+      - name: Upload the Playwright report
         uses: actions/upload-artifact@v4
         with:
           name: playwright-report-${{ matrix.app }}
           path: |
             ${{ matrix.dir }}/playwright-report
             ${{ matrix.dir }}/test-results
+          if-no-files-found: ignore
           retention-days: 7
