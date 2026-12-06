@@ -335,7 +335,8 @@ jobs:
       pull-requests: read
     outputs:
       any: ${{ steps.select.outputs.any }}
-      matrix: ${{ steps.select.outputs.matrix }}
+      shards: ${{ steps.shard.outputs.matrix }}
+      apps: ${{ steps.shard.outputs.apps }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -352,11 +353,40 @@ jobs:
       # Plain Node, no install.
       - id: select
         run: node scripts/e2e-select.mjs --files-from "$RUNNER_TEMP/changed.txt" --github-output
+      # Each app's specs split into up to three Playwright shards (--shard),
+      # one job each, never more shards than specs. Playwright splits by test
+      # count, not time. An entry the selector has already split (it carries
+      # `shard` and `shards`, with its own specs) runs as it is, whole; one
+      # with only a `shards` count gets that many Playwright shards.
+      - id: shard
+        name: Split into shards
+        env:
+          MATRIX: ${{ steps.select.outputs.matrix }}
+        run: |
+          node -e '
+            const { include } = JSON.parse(process.env.MATRIX);
+            const out = [];
+            for (const entry of include) {
+              if (entry.shard !== undefined) {
+                out.push({ ...entry, playwright: "1/1" });
+                continue;
+              }
+              const count = entry.specs.split(" ").filter(Boolean).length;
+              const shards = entry.shards ?? Math.min(3, count);
+              for (let shard = 1; shard <= shards; shard++) out.push({ ...entry, shard, shards, playwright: `${shard}/${shards}` });
+            }
+            console.log(out.map((e) => `${e.app} ${e.shard}/${e.shards}: --shard=${e.playwright}`).join("\n"));
+            const apps = [...new Map(include.map(({ app, dir }) => [app, { app, dir }])).values()];
+            require("fs").appendFileSync(
+              process.env.GITHUB_OUTPUT,
+              `matrix=${JSON.stringify({ include: out })}\napps=${JSON.stringify({ include: apps })}\n`,
+            );
+          '
 
-  # One Playwright run per app, on headless Chromium's WebGL (SwiftShader).
-  # No WebGPU and no real GPU here: those stay local checks.
+  # The chosen specs on headless Chromium's WebGL (SwiftShader), one job per
+  # shard. No WebGPU and no real GPU here: those stay local checks.
   e2e:
-    name: E2E targeted (${{ matrix.app }})
+    name: E2E targeted (${{ matrix.app }}, ${{ matrix.shard }}/${{ matrix.shards }})
     needs: [wasm-build, e2e-select]
     if: needs.e2e-select.outputs.any == 'true'
     # Not `ubuntu-latest`: see wgsl-check.
@@ -364,7 +394,7 @@ jobs:
     timeout-minutes: 60
     strategy:
       fail-fast: false
-      matrix: ${{ fromJSON(needs.e2e-select.outputs.matrix) }}
+      matrix: ${{ fromJSON(needs.e2e-select.outputs.shards) }}
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1, pnpm from packageManager
@@ -389,23 +419,82 @@ jobs:
         run: pnpm --filter lopsy-web exec playwright install --with-deps chromium
       # Two workers on the runner's four cores: SwiftShader uses several
       # threads a page. Lopsy's mobile-chrome project matches only its
-      # mobile-*.spec.ts; Firefox is left out.
+      # mobile-*.spec.ts; Firefox is left out. The blob report is for
+      # E2E report, which merges the shards'.
       - name: Run the chosen specs
         working-directory: ${{ matrix.dir }}
         env:
           PHOTONAMOUS_RENDERER: webgl
           PLAYWRIGHT_HTML_OPEN: never
           SPECS: ${{ matrix.specs }}
+          SHARD: ${{ matrix.playwright }}
           PROJECTS: ${{ matrix.app == 'lopsy' && '--project=chromium --project=mobile-chrome' || '' }}
         run: |
           # shellcheck disable=SC2086
-          pnpm exec playwright test $SPECS $PROJECTS --workers=2 --pass-with-no-tests --reporter=list,html
-      - name: Upload the Playwright report
+          pnpm exec playwright test $SPECS $PROJECTS --shard="$SHARD" --workers=2 --pass-with-no-tests --reporter=list,blob
+      - name: Upload the shard's results
         if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-shard-${{ matrix.app }}-${{ matrix.shard }}
+          path: |
+            ${{ matrix.dir }}/blob-report
+            ${{ matrix.dir }}/test-results
+          retention-days: 7
+
+  # When a shard fails: one HTML report per app from its failed shards' blob
+  # reports, as `playwright-report-<app>` with each shard's test-results
+  # beside it. An app whose shards all passed has nothing to merge.
+  e2e-report:
+    name: E2E report (${{ matrix.app }})
+    needs: [e2e-select, e2e]
+    if: ${{ !cancelled() && needs.e2e.result == 'failure' }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.e2e-select.outputs.apps) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1, pnpm from packageManager
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      # Finds nothing for an app with no failed shard.
+      - name: Download the failed shards' results
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          pattern: e2e-shard-${{ matrix.app }}-*
+          path: ${{ runner.temp }}/shards
+      - name: Merge the shards' reports
+        working-directory: ${{ matrix.dir }}
+        env:
+          PLAYWRIGHT_HTML_OPEN: never
+          SHARDS: ${{ runner.temp }}/shards
+        run: |
+          mkdir -p "$RUNNER_TEMP/blobs" test-results
+          for dir in "$SHARDS"/*/; do
+            [ -d "$dir" ] || continue
+            shard=$(basename "$dir")
+            for zip in "$dir"blob-report/*.zip; do
+              if [ -f "$zip" ]; then cp "$zip" "$RUNNER_TEMP/blobs/$shard-$(basename "$zip")"; fi
+            done
+            if [ -d "${dir}test-results" ]; then cp -R "${dir}test-results" "test-results/$shard"; fi
+          done
+          if ls "$RUNNER_TEMP"/blobs/*.zip > /dev/null 2>&1; then
+            pnpm exec playwright merge-reports --reporter=html "$RUNNER_TEMP/blobs"
+          else
+            echo "No shard of ${{ matrix.app }} left a report."
+          fi
+      - name: Upload the Playwright report
         uses: actions/upload-artifact@v4
         with:
           name: playwright-report-${{ matrix.app }}
           path: |
             ${{ matrix.dir }}/playwright-report
             ${{ matrix.dir }}/test-results
+          if-no-files-found: ignore
           retention-days: 7
