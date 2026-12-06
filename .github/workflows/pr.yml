@@ -4,19 +4,30 @@ name: PR Checks
 # run on `push` as well, with every job but e2e. A branch with no PR gets no
 # run until its PR opens; run one by hand with
 # `gh workflow run "PR Checks" --ref <branch>` (no e2e: it has no base).
+#
+# On a push to main only the three jobs that fill a cache run (Build WASM
+# engine, Rust tests, WGSL): a cache saved on a PR's run is scoped to that
+# PR's merge ref and no other PR can restore it, while one saved on main can
+# be restored by every PR. So a PR whose engine matches main's skips the
+# WASM build, and the cargo caches stop being rebuilt and saved per PR. Every
+# other job has `if: github.event_name != 'push'`.
 on:
   pull_request:
   workflow_dispatch:
+  push:
+    branches: [main]
 
 # Cancel in-progress runs for the same ref when a new push arrives: a PR's
-# runs share refs/pull/<n>/merge.
+# runs share refs/pull/<n>/merge, and on main the newest merge wins.
 concurrency:
   group: pr-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
+  # Not on main, where deploy.yml checks it.
   tutorial-projects:
     name: Tutorial projects on R2
+    if: github.event_name != 'push'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -39,9 +50,21 @@ jobs:
           node-version: 22
           cache: pnpm
 
+      # The runner image's Rust, in the cache keys: a build or target folder
+      # from another compiler is no use, and a key that hits is never saved
+      # again, so without it a new image would restore a stale one forever.
+      - name: Rust version (for the cache keys)
+        id: rust
+        run: echo "version=$(rustc --version | cut -d' ' -f2)" >> "$GITHUB_OUTPUT"
+
       # Both builds: Photonamous runs WebGPU by default and WebGL where it is
-      # not offered. The key's prefix changed when pkg-wgpu joined, so no
-      # entry holding pkg alone is restored.
+      # not offered. The key covers what the build reads: all of engine/
+      # (sources, shaders, and the brushes, fonts, ICC and camera data it
+      # embeds), the build scripts with their flags (engine-web's
+      # package.json, the root one that forwards to it), this workflow's
+      # steps, and the compiler. Not pnpm-lock.yaml: wasm-pack reads no
+      # node_modules. wasm-pack itself is the installer's latest and is not
+      # in the key.
       - name: Cache WASM pkg output
         id: wasm-cache
         uses: actions/cache@v4
@@ -49,7 +72,7 @@ jobs:
           path: |
             packages/engine-web/pkg
             packages/engine-web/pkg-wgpu
-          key: wasm-pkgs-${{ hashFiles('engine/**/*.rs', 'engine/**/Cargo.toml', 'engine/**/Cargo.lock', 'engine/**/*.wgsl') }}
+          key: wasm-pkgs-${{ runner.os }}-rustc-${{ steps.rust.outputs.version }}-${{ hashFiles('engine/**', '!engine/target/**', 'packages/engine-web/package.json', 'package.json', '.github/workflows/pr.yml') }}
 
       - name: Cache cargo registry, git, and target
         if: steps.wasm-cache.outputs.cache-hit != 'true'
@@ -59,9 +82,9 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             engine/target
-          key: cargo-${{ runner.os }}-${{ hashFiles('engine/**/Cargo.lock') }}
+          key: cargo-${{ runner.os }}-rustc-${{ steps.rust.outputs.version }}-${{ hashFiles('engine/**/Cargo.lock') }}
           restore-keys: |
-            cargo-${{ runner.os }}-
+            cargo-${{ runner.os }}-rustc-${{ steps.rust.outputs.version }}-
 
       - name: Install wasm-pack
         if: steps.wasm-cache.outputs.cache-hit != 'true'
@@ -87,7 +110,9 @@ jobs:
       - name: Show wgpu bundle size
         run: wc -c packages/engine-web/pkg-wgpu/lopsy_wasm_bg.wasm packages/engine-web/pkg-wgpu/lopsy_wasm.js
 
+      # For the jobs below, which do not run on main.
       - name: Upload WASM pkg artifact
+        if: github.event_name != 'push'
         uses: actions/upload-artifact@v4
         with:
           name: wasm-pkg
@@ -95,6 +120,7 @@ jobs:
           retention-days: 1
 
       - name: Upload WASM pkg-wgpu artifact
+        if: github.event_name != 'push'
         uses: actions/upload-artifact@v4
         with:
           name: wasm-pkg-wgpu
@@ -112,6 +138,11 @@ jobs:
         with:
           node-version: 22
 
+      # See wasm-build.
+      - name: Rust version (for the cache key)
+        id: rust
+        run: echo "version=$(rustc --version | cut -d' ' -f2)" >> "$GITHUB_OUTPUT"
+
       - name: Cache cargo registry, git, and target
         uses: actions/cache@v4
         with:
@@ -119,9 +150,9 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             engine/target
-          key: cargo-test-${{ runner.os }}-${{ hashFiles('engine/**/Cargo.lock') }}
+          key: cargo-test-${{ runner.os }}-rustc-${{ steps.rust.outputs.version }}-${{ hashFiles('engine/**/Cargo.lock') }}
           restore-keys: |
-            cargo-test-${{ runner.os }}-
+            cargo-test-${{ runner.os }}-rustc-${{ steps.rust.outputs.version }}-
 
       # No install: the script only runs cargo.
       - run: pnpm run wasm:test
@@ -156,6 +187,11 @@ jobs:
           node-version: 22
           cache: pnpm
 
+      # See wasm-build.
+      - name: Rust version (for the cache key)
+        id: rust
+        run: echo "version=$(rustc --version | cut -d' ' -f2)" >> "$GITHUB_OUTPUT"
+
       - name: Cache cargo registry, git, and target
         uses: actions/cache@v4
         with:
@@ -163,9 +199,9 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             engine/target
-          key: cargo-shaderc-${{ runner.os }}-${{ hashFiles('engine/**/Cargo.lock') }}
+          key: cargo-shaderc-${{ runner.os }}-rustc-${{ steps.rust.outputs.version }}-${{ hashFiles('engine/**/Cargo.lock') }}
           restore-keys: |
-            cargo-shaderc-${{ runner.os }}-
+            cargo-shaderc-${{ runner.os }}-rustc-${{ steps.rust.outputs.version }}-
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -180,6 +216,7 @@ jobs:
     name: Lint (ESLint + pixel-debt)
     runs-on: ubuntu-latest
     needs: wasm-build
+    if: github.event_name != 'push'
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1, pnpm from packageManager
@@ -200,6 +237,7 @@ jobs:
     name: Typecheck
     runs-on: ubuntu-latest
     needs: wasm-build
+    if: github.event_name != 'push'
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1, pnpm from packageManager
@@ -220,6 +258,7 @@ jobs:
     name: Photonamous (typecheck, lint, unit tests)
     runs-on: ubuntu-latest
     needs: wasm-build
+    if: github.event_name != 'push'
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1, pnpm from packageManager
@@ -263,6 +302,7 @@ jobs:
     name: Unit tests (Vitest)
     runs-on: ubuntu-latest
     needs: wasm-build
+    if: github.event_name != 'push'
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1, pnpm from packageManager
