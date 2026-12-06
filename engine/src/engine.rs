@@ -81,6 +81,9 @@ pub struct PreviewState {
 }
 
 /// What is drawn over the document, and how the document is shown: grid, rulers, guides, cursors, seamless tiling and the channel mask.
+/// The grey the screen shows round the document unless a host sets another.
+pub const DEFAULT_SCREEN_SURROUND: [f32; 3] = [0.18, 0.18, 0.18];
+
 pub struct OverlayState {
     pub grid_visible: bool,
     pub grid_size: f32,
@@ -100,6 +103,10 @@ pub struct OverlayState {
     /// already-wrapped result.
     pub seamless_wrap: bool,
     pub channel_mask: [f32; 4],
+    /// What the screen shows round the document, display-encoded RGB in
+    /// 0..1 (`set_screen_surround`): Lopsy keeps the default grey,
+    /// Photonamous sets its viewer's near black.
+    pub screen_surround: [f32; 3],
     pub selection_time: f64,
     /// Clone Stamp / Healing Brush source preview disc drawn over the
     /// screen after the final blit (`stamp_preview_gpu.rs`).
@@ -504,6 +511,7 @@ impl EngineInner {
                 seamless_dim: true,
                 seamless_wrap: false,
                 channel_mask: [1.0, 1.0, 1.0, 1.0],
+                screen_surround: DEFAULT_SCREEN_SURROUND,
                 selection_time: 0.0,
                 stamp_preview: None,
             },

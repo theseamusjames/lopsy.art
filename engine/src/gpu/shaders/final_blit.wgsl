@@ -22,6 +22,9 @@ struct Params {
     // pixel is found in the whole first, then moved by the region's
     // origin, a whole number, which is exact. All zeros otherwise.
     u_screenRegion: vec4<f32>,
+    // What the screen shows round the document, display-encoded and opaque
+    // (`set_screen_surround`).
+    u_surround: vec4<f32>,
 }
 @group(0) @binding(0) var<uniform> params: Params;
 @group(0) @binding(1) var u_compositeTex: texture_2d<f32>;
@@ -99,7 +102,7 @@ fn fs_main(@location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {
     if (isScreenRegion) {
         let wholeUV = canvasPos / params.u_screenRegion.zw;
         if (wholeUV.x < 0.0 || wholeUV.x > 1.0 || wholeUV.y < 0.0 || wholeUV.y > 1.0) {
-            return vec4<f32>(0.18, 0.18, 0.18, 1.0);
+            return params.u_surround;
         }
         canvasPos = canvasPos - params.u_screenRegion.xy;
     }
@@ -109,7 +112,7 @@ fn fs_main(@location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {
     let isSeamless = params.u_seamlessEnabled > 0.5 && !isScreenRegion;
 
     if (!isSeamless && (docUV.x < 0.0 || docUV.x > 1.0 || docUV.y < 0.0 || docUV.y > 1.0)) {
-        return vec4<f32>(0.18, 0.18, 0.18, 1.0);
+        return params.u_surround;
     }
 
     let isCenterTile = docUV.x >= 0.0 && docUV.x <= 1.0 && docUV.y >= 0.0 && docUV.y <= 1.0;

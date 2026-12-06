@@ -92,3 +92,9 @@ pub fn set_seamless_pattern(engine: &mut Engine, enabled: bool, dim: bool, wrap:
 pub fn set_channel_mask(engine: &mut Engine, r: f32, g: f32, b: f32, a: f32) {
     lopsy_engine::commands::overlay::set_channel_mask(&mut engine.inner, r, g, b, a)
 }
+
+/// What the screen shows round the document (display-encoded RGB, 0..1).
+#[wasm_bindgen(js_name = "setScreenSurround")]
+pub fn set_screen_surround(engine: &mut Engine, r: f32, g: f32, b: f32) -> Result<(), JsError> {
+    lopsy_engine::commands::overlay::set_screen_surround(&mut engine.inner, r, g, b).map_err(|e| JsError::new(&e))
+}

@@ -22,6 +22,7 @@ uniforms! {
         pub dither: f32,
         pub dither_region: [f32; 4],
         pub screen_region: [f32; 4],
+        pub surround: [f32; 4],
     }
 }
 
