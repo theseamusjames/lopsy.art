@@ -13,10 +13,12 @@ interface OrderChoicesProps {
 }
 
 /**
- * The five orders by their full names, the chosen one saying its direction
- * in words, with two arrow buttons beside it for the direction (down is
- * descending). A different order takes its natural direction
- * (`SORT_DESCENDING`). The Order menu, and the phone's Order tab.
+ * The five orders by their full names. A different order takes its natural
+ * direction (`SORT_DESCENDING`). The Order menu is the plain list: its
+ * direction is the arrow button beside the Order button (OrderMenu). The
+ * phone's Order tab (`radios`) has no such button, so there the chosen order
+ * says its direction in words and has two arrow buttons beside it (down is
+ * descending).
  */
 export function OrderChoices({ variant, onPicked }: OrderChoicesProps) {
   const sort = useUi((s) => s.sort);
@@ -28,22 +30,7 @@ export function OrderChoices({ variant, onPicked }: OrderChoicesProps) {
   const directions = [true, false].map((descending) => {
     const words = sortDirectionWords({ ...sort, descending });
     const isOn = sort.descending === descending;
-    const icon = <SortArrow isDescending={descending} size={16} />;
-    return variant === 'menu' ? (
-      <button
-        key={words}
-        type="button"
-        className={styles.direction}
-        role="menuitemradio"
-        aria-checked={isOn}
-        aria-label={words}
-        title={words}
-        tabIndex={-1}
-        onClick={() => pickDirection(descending)}
-      >
-        {icon}
-      </button>
-    ) : (
+    return (
       <button
         key={words}
         type="button"
@@ -52,25 +39,28 @@ export function OrderChoices({ variant, onPicked }: OrderChoicesProps) {
         aria-label={words}
         onClick={() => pickDirection(descending)}
       >
-        {icon}
+        <SortArrow isDescending={descending} size={16} />
       </button>
     );
   });
+  const isMenu = variant === 'menu';
   return (
     <ChoiceList
       variant={variant}
       label="Order by"
       choices={CHOICES}
       selected={sort.key}
-      detail={sortDirectionWords(sort)}
+      detail={isMenu ? undefined : sortDirectionWords(sort)}
       onPick={(key) => {
         if (key !== sort.key) setSort({ key, descending: SORT_DESCENDING[key] });
         onPicked?.();
       }}
       extra={
-        <span className={styles.directions} data-variant={variant} role="group" aria-label="Direction">
-          {directions}
-        </span>
+        isMenu ? undefined : (
+          <span className={styles.directions} data-variant={variant} role="group" aria-label="Direction">
+            {directions}
+          </span>
+        )
       }
     />
   );

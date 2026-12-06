@@ -3,5 +3,13 @@
 }
 
 .menu {
-  width: 280px;
+  width: 200px;
+}
+
+/* The Order button and the arrow that reverses its direction, kept together. */
+.order {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-1);
 }

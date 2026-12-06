@@ -1,4 +1,4 @@
-/* The direction's two arrows, joined; the one in use is filled with the highlight colour, as Groups as is, and the other is a plain button. */
+/* The phone's Order tab: the direction's two arrows, joined; the one in use is filled with the highlight colour, as Groups as is, and the other is a plain button. */
 .directions {
   display: inline-flex;
   flex: none;
@@ -33,7 +33,6 @@
   color: var(--color-text-primary);
 }
 
-.direction[aria-checked='true'],
 .direction[aria-pressed='true'] {
   position: relative;
   z-index: 1;
