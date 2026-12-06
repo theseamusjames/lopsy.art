@@ -1,5 +1,5 @@
 import { expect, test } from './test';
-import { generatedJpeg, importFiles } from './library';
+import { generatedJpeg, importFiles, orderBy } from './library';
 
 /** Drop moves the selection to the next photo; Undo (toast or Ctrl+Z) brings it back. */
 test('drop moves on, and undo brings the photo back', async ({ page }) => {
@@ -12,7 +12,7 @@ test('drop moves on, and undo brings the photo back', async ({ page }) => {
     { name: 'three.jpg', buffer: await generatedJpeg(page, 210, 480, 320) },
   ]);
   await page.getByRole('button', { name: /^All photos/ }).click();
-  await page.getByRole('combobox', { name: 'Order by' }).selectOption('name');
+  await orderBy(page, 'File name');
   const tile = (name: string) => page.locator(`[role="gridcell"][title="${name}"]`);
   await expect(page.getByRole('gridcell')).toHaveCount(3);
   const names = await page.getByRole('gridcell').evaluateAll((cells) => cells.map((c) => c.getAttribute('title')));

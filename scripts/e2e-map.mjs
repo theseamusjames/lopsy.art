@@ -463,6 +463,14 @@ export const rules = [
   },
   { name: 'Photonamous status bar', paths: ['apps/photonamous/src/components/AppStatusBar/**'], photonamous: ['status-bar.spec.ts'] },
   { name: 'Photonamous grid', paths: ['apps/photonamous/src/components/{PhotoGrid,PhotoTile,GridToolbar,GridEdits}/**'], photonamous: ['library-browser.spec.ts', 'library-previews.spec.ts'] },
+  {
+    name: 'Photonamous gallery filter, group and order',
+    paths: [
+      'apps/photonamous/src/components/{FilterBar,FilterButton,FilterPanel,FilterChoices,PickerButton,GroupMenu,GroupChoices,OrderMenu,OrderChoices,ChoiceList,SortArrow,GroupHeader,GroupTabs,GroupsAsSwitch,GalleryBar,GalleryDrawer,GroupChips,Popover}/**',
+      'apps/photonamous/src/library/{grouping,filter-choices,filter-summary,tab-fit,grid-keys,grid-window}.ts',
+    ],
+    photonamous: ['library-groups.spec.ts', 'library-finding.spec.ts', 'library-browser.spec.ts', 'mobile-layout.spec.ts'],
+  },
   { name: 'Photonamous start screen', paths: ['apps/photonamous/src/components/{StartScreen,GetStarted,DemoReel,Wordmark}/**'], photonamous: ['start-screen-phone.spec.ts', 'renderer.spec.ts', 'accessibility.spec.ts'] },
   { name: 'Photonamous settings', paths: ['apps/photonamous/src/components/{SettingsDialog,GeneralSettings,DataSettings,CharacterKeysToggle}/**', 'apps/photonamous/src/shortcuts/**'], photonamous: ['character-keys.spec.ts', 'accessibility.spec.ts'] },
   { name: 'Photonamous import', paths: ['apps/photonamous/src/import/**', 'apps/photonamous/src/components/{Import*,DropZone,InterruptedImport}/**'], photonamous: ['import-*.spec.ts', 'add-from-drive.drive.spec.ts'] },

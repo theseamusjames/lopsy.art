@@ -1,7 +1,8 @@
 import { writeFileSync } from 'node:fs';
 import { expect, test, type Page } from './test';
 import { axeViolations } from './axe';
-import { generatedJpeg, importStrip, tiles, toast } from './library';
+import { filterRow, generatedJpeg, importFiles, importStrip, openFilterPanel, tickFilter, tiles, toast } from './library';
+import { withExif } from './exif';
 import { newMask } from './masks';
 import { exportTab } from './export-dialog';
 import { railButton, showGroup, type PanelGroupName } from './edit-panel';
@@ -89,20 +90,13 @@ test('every view, as a user reaches it', async ({ page }) => {
     await expect(page.getByTestId('status-selected')).toBeVisible();
   });
 
-  await step(page, 'Filters menu, one filter on', async () => {
-    await page.getByRole('group', { name: 'Filters' }).getByRole('button', { name: 'Filters', exact: true }).click();
-    await page.getByRole('dialog', { name: 'Filters' }).getByRole('checkbox', { name: 'JPEG' }).check();
-    await expect(page.getByRole('button', { name: 'Clear filters' })).toBeVisible({ timeout: 15_000 });
+  await step(page, 'filter panel, one filter on', async () => {
+    const panel = await openFilterPanel(page);
+    await tickFilter(panel, 'File type', /^JPEG/);
+    await expect(panel.getByRole('button', { name: 'Clear all filters' })).not.toHaveAttribute('aria-disabled', 'true');
   });
-  await page.getByRole('button', { name: 'Clear filters' }).click();
-
-  await step(page, 'the filters in the row, in a wide window', async () => {
-    await page.setViewportSize({ width: 1700, height: 800 });
-    await page.getByRole('group', { name: 'Filters' }).getByRole('button', { name: /^Rating/ }).click();
-    await expect(page.getByRole('dialog', { name: 'Rating' })).toBeVisible({ timeout: 15_000 });
-  });
+  await page.getByRole('dialog', { name: 'Filter', exact: true }).getByRole('button', { name: 'Clear all filters' }).click();
   await page.keyboard.press('Escape');
-  await page.setViewportSize({ width: 1280, height: 800 });
 
   await step(page, 'More menu', async () => {
     await page.getByRole('button', { name: 'More', exact: true }).click();
@@ -623,4 +617,74 @@ test('every view, as a user reaches it', async ({ page }) => {
   });
 
   expect(found).toEqual([]);
+});
+
+test('the gallery grouped: its menus, sections, tabs, and a phone’s drawer and chips', async ({ page }) => {
+  test.setTimeout(300_000);
+  const before = found.length;
+  await page.goto('/');
+  await page.getByRole('button', { name: /This browser/ }).click();
+  await expect(page.getByText('Your library is empty')).toBeVisible({ timeout: 15_000 });
+  // A photo a month for eight months: more tabs than a narrow window's strip holds.
+  const files = [];
+  for (let month = 1; month <= 8; month++) {
+    const jpeg = await generatedJpeg(page, month * 40, 160, 120);
+    files.push({ name: `month-${month}.jpg`, buffer: withExif(jpeg, { capturedAt: `2025-0${month}-10T10:00:00`, make: 'FUJIFILM', model: 'X-T5' }) });
+  }
+  await importFiles(page, files);
+  await page.getByRole('button', { name: /^All photos/ }).click();
+  await expect(tiles(page)).toHaveCount(8);
+  const row = filterRow(page);
+
+  await step(page, 'Order menu', async () => {
+    await row.getByRole('button', { name: /^Order/ }).click();
+    await expect(page.getByRole('menu', { name: 'Order by' })).toBeVisible({ timeout: 15_000 });
+  });
+  await page.keyboard.press('Escape');
+
+  await step(page, 'Group menu', async () => {
+    await row.getByRole('button', { name: /^Group/ }).click();
+    await expect(page.getByRole('menu', { name: 'Group by' })).toBeVisible({ timeout: 15_000 });
+  });
+
+  await step(page, 'grid in sections', async () => {
+    await page.getByRole('menu', { name: 'Group by' }).getByRole('menuitemradio', { name: 'Month', exact: true }).click();
+    await expect(page.getByRole('grid').getByRole('heading', { level: 2 }).first()).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByRole('radiogroup', { name: 'Groups as' })).toBeVisible();
+  });
+
+  await step(page, 'groups as tabs, the More menu open', async () => {
+    await page.getByRole('radiogroup', { name: 'Groups as' }).getByRole('radio', { name: 'Tabs' }).click();
+    await page.setViewportSize({ width: 800, height: 800 });
+    await page.getByRole('button', { name: /^\d+ more$/ }).click();
+    await expect(page.getByRole('menu', { name: 'More groups' })).toBeVisible({ timeout: 15_000 });
+  });
+  await page.keyboard.press('Escape');
+
+  await step(page, 'groups as tabs, a group on show', async () => {
+    await page.getByRole('tablist', { name: 'Groups' }).getByRole('tab').nth(1).click();
+    await expect(page.getByRole('button', { name: /^Select all 1 in / })).toBeVisible({ timeout: 15_000 });
+  });
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await step(page, 'phone: the jump chips over the sections', async () => {
+    await expect(page.getByRole('navigation', { name: 'Jump to a group' }).getByRole('button')).toHaveCount(8, { timeout: 15_000 });
+    await page.getByRole('navigation', { name: 'Jump to a group' }).getByRole('button').nth(2).click();
+  });
+
+  const drawer = page.getByRole('dialog', { name: 'Filter, group and order' });
+  await step(page, 'phone drawer, Filter tab with a kind open', async () => {
+    await page.getByRole('group', { name: 'Filter, group and order' }).getByRole('button', { name: /^Filter/ }).click();
+    await drawer.getByRole('button', { name: /^Camera/ }).click();
+    await expect(drawer.getByRole('checkbox', { name: /^X-T5/ })).toBeVisible({ timeout: 15_000 });
+  });
+  for (const tab of ['Group', 'Order']) {
+    await step(page, `phone drawer, ${tab} tab`, async () => {
+      await drawer.getByRole('tab', { name: new RegExp(`^${tab}`) }).click();
+      await expect(drawer.getByRole('radiogroup', { name: `${tab} by` })).toBeVisible({ timeout: 15_000 });
+    });
+  }
+  await page.keyboard.press('Escape');
+
+  expect(found.slice(before)).toEqual([]);
 });

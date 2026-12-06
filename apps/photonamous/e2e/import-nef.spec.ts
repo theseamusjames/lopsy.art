@@ -5,7 +5,7 @@ import { expect, test } from './test';
 import type { Page } from './test';
 import { openHarness, waitForReady } from './harness';
 import { showGroup } from './edit-panel';
-import { importStrip, tiles, toast } from './library';
+import { importStrip, openFilterPanel, tiles, toast } from './library';
 
 /**
  * A Nikon RAW (NEF) chosen in Import photos is accepted by the sheet,
@@ -99,11 +99,9 @@ test.describe('Nikon NEF', () => {
 
     // The file-type filter names it.
     await page.keyboard.press('Escape');
-    const filters = page.getByRole('group', { name: 'Filters' });
-    const fileType = filters.getByRole('button', { name: /^File type/ });
-    if ((await fileType.count()) > 0) await fileType.click();
-    else await filters.getByRole('button', { name: 'Filters', exact: true }).click();
-    await expect(page.getByRole('checkbox', { name: /RAW \(Nikon\)/ })).toBeVisible();
+    const panel = await openFilterPanel(page);
+    await panel.getByRole('tab', { name: /^File type/ }).click();
+    await expect(panel.getByRole('checkbox', { name: /RAW \(Nikon\)/ })).toBeVisible();
     await page.screenshot({ path: test.info().outputPath('import-nef.png') });
   });
 

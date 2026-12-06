@@ -1,6 +1,6 @@
 import { expect, test, type Page } from './test';
 import { axeViolations } from './axe';
-import { generatedJpeg, importFiles } from './library';
+import { generatedJpeg, importFiles, orderBy } from './library';
 
 /**
  * The bar under the gallery: thumbnail size at the left, the ways of
@@ -19,7 +19,7 @@ async function openLibrary(page: Page): Promise<void> {
   for (const [i, name] of NAMES.entries()) files.push({ name, buffer: await generatedJpeg(page, i * 60, 320, 240) });
   await importFiles(page, files);
   await page.getByRole('navigation', { name: 'Library' }).getByRole('button', { name: /^All photos/ }).click();
-  await page.getByRole('combobox', { name: 'Order by' }).selectOption('name');
+  await orderBy(page, 'File name');
   await expect(page.locator('[role="gridcell"][title="a.jpg"]')).toBeVisible();
 }
 

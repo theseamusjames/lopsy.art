@@ -1,6 +1,6 @@
 import { expect, test } from './test';
 import { withExif } from './exif';
-import { generatedJpeg, importFiles, tiles } from './library';
+import { filterButton, generatedJpeg, importFiles, openFilterPanel, tickFilter, tiles } from './library';
 
 /** Finding photos: text, a facet, a saved search and the date tree, on JPEGs with camera dates. */
 test('find photos by text, camera, saved search and date', async ({ page }) => {
@@ -23,33 +23,39 @@ test('find photos by text, camera, saved search and date', async ({ page }) => {
   await page.getByRole('searchbox', { name: 'Find photos' }).fill('');
   await expect(tiles(page)).toHaveCount(3);
 
-  // A facet, with its count. Beside the details panel the row is too narrow for the filters: they are one menu.
-  const filters = page.getByRole('group', { name: 'Filters' });
-  await expect(filters.getByRole('button', { name: /^Camera/ })).toHaveCount(0);
-  await filters.getByRole('button', { name: 'Filters', exact: true }).click();
-  const menu = page.getByRole('dialog', { name: 'Filters' });
-  for (const facet of ['Camera', 'Lens', 'Rating', 'Label', 'File type', 'Edits']) await expect(menu.getByRole('group', { name: facet })).toBeAttached();
-  const xt5 = menu.getByRole('group', { name: 'Camera' }).getByRole('checkbox', { name: /X-T5/ });
-  await expect(menu.locator('label').filter({ has: page.getByRole('checkbox', { name: /X-T5/ }) })).toContainText('1');
-  await xt5.check();
-  await page.keyboard.press('Escape');
+  // A filter, with its count: the panel lists the six kinds as tabs, and the Camera tab its cameras.
+  const panel = await openFilterPanel(page);
+  await expect(panel.getByRole('tablist', { name: 'Kinds of filter' }).getByRole('tab')).toHaveText(['Rating', 'Colour label', 'Edits', 'File type', 'Camera', 'Lens']);
+  await panel.getByRole('tab', { name: 'Camera' }).click();
+  const cameras = panel.getByRole('tabpanel').getByRole('group', { name: 'Camera' });
+  await expect(cameras.getByRole('checkbox')).toHaveCount(2);
+  await expect(cameras.getByRole('checkbox', { name: /^X-T5 ?1 photo$/ })).toBeVisible();
+  await expect(cameras.getByRole('checkbox', { name: /^X100VI ?2 photos$/ })).toBeVisible();
+  // Ticking narrows the grid at once and keeps the panel open; the tab says what it is set to.
+  await tickFilter(panel, 'Camera', /^X-T5/);
   await expect(tiles(page)).toHaveCount(1);
   await expect(tiles(page).first()).toHaveAttribute('title', 'market.jpg');
-  // The button says how many filters are on, and has focus again.
-  await expect(filters.getByRole('button', { name: 'Filters, 1 on' })).toBeFocused();
+  await expect(panel.getByRole('tab', { name: /^Camera ?X-T5$/ })).toBeVisible();
+  await expect(panel.getByText('1 of 3 photos')).toBeVisible();
+  await page.keyboard.press('Escape');
+  // The button says what the filter is, and has focus again.
+  await expect(filterButton(page)).toHaveAccessibleName('Filter: Camera, X-T5');
+  await expect(filterButton(page)).toBeFocused();
 
-  // With room for them, each filter is its own button in the row, the one in use saying what it is set to.
+  // The button keeps one width whatever it says, on any window.
+  const setWidth = (await filterButton(page).boundingBox())?.width;
   await page.setViewportSize({ width: 1700, height: 800 });
-  await expect(filters.getByRole('button', { name: /^Camera ?: X-T5$/ })).toBeVisible();
-  await expect(filters.getByRole('button', { name: /^Filters/ })).toHaveCount(0);
-  await filters.getByRole('button', { name: 'Clear filters' }).click();
+  await expect(filterButton(page)).toHaveAccessibleName('Filter: Camera, X-T5');
+  const clearPanel = await openFilterPanel(page);
+  await clearPanel.getByRole('button', { name: 'Clear all filters' }).click();
   await expect(tiles(page)).toHaveCount(3);
-  await filters.getByRole('button', { name: /^Camera/ }).click();
-  await page.getByRole('checkbox', { name: /X-T5/ }).check();
+  await page.keyboard.press('Escape');
+  await expect(filterButton(page)).toHaveAccessibleName('Filter');
+  expect((await filterButton(page).boundingBox())?.width).toBe(setWidth);
+  await tickFilter(await openFilterPanel(page), 'Camera', /^X-T5/);
   await page.keyboard.press('Escape');
   await expect(tiles(page)).toHaveCount(1);
   await page.setViewportSize({ width: 1280, height: 800 });
-  await expect(filters.getByRole('button', { name: 'Filters, 1 on' })).toBeVisible();
 
   // Saved as a search, then found again from the sidebar.
   await page.getByRole('button', { name: 'Save search' }).click();

@@ -6,7 +6,7 @@ import { isChromium, suiteBrowser } from './gpu-args';
 import { chooseExportDestination, startExport } from './export-dialog';
 import { decodePng, harnessExport, openInHarness, type Decoded } from './export-photo';
 import { jpegSize, waitForReady } from './harness';
-import { generatedJpeg, importStrip, tiles, toast } from './library';
+import { generatedJpeg, importStrip, openFilterPanel, tiles, toast } from './library';
 import { buildHeif, buildTiff, heifExifItem, heifProperty } from '@lopsy/photos-core/import/test-support/builders';
 
 /**
@@ -95,11 +95,9 @@ test.describe('AVIF', () => {
 
     // The Find photos file-type filter names it.
     await page.keyboard.press('Escape');
-    const filters = page.getByRole('group', { name: 'Filters' });
-    const fileType = filters.getByRole('button', { name: /^File type/ });
-    if ((await fileType.count()) > 0) await fileType.click();
-    else await filters.getByRole('button', { name: 'Filters', exact: true }).click();
-    await expect(page.getByRole('checkbox', { name: /^AVIF/ })).toBeVisible();
+    const panel = await openFilterPanel(page);
+    await panel.getByRole('tab', { name: /^File type/ }).click();
+    await expect(panel.getByRole('checkbox', { name: /^AVIF/ })).toBeVisible();
     await page.keyboard.press('Escape');
 
     // The Edit view opens it, and an edit takes.

@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from './test';
-import { importStrip, toast } from './library';
+import { importStrip, openFilterPanel, toast } from './library';
 
 /**
  * A Sony RAW (ARW) chosen in Import photos is accepted by the sheet,
@@ -69,11 +69,9 @@ test('a Sony ARW imports and shows its preview, camera, size and file type', asy
 
   // The file-type filter names it.
   await page.keyboard.press('Escape');
-  const filters = page.getByRole('group', { name: 'Filters' });
-  const fileType = filters.getByRole('button', { name: /^File type/ });
-  if ((await fileType.count()) > 0) await fileType.click();
-  else await filters.getByRole('button', { name: 'Filters', exact: true }).click();
-  await expect(page.getByRole('checkbox', { name: /RAW \(Sony\)/ })).toBeVisible();
+  const panel = await openFilterPanel(page);
+  await panel.getByRole('tab', { name: /^File type/ }).click();
+  await expect(panel.getByRole('checkbox', { name: /RAW \(Sony\)/ })).toBeVisible();
   await page.screenshot({ path: test.info().outputPath('import-arw.png') });
 });
 
