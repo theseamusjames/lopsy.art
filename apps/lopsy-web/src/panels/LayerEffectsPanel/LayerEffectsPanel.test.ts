@@ -14,6 +14,9 @@ type Modules = [
   typeof import('./LayerEffectsPanel'),
 ];
 let mods: Modules;
+const FEATURES = Object.values(
+  import.meta.glob('/FEATURES.md', { eager: true, query: '?raw', import: 'default' }) as Record<string, string>,
+)[0]!;
 let root: Root | null = null;
 let container: HTMLElement;
 
@@ -86,6 +89,18 @@ describe('Effects Drawer', () => {
     click(checkbox('Drop Shadow'));
     expect(dropShadowEnabled()).toBe(false);
     expect(checkbox('Drop Shadow').checked).toBe(false);
+  });
+
+  // #1760, moved from e2e/agent-docs-groups-effects-1751-1760.spec.ts.
+  it('a layer drawer has Copy effects / Paste effects, and FEATURES.md does not deny them', () => {
+    mount();
+    const names = [...container.querySelectorAll('button')].map((b) => b.getAttribute('aria-label'));
+    expect(names).toContain('Copy effects');
+    expect(names).toContain('Paste effects');
+
+    expect(FEATURES).not.toMatch(/no Copy \/ Paste Layer Style/);
+    const rasterize = FEATURES.slice(FEATURES.indexOf('Rasterize Layer Style'));
+    expect(rasterize).toContain('[Copying and pasting effects](#copying-and-pasting-effects)');
   });
 
   it('closing effects drawer via X button', () => {
