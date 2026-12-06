@@ -12,6 +12,8 @@ import {
   setForegroundColor,
   setToolOption,
   waitForStore,
+  gestureSettled,
+  settled,
 } from './helpers';
 
 const isMac = process.platform === 'darwin';
@@ -53,7 +55,7 @@ async function alphaStatsIn(
 
 async function softDiscOnNewLayer(page: Page): Promise<string> {
   await addLayer(page);
-  await page.waitForTimeout(50);
+  await settled(page);
   const layerId = (await getEditorState(page)).document.activeLayerId;
   await setForegroundColor(page, 0, 0, 255);
 
@@ -64,22 +66,22 @@ async function softDiscOnNewLayer(page: Page): Promise<string> {
   await page.mouse.down();
   await page.mouse.move(end.x, end.y, { steps: 8 });
   await page.mouse.up();
-  await page.waitForTimeout(120);
+  await gestureSettled(page);
 
   await selectTool(page, 'fill');
   await setToolOption(page, 'Tolerance', 255);
   const click = await docToScreen(page, 120, 120);
   await page.mouse.click(click.x, click.y);
-  await page.waitForTimeout(150);
+  await gestureSettled(page);
   await page.keyboard.press('Control+d');
-  await page.waitForTimeout(100);
+  await settled(page);
   return layerId;
 }
 
 async function loadLayerAlphaAsSelection(page: Page): Promise<void> {
   const thumbnail = page.locator('[class*="thumbnail"]').first();
   await thumbnail.click({ modifiers: [isMac ? 'Meta' : 'Control'] });
-  await page.waitForTimeout(300);
+  await settled(page);
   const isActive = await page.evaluate(() => {
     const store = (window as unknown as Record<string, unknown>).__editorStore as {
       getState: () => { selection: { active: boolean } };
@@ -105,7 +107,7 @@ test.describe('Selections loaded from a layer\'s own alpha clear cleanly', () =>
 
     await loadLayerAlphaAsSelection(page);
     await page.keyboard.press('Delete');
-    await page.waitForTimeout(300);
+    await settled(page);
 
     const after = await alphaStatsIn(page, layerId);
     expect(after.opaque + after.partial).toBe(0);
@@ -118,16 +120,16 @@ test.describe('Selections loaded from a layer\'s own alpha clear cleanly', () =>
 
     await loadLayerAlphaAsSelection(page);
     await page.keyboard.press('v');
-    await page.waitForTimeout(100);
+    await settled(page);
     const from = await docToScreen(page, 120, 120);
     const to = await docToScreen(page, 300, 200);
     await page.mouse.move(from.x, from.y);
     await page.mouse.down();
     await page.mouse.move(to.x, to.y, { steps: 6 });
     await page.mouse.up();
-    await page.waitForTimeout(300);
+    await gestureSettled(page);
     await page.keyboard.press('Control+d');
-    await page.waitForTimeout(300);
+    await settled(page);
     await page.screenshot({ path: 'e2e/screenshots/own-alpha-selection-move.png' });
 
     const leftBehind = await alphaStatsIn(page, layerId, { x0: 50, y0: 50, x1: 190, y1: 190 });

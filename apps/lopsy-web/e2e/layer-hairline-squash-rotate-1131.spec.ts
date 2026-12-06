@@ -23,6 +23,8 @@ import {
   setForegroundColor,
   setToolOption,
   waitForStore,
+  gestureSettled,
+  settled,
 } from './helpers';
 import { findTransformHandle } from './text-edit-helpers';
 
@@ -92,7 +94,7 @@ async function inkPieces(page: Page, layerId: string): Promise<Blob> {
 
 async function clickRow(page: Page, layerId: string, modifiers: Array<'Shift'> = []): Promise<void> {
   await page.locator(`[data-layer-id="${layerId}"] span[class*="name"]`).first().click({ modifiers });
-  await page.waitForTimeout(100);
+  await settled(page);
 }
 
 async function drag(page: Page, from: { x: number; y: number }, to: { x: number; y: number }): Promise<void> {
@@ -100,7 +102,7 @@ async function drag(page: Page, from: { x: number; y: number }, to: { x: number;
   await page.mouse.down();
   await page.mouse.move(to.x, to.y, { steps: 8 });
   await page.mouse.up();
-  await page.waitForTimeout(300);
+  await gestureSettled(page);
 }
 
 /** A rounded triangle whose base hangs a few pixels past the canvas bottom. */
@@ -112,7 +114,7 @@ async function drawTriangleOffBottom(page: Page): Promise<void> {
   await setToolOption(page, 'Corner Radius', 100);
   await drag(page, await docToScreen(page, 300, 243), await docToScreen(page, 600, 543));
   await page.keyboard.press('Enter');
-  await page.waitForTimeout(300);
+  await settled(page);
 }
 
 test.describe('#1131 squashing a shape that hangs off the canvas', { tag: '@chromium' }, () => {
@@ -148,7 +150,7 @@ test.describe('#1131 squashing a shape that hangs off the canvas', { tag: '@chro
     const squashedBottom = top + (DOC.height - top) * 0.65;
     await drag(page, handle, await docToScreen(page, centreX, squashedBottom));
     await page.keyboard.press('Control+d');
-    await page.waitForTimeout(300);
+    await settled(page);
     await page.screenshot({ path: 'test-results/screenshots/hairline-1131-squashed.png' });
 
     // Nothing stays behind at the old base: the squash carried it along.
@@ -162,7 +164,7 @@ test.describe('#1131 squashing a shape that hangs off the canvas', { tag: '@chro
     await clickRow(page, triangleId, ['Shift']);
     await page.click('button:has-text("Layer")');
     await page.getByRole('menuitem', { name: /^Group Layers/ }).click();
-    await page.waitForTimeout(300);
+    await settled(page);
     const groupId = (await getEditorState(page)).document.activeLayerId;
     await clickRow(page, groupId);
     await selectTool(page, 'move');
@@ -182,9 +184,9 @@ test.describe('#1131 squashing a shape that hangs off the canvas', { tag: '@chro
       await page.mouse.move(pivot.x + radius * Math.cos(angle), pivot.y + radius * Math.sin(angle));
     }
     await page.mouse.up();
-    await page.waitForTimeout(300);
+    await gestureSettled(page);
     await page.keyboard.press('Control+d');
-    await page.waitForTimeout(300);
+    await settled(page);
 
     const rotated = await inkPieces(page, triangleId);
     expect(rotated.pieces).toHaveLength(1);
@@ -197,7 +199,7 @@ test.describe('#1131 squashing a shape that hangs off the canvas', { tag: '@chro
     await dialog.locator('input[type="number"]').nth(1).fill(String(DOC.height + 100));
     await dialog.locator('[aria-label="Anchor center top"]').click();
     await dialog.getByRole('button', { name: 'Apply' }).click();
-    await page.waitForTimeout(300);
+    await settled(page);
     expect((await getEditorState(page)).document.height).toBe(DOC.height + 100);
     await page.screenshot({ path: 'test-results/screenshots/hairline-1131-canvas-size.png' });
 

@@ -6,6 +6,8 @@ import {
   setForegroundColor,
   selectTool,
   addLayer,
+  gestureSettled,
+  settled,
 } from './helpers';
 
 // #1268 — Image → Flip Horizontal / Vertical on a raster layer mirrored its
@@ -23,7 +25,7 @@ async function drag(page: Page, x0: number, y0: number, x1: number, y1: number):
   await page.mouse.down();
   await page.mouse.move(Math.round(b.x), Math.round(b.y), { steps: 10 });
   await page.mouse.up();
-  await page.waitForTimeout(200);
+  await gestureSettled(page);
 }
 
 async function marqueeFill(page: Page, x0: number, y0: number, x1: number, y1: number): Promise<void> {
@@ -31,15 +33,15 @@ async function marqueeFill(page: Page, x0: number, y0: number, x1: number, y1: n
   await drag(page, x0, y0, x1, y1);
   await page.getByRole('button', { name: /^Edit$/ }).click();
   await page.getByRole('menuitem', { name: /^Fill$/ }).click();
-  await page.waitForTimeout(150);
+  await settled(page);
   await page.keyboard.press('Control+d');
-  await page.waitForTimeout(150);
+  await settled(page);
 }
 
 async function imageMenu(page: Page, item: 'Flip Horizontal' | 'Flip Vertical'): Promise<void> {
   await page.getByRole('button', { name: /^Image$/ }).click();
   await page.getByRole('menuitem', { name: new RegExp(`^${item}$`) }).click();
-  await page.waitForTimeout(300);
+  await settled(page);
 }
 
 interface Box { count: number; x0: number; x1: number; y0: number; y1: number }
@@ -102,7 +104,7 @@ function union(a: Box, b: Box): { x0: number; x1: number; y0: number; y1: number
 async function paintRepro(page: Page): Promise<{ layerId: string; before: Scan }> {
   await createDocument(page, 1200, 1800, false);
   await page.waitForSelector('[data-testid="canvas-container"]');
-  await page.waitForTimeout(300);
+  await settled(page);
   const layerId = await addLayer(page);
   await setForegroundColor(page, 255, 0, 0);
   await marqueeFill(page, 100, 300, 300, 600);
@@ -157,14 +159,14 @@ test.describe('Image → Flip mirrors a layer in place (#1268)', () => {
 
     // Undo puts the notch back on the left.
     await page.keyboard.press('Control+z');
-    await page.waitForTimeout(300);
+    await settled(page);
     const undone = await scanLayerInDocument(page, layerId);
     expect(undone.blue).toEqual(before.blue);
     expect(undone.red).toEqual(before.red);
 
     // Redo mirrors in place again.
     await page.keyboard.press('Control+Shift+z');
-    await page.waitForTimeout(300);
+    await settled(page);
     const redone = await scanLayerInDocument(page, layerId);
     expect(redone.blue).toEqual(after.blue);
     expect(redone.red).toEqual(after.red);

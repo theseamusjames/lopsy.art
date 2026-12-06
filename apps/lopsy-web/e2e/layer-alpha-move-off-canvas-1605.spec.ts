@@ -6,6 +6,8 @@ import {
   addLayer,
   selectTool,
   setForegroundColor,
+  gestureSettled,
+  settled,
 } from './helpers';
 
 /**
@@ -57,7 +59,7 @@ async function dragDoc(page: Page, x0: number, y0: number, x1: number, y1: numbe
   await page.mouse.down();
   await page.mouse.move(b.x, b.y, { steps: 12 });
   await page.mouse.up();
-  await page.waitForTimeout(250);
+  await gestureSettled(page);
 }
 
 async function traceLasso(page: Page, points: Array<{ x: number; y: number }>): Promise<void> {
@@ -68,13 +70,13 @@ async function traceLasso(page: Page, points: Array<{ x: number; y: number }>): 
   await page.mouse.down();
   for (const sp of screen.slice(1)) await page.mouse.move(sp.x, sp.y, { steps: 10 });
   await page.mouse.up();
-  await page.waitForTimeout(200);
+  await gestureSettled(page);
 }
 
 async function editFill(page: Page): Promise<void> {
   await page.locator('nav[aria-label="Application menu"]').getByRole('button', { name: 'Edit', exact: true }).click();
   await page.locator('[role="menu"][aria-label="Edit"]').getByRole('menuitem', { name: /^Fill(\s*⇧F5)?$/ }).click();
-  await page.waitForTimeout(200);
+  await settled(page);
 }
 
 test.describe('Moving a layer-alpha selection of a layer hanging off the canvas (#1605)', () => {
@@ -84,7 +86,7 @@ test.describe('Moving a layer-alpha selection of a layer hanging off the canvas 
     await waitForStore(page);
     await createDocument(page, 800, 600, false);
     await page.waitForSelector('[data-testid="canvas-container"]');
-    await page.waitForTimeout(300);
+    await settled(page);
   });
 
   test('the whole bar moves, including the part above the canvas', async ({ page }) => {
@@ -95,7 +97,7 @@ test.describe('Moving a layer-alpha selection of a layer hanging off the canvas 
     ]);
     await editFill(page);
     await page.keyboard.press('Control+d');
-    await page.waitForTimeout(150);
+    await settled(page);
     const drawn = await opaqueStats(page, layerId);
     expect(drawn.count).toBeGreaterThan(20_000);
     expect(drawn.minY).toBeGreaterThanOrEqual(249);
@@ -110,14 +112,14 @@ test.describe('Moving a layer-alpha selection of a layer hanging off the canvas 
     // ⌘-click the thumbnail: the selection is the bar's on-canvas part.
     await page.locator(`[data-layer-id="${layerId}"]`).locator('[class*="thumbnail"]').first()
       .click({ modifiers: ['ControlOrMeta'] });
-    await page.waitForTimeout(300);
+    await settled(page);
 
     // Drag the selection 400 px down from inside it, commit and deselect.
     await dragDoc(page, 330, 100, 330, 500);
     await page.keyboard.press('Enter');
-    await page.waitForTimeout(200);
+    await settled(page);
     await page.keyboard.press('Control+d');
-    await page.waitForTimeout(200);
+    await settled(page);
 
     const moved = await opaqueStats(page, layerId);
     expect(moved.offTop).toBe(0);
