@@ -144,6 +144,7 @@ export const ignore = [
   '**/eslint.config.js',
   '**/test-setup.ts',
   '.githooks/**',
+  '.gitignore',
   // The selector, its map and the gate choose specs; they cannot change one.
   'scripts/e2e-{select,map,gate,quiet-watchdog}.mjs',
   'scripts/e2e-durations.json',

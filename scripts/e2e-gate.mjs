@@ -230,7 +230,9 @@ async function main() {
       }
     } else {
       const { changed, commentOnly } = changedSince(root, { base: args.base, workingTree: true });
-      const result = selectSpecs(changed, { map, ...loadRepo(root, map), commentOnly, local: true });
+      const durationsPath = join(root, 'scripts/e2e-durations.json');
+      const durations = existsSync(durationsPath) ? JSON.parse(readFileSync(durationsPath, 'utf8')) : {};
+      const result = selectSpecs(changed, { map, ...loadRepo(root, map), durations, commentOnly, local: true });
       const only = { apps: { [args.app]: result.apps[args.app] }, paths: result.paths };
       console.log(`[gate] the selector, on ${changed.length} path${changed.length === 1 ? '' : 's'} changed since ${args.base}:\n${formatReport(only)}\n`);
       specs = result.apps[args.app].specs.map(({ spec }) => ({ spec: spec.slice(4), line: '' }));
