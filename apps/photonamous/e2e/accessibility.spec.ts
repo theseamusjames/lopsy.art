@@ -525,12 +525,19 @@ test('every view, as a user reaches it', async ({ page }) => {
   });
   await page.keyboard.press('Escape');
 
-  await step(page, 'edit view, spot fixes, a spot placed and selected', async () => {
-    await edit.getByRole('toolbar', { name: 'Tools' }).getByRole('button', { name: 'Spot fixes', exact: true }).click();
+  await step(page, 'edit view, spot fixes, the empty list', async () => {
+    await railButton(page, 'Spot fixes').click();
+    await expect(edit.getByTestId('spot-panel').getByText('Click the photo to add a spot.')).toBeVisible();
+  });
+
+  await step(page, 'edit view, spot fixes, a spot placed and its row unfolded', async () => {
     const canvas = await edit.getByTestId('edit-canvas').boundingBox();
     if (!canvas) throw new Error('no canvas');
     await page.mouse.click(canvas.x + canvas.width * 0.45, canvas.y + canvas.height * 0.5);
-    await expect(edit.getByTestId('spot-panel').getByRole('group', { name: 'Spot 1', exact: true })).toBeVisible({ timeout: 30_000 });
+    const row = edit.getByTestId('spot-panel').getByRole('button', { name: /^Spot 1 ?, / });
+    await expect(row).toBeVisible({ timeout: 30_000 });
+    await row.click();
+    await expect(edit.getByTestId('spot-panel').getByRole('group', { name: 'Spot 1', exact: true })).toBeVisible();
     await expect(edit.getByTestId('spot-handles').locator('[data-spot-id]')).toHaveCount(1);
   });
 

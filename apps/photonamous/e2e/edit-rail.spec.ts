@@ -33,7 +33,7 @@ test('the rail shows one group at a time, names it in a band, and marks the grou
   await expect(railButton(page, 'Detail')).toHaveAttribute('title', 'Detail: Local contrast, Sharpening, Denoise');
   await expect(railButton(page, 'Finish')).toHaveAttribute('title', 'Finish: Vignette, Grain');
   await expect(railButton(page, 'Mask')).toHaveAttribute('title', 'Mask: adjust part of the photo (M linear, ⇧M radial)');
-  await expect(railButton(page, 'Spot fixes')).toHaveAttribute('title', 'Spot fixes: heal or clone away dust and blemishes (H)');
+  await expect(railButton(page, 'Spot fixes')).toHaveAttribute('title', 'Spot fixes: heal or clone away dust and blemishes (H; [ and ] size the next spot)');
   await expect(rail(page).getByRole('button', { name: 'Hide the right column' })).toHaveAttribute('title', 'Hide the histogram and tools (P)');
 
   // A first visit shows Light, its first tool open and the rest folded.
