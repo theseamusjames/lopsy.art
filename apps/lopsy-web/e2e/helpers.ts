@@ -387,15 +387,21 @@ export async function paintCircle(
 }
 
 export async function addLayer(page: Page): Promise<string> {
-  await page.locator('[aria-label="Add Layer"]').click();
-  await page.waitForTimeout(200);
-  const id = await page.evaluate(() => {
+  const before = await page.evaluate(() => {
     const store = (window as unknown as Record<string, unknown>).__editorStore as {
-      getState: () => { document: { activeLayerId: string } };
+      getState: () => { document: { layers: Array<{ id: string }> } };
     };
-    return store.getState().document.activeLayerId;
+    return store.getState().document.layers.map((l) => l.id);
   });
-  return id;
+  await page.locator('[aria-label="Add Layer"]').click();
+  return waitForCondition(page, 'Add Layer to add a layer and make it the active one', (existing) => {
+    const store = (window as unknown as Record<string, unknown>).__editorStore as {
+      getState: () => { document: { activeLayerId: string | null; layers: Array<{ id: string }> } };
+    };
+    const { activeLayerId, layers } = store.getState().document;
+    const isNew = !!activeLayerId && !existing.includes(activeLayerId) && layers.some((l) => l.id === activeLayerId);
+    return isNew ? activeLayerId : false;
+  }, before) as Promise<string>;
 }
 
 export async function setActiveLayer(page: Page, layerId: string): Promise<void> {
@@ -512,7 +518,7 @@ export async function openBrushModal(page: Page): Promise<void> {
   const dialog = page.locator('[role="dialog"][aria-label="Brushes"]');
   if (!(await dialog.isVisible())) {
     await page.locator('[aria-label="Open brush presets"]').click();
-    await page.waitForTimeout(100);
+    await dialog.waitFor({ state: 'visible', timeout: SETTLE_TIMEOUT_MS });
   }
 }
 
@@ -540,7 +546,7 @@ export async function setBrushModalOption(page: Page, label: string, value: numb
   const tab = dialog.locator(`[role="option"]:has-text("${tabName}")`);
   if (!(await tab.getAttribute('aria-selected'))?.includes('true')) {
     await tab.click();
-    await page.waitForTimeout(50);
+    await expect(tab).toHaveAttribute('aria-selected', 'true', { timeout: SETTLE_TIMEOUT_MS });
   }
 
   const input = dialog.locator(`[aria-label="${label} value"]`);
@@ -560,7 +566,7 @@ export async function setBlendMode(page: Page, mode: string): Promise<void> {
     const layerRow = page.locator(`[data-layer-id="${activeLayerId}"]`);
     await layerRow.scrollIntoViewIfNeeded();
     await layerRow.locator('button[aria-label*="effects"]').click();
-    await page.waitForTimeout(100);
+    await select.waitFor({ state: 'visible', timeout: SETTLE_TIMEOUT_MS });
   }
   await select.selectOption(mode);
 }
@@ -569,7 +575,6 @@ export async function setLayerOpacity(page: Page, layerId: string, percent: numb
   await setActiveLayer(page, layerId);
   const row = page.locator(`[data-layer-id="${layerId}"]`);
   await row.locator('button[aria-label*="Opacity"]').click();
-  await page.waitForTimeout(100);
   const slider = page.locator(`input[type="range"][aria-label*="opacity"]`);
   await slider.waitFor({ state: 'visible', timeout: 3000 });
   await page.evaluate(({ lid, pct }) => {
@@ -601,8 +606,11 @@ export async function applyFilter(
       await slider.fill(String(value));
     }
     await page.locator('button:has-text("Apply")').click();
+    await modal.waitFor({ state: 'detached', timeout: SETTLE_TIMEOUT_MS });
   }
-  await page.waitForTimeout(200);
+  // Apply (or a filter without a dialog) runs the filter in the click; a
+  // filter with a dialog and no params leaves the dialog open for the caller.
+  await settled(page);
 }
 
 export async function setAdjustment(page: Page, label: string, value: number): Promise<void> {
@@ -701,13 +709,22 @@ export async function drawRect(
   await page.mouse.down();
   await page.mouse.move(end.x, end.y, { steps: 5 });
   await page.mouse.up();
-  await page.waitForTimeout(100);
+  await waitForCondition(page, `drawRect: the marquee from (${x}, ${y}) to (${x + w}, ${y + h}) to make a selection`, () => {
+    const win = window as unknown as {
+      __editorStore: { getState: () => { selection: { active: boolean } } };
+      __uiStore: { getState: () => { isInteracting: boolean } };
+    };
+    return win.__editorStore.getState().selection.active && !win.__uiStore.getState().isInteracting;
+  });
   await selectTool(page, 'fill');
   const center = await docToScreen(page, x + w / 2, y + h / 2);
   await page.mouse.click(center.x, center.y);
-  await page.waitForTimeout(100);
+  await waitForReleaseHandled(page, 'drawRect: the bucket fill click to fill the selection');
   await page.keyboard.press('Control+d');
-  await page.waitForTimeout(100);
+  await waitForCondition(page, 'drawRect: Ctrl+D to drop the selection', () => {
+    const win = window as unknown as { __editorStore: { getState: () => { selection: { active: boolean } } } };
+    return !win.__editorStore.getState().selection.active;
+  });
   await page.evaluate(async () => {
     const store = (window as unknown as Record<string, unknown>).__editorStore as {
       getState: () => {
@@ -747,7 +764,7 @@ export async function drawEllipse(
   await page.mouse.down();
   await page.mouse.move(end.x, end.y, { steps: 5 });
   await page.mouse.up();
-  await page.waitForTimeout(200);
+  await waitForReleaseHandled(page, 'drawEllipse: the Shape drag to draw the ellipse');
   await page.evaluate(async () => {
     const store = (window as unknown as Record<string, unknown>).__editorStore as {
       getState: () => {
@@ -808,7 +825,7 @@ export async function moveLayerTo(
   await page.mouse.down();
   await page.mouse.move(start.x + dx, start.y + dy, { steps: 10 });
   await page.mouse.up();
-  await page.waitForTimeout(100);
+  await gestureSettled(page, 'moveLayerTo: the Move drag to finish');
 }
 
 // ---------------------------------------------------------------------------
@@ -844,7 +861,7 @@ export async function closeEffectsPanel(page: Page): Promise<void> {
   const close = page.locator('[aria-label="Close effects"]');
   if (await close.isVisible()) {
     await close.click();
-    await page.waitForTimeout(50);
+    await close.waitFor({ state: 'hidden', timeout: SETTLE_TIMEOUT_MS });
   }
 }
 
@@ -857,7 +874,7 @@ export async function enableEffect(page: Page, effectName: string): Promise<void
   }
   const row = page.locator(`[role="option"]`).filter({ hasText: effectName });
   await row.click();
-  await page.waitForTimeout(50);
+  await expect(row).toHaveAttribute('aria-selected', 'true', { timeout: SETTLE_TIMEOUT_MS });
 }
 
 export async function configureEffect(
@@ -936,6 +953,15 @@ const ADJUSTMENT_SLIDER_LABELS: Record<string, Record<string, string>> = {
   },
 };
 
+async function adjustmentCount(page: Page, groupId: string): Promise<number> {
+  return page.evaluate((gid) => {
+    const store = (window as unknown as Record<string, unknown>).__editorStore as {
+      getState: () => { document: { layers: Array<{ id: string; adjustments?: unknown[] }> } };
+    };
+    return store.getState().document.layers.find((l) => l.id === gid)?.adjustments?.length ?? 0;
+  }, groupId);
+}
+
 export async function openGroupEffectsPanel(page: Page, groupId: string): Promise<void> {
   await setActiveLayer(page, groupId);
   const drawer = page.getByTestId('effects-drawer');
@@ -956,10 +982,19 @@ export async function addAdjustment(
   const menuLabel = ADJUSTMENT_MENU_LABELS[nodeType];
   if (!menuLabel) throw new Error(`Unknown adjustment type: ${nodeType}`);
 
+  const nodesBefore = await adjustmentCount(page, groupId);
   await page.locator('[aria-label="Add Adjustment"]').click();
   const menuItem = page.getByRole('menuitem', { name: menuLabel, exact: true });
   await menuItem.click({ timeout: 3000 });
-  await page.waitForTimeout(200);
+  await waitForCondition(page, `the ${menuLabel} adjustment to be added to group ${groupId}`, ({ gid, before }) => {
+    const store = (window as unknown as Record<string, unknown>).__editorStore as {
+      getState: () => { document: { layers: Array<{ id: string; adjustments?: unknown[] }> } };
+    };
+    const group = store.getState().document.layers.find((l) => l.id === gid);
+    return (group?.adjustments?.length ?? 0) > before;
+  }, { gid: groupId, before: nodesBefore });
+  // The drawer re-renders with the new node on the next frame.
+  await settled(page);
 
   if (values) {
     const drawer = page.getByTestId('effects-drawer');
@@ -974,7 +1009,6 @@ export async function addAdjustment(
         const expandBtn = drawer.locator('[aria-label="Expand"]').last();
         if (await expandBtn.isVisible().catch(() => false)) {
           await expandBtn.click();
-          await page.waitForTimeout(100);
         }
       }
     }
@@ -1108,6 +1142,8 @@ export async function loseAndRestoreGraphics(page: Page, settleMs = 1500): Promi
     ext.restoreContext();
     await restored;
   });
+  // The rebuild after a restore (layers re-uploaded from the backup) has no
+  // signal a spec can wait on, so this stays a sleep.
   await page.waitForTimeout(settleMs);
 }
 
