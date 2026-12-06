@@ -41,14 +41,7 @@ export const production = {
     markers: /waitForStore|__editorStore|__uiStore|__toolSettingsStore|__lopsyCommands|__read[A-Z]\w*|__engineState|__wasmBridge/,
     specs: {
       'agent-docs.spec.ts': {},
-      'blog.spec.ts': {
-        skip: [
-          {
-            title: /the Atom feed and sitemap list the posts/,
-            why: 'it expects the dev server\'s Content-Type for feed.xml (application/xml); Cloudflare serves application/atom+xml',
-          },
-        ],
-      },
+      'blog.spec.ts': {},
       'build-preview.spec.ts': {},
       'tutorials.spec.ts': {},
       'tutorial-swatches.spec.ts': {},
