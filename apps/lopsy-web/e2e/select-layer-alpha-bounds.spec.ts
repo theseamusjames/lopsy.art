@@ -9,6 +9,8 @@ import {
   selectTool,
   getPixelAt,
   undo,
+  gestureSettled,
+  settled,
 } from './helpers';
 
 // #810 — ⌘-clicking a cropped raster layer's thumbnail (Select Layer Alpha)
@@ -42,13 +44,13 @@ async function drag(page: Page, x0: number, y0: number, x1: number, y1: number):
   await page.mouse.down();
   await page.mouse.move(b.x, b.y, { steps: 8 });
   await page.mouse.up();
-  await page.waitForTimeout(150);
+  await gestureSettled(page);
 }
 
 async function cmdClickThumbnail(page: Page, layerId: string): Promise<void> {
   const thumbnail = page.locator(`[data-layer-id="${layerId}"] div[class*="thumbnail"]`).first();
   await thumbnail.click({ modifiers: ['ControlOrMeta'] });
-  await page.waitForTimeout(300);
+  await settled(page);
 }
 
 function isRed(p: { r: number; g: number; b: number; a: number }): boolean {
@@ -61,7 +63,7 @@ test('#810: ⌘-click a cropped layer thumbnail, deselect, undo — layer stays 
   await waitForStore(page);
   await createDocument(page, 600, 400, true);
   await page.waitForSelector('[data-testid="canvas-container"]');
-  await page.waitForTimeout(300);
+  await settled(page);
 
   const layer1 = await page.evaluate(() => {
     const store = (window as unknown as Record<string, unknown>).__editorStore as {
@@ -78,18 +80,19 @@ test('#810: ⌘-click a cropped layer thumbnail, deselect, undo — layer stays 
   await page.keyboard.down('Meta');
   await drag(page, 420, 150, 480, 210);
   await page.keyboard.up('Meta');
-  await page.waitForTimeout(200);
+  await settled(page);
 
   // Adding a layer crops Layer 1 to the circle.
   const layer2 = await addLayer(page);
   await setActiveLayer(page, layer2);
+  // Lets the idle-time crop of the layer left behind run: nothing signals it.
   await page.waitForTimeout(600);
   const cropped = await storeAndEngineBounds(page, layer1);
   expect(cropped.store).toEqual({ x: 360, y: 90, width: 120, height: 120 });
 
   await cmdClickThumbnail(page, layer1);
   await page.keyboard.press('Control+d');
-  await page.waitForTimeout(300);
+  await settled(page);
 
   // Store and engine agree on where Layer 1's texture lives.
   const afterDeselect = await storeAndEngineBounds(page, layer1);
@@ -99,9 +102,9 @@ test('#810: ⌘-click a cropped layer thumbnail, deselect, undo — layer stays 
   await setForegroundColor(page, 0, 0, 255);
   await selectTool(page, 'brush');
   await drag(page, 60, 300, 200, 320);
-  await page.waitForTimeout(200);
+  await settled(page);
   await undo(page);
-  await page.waitForTimeout(400);
+  await settled(page);
   await page.screenshot({ path: 'e2e/screenshots/select-layer-alpha-bounds.png' });
 
   const afterUndo = await storeAndEngineBounds(page, layer1);

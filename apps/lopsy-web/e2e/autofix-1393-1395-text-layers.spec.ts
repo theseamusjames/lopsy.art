@@ -1,5 +1,5 @@
 import { test, expect, type Page } from './fixtures';
-import { createDocument, docToScreen, selectTool, setToolOption, undo, waitForStore } from './helpers';
+import { createDocument, docToScreen, selectTool, setToolOption, undo, waitForStore, gestureSettled, settled, waitForTextInput, waitForTextCommitted } from './helpers';
 
 /*
  * #1395 — Color LUT, Mesh Warp and Tilt-Shift Blur on a live text layer
@@ -68,7 +68,7 @@ async function dragDoc(page: Page, from: [number, number], to: [number, number])
   await page.mouse.down();
   await page.mouse.move(b.x, b.y, { steps: 6 });
   await page.mouse.up();
-  await page.waitForTimeout(120);
+  await gestureSettled(page);
 }
 
 async function typeText(page: Page, size: number, at: [number, number], text: string): Promise<void> {
@@ -76,25 +76,25 @@ async function typeText(page: Page, size: number, at: [number, number], text: st
   await setToolOption(page, 'Size', size);
   const p = await docToScreen(page, at[0], at[1]);
   await page.mouse.click(p.x, p.y);
-  await page.waitForTimeout(100);
+  await waitForTextInput(page);
   await page.keyboard.type(text);
   await page.keyboard.press('Tab');
-  await page.waitForTimeout(300);
+  await waitForTextCommitted(page);
 }
 
 async function openFilterItem(page: Page, label: string): Promise<void> {
   await page.click('text=Filter');
-  await page.waitForTimeout(200);
+  await settled(page);
   const item = page.getByText(label, { exact: true });
   await item.scrollIntoViewIfNeeded();
   await item.click();
-  await page.waitForTimeout(300);
+  await settled(page);
 }
 
 async function resizeText(page: Page, size: number): Promise<void> {
   await page.keyboard.press('t');
   await setToolOption(page, 'Size', size);
-  await page.waitForTimeout(400);
+  await settled(page);
 }
 
 test.describe('#1395 — pixel sessions refuse a live text layer', () => {
@@ -103,7 +103,7 @@ test.describe('#1395 — pixel sessions refuse a live text layer', () => {
     await page.goto('/');
     await waitForStore(page);
     await createDocument(page, 1200, 800, false);
-    await page.waitForTimeout(300);
+    await settled(page);
     await typeText(page, 160, [300, 300], 'HELLO');
   });
 
@@ -129,7 +129,7 @@ test.describe('#1395 — pixel sessions refuse a live text layer', () => {
     await expect(dialog).toBeVisible();
     await page.locator('button:has(canvas)').nth(1).click();
     await page.locator('button:has-text("Apply")').click();
-    await page.waitForTimeout(400);
+    await settled(page);
 
     await expect(page.getByText(TEXT_TOAST).first()).toBeVisible();
     expect(await historyLabels(page)).toEqual(history);
@@ -146,7 +146,7 @@ test.describe('#1395 — pixel sessions refuse a live text layer', () => {
 
     await selectTool(page, 'move');
     await page.locator('button[aria-label="Activate mesh warp"]').click();
-    await page.waitForTimeout(200);
+    await settled(page);
 
     await expect(page.getByText(TEXT_TOAST).first()).toBeVisible();
     await expect(page.locator('[role="group"][aria-label="Mesh warp controls"]')).toHaveCount(0);
@@ -178,7 +178,7 @@ test.describe('#1393 — Delete Path unbinds text that follows it', () => {
     await page.goto('/');
     await waitForStore(page);
     await createDocument(page, 800, 600, false);
-    await page.waitForTimeout(300);
+    await settled(page);
   });
 
   test('the text returns to straight text and later edits render', async ({ page }) => {
@@ -186,9 +186,9 @@ test.describe('#1393 — Delete Path unbinds text that follows it', () => {
     await dragDoc(page, [150, 400], [250, 200]);
     const end = await docToScreen(page, 650, 400);
     await page.mouse.click(end.x, end.y);
-    await page.waitForTimeout(120);
+    await gestureSettled(page);
     await page.locator('[aria-label="Commit path"]').click();
-    await page.waitForTimeout(200);
+    await settled(page);
 
     await typeText(page, 40, [200, 480], 'HELLO PATH TEXT');
     const straight = await textLayer(page);
@@ -210,7 +210,7 @@ test.describe('#1393 — Delete Path unbinds text that follows it', () => {
     if ((await row.getAttribute('aria-selected')) !== 'true') await row.click();
     await expect(row).toHaveAttribute('aria-selected', 'true');
     await page.locator('button[aria-label="Delete Path"]').click();
-    await page.waitForTimeout(400);
+    await settled(page);
 
     const unbound = await textLayer(page);
     expect(unbound.pathId).toBeUndefined();
@@ -231,9 +231,9 @@ test.describe('#1393 — Delete Path unbinds text that follows it', () => {
 
     // Undo the Size change and the delete: the path and its binding come back.
     await undo(page);
-    await page.waitForTimeout(300);
+    await settled(page);
     await undo(page);
-    await page.waitForTimeout(400);
+    await settled(page);
     await expect(list.locator('[data-testid^="path-item-"]')).toHaveCount(1);
     expect((await textLayer(page)).pathId).toBe(pathId);
   });

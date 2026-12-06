@@ -1,7 +1,7 @@
 import { test, expect, type Page } from './fixtures';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { waitForStore, createDocument, drawRect, getPixelAt, applyFilter } from './helpers';
+import { waitForStore, createDocument, drawRect, getPixelAt, applyFilter, settled } from './helpers';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -14,7 +14,7 @@ async function fitToView(page: Page) {
     };
     store.getState().fitToView();
   });
-  await page.waitForTimeout(300);
+  await settled(page);
 }
 
 async function readLayerPixels(page: Page, layerId?: string) {
@@ -43,7 +43,7 @@ test.describe('Bloom Filter', () => {
     await drawRect(page, 100, 100, 100, 100, { r: 255, g: 255, b: 255 });
 
     await fitToView(page);
-    await page.waitForTimeout(300);
+    await settled(page);
 
     // Read pixels before the filter to establish baseline
     const state = await page.evaluate(() => {
@@ -69,7 +69,7 @@ test.describe('Bloom Filter', () => {
       'Radius': 20,
       'Intensity': 150,
     });
-    await page.waitForTimeout(500);
+    await settled(page);
 
     // Screenshot after
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'bloom-after.png') });
@@ -100,7 +100,7 @@ test.describe('Bloom Filter', () => {
     await drawRect(page, 0, 0, 200, 200, { r: 20, g: 20, b: 30 });
     await drawRect(page, 60, 60, 80, 80, { r: 255, g: 255, b: 255 });
     await fitToView(page);
-    await page.waitForTimeout(200);
+    await settled(page);
 
     const state = await page.evaluate(() => {
       const store = (window as unknown as Record<string, unknown>).__editorStore as {
@@ -117,7 +117,7 @@ test.describe('Bloom Filter', () => {
       'Radius': 30,
       'Intensity': 150,
     });
-    await page.waitForTimeout(300);
+    await settled(page);
 
     const afterPixel = await getPixelAt(page, 50, 100, state.activeLayerId);
     const changed = Math.abs(afterPixel.r - beforePixel.r) > 5 ||
@@ -127,7 +127,7 @@ test.describe('Bloom Filter', () => {
 
     // Undo
     await page.keyboard.press('Control+z');
-    await page.waitForTimeout(300);
+    await settled(page);
 
     const undonePixel = await getPixelAt(page, 50, 100, state.activeLayerId);
     expect(Math.abs(undonePixel.r - beforePixel.r)).toBeLessThan(3);
@@ -139,13 +139,13 @@ test.describe('Bloom Filter', () => {
     await createDocument(page, 200, 200, false);
     await drawRect(page, 0, 0, 200, 200, { r: 200, g: 100, b: 50 });
     await fitToView(page);
-    await page.waitForTimeout(200);
+    await settled(page);
 
     // Open the filter dialog
     await page.click('text=Filter');
-    await page.waitForTimeout(200);
+    await settled(page);
     await page.click('text=Bloom...');
-    await page.waitForTimeout(300);
+    await settled(page);
 
     // The dialog should be visible with the correct title
     const dialogHeading = page.locator('h2:has-text("Bloom")');
@@ -160,7 +160,7 @@ test.describe('Bloom Filter', () => {
 
     // Click Apply
     await applyButton.click();
-    await page.waitForTimeout(300);
+    await settled(page);
 
     // Dialog should close
     await expect(dialogHeading).not.toBeVisible({ timeout: 3000 });

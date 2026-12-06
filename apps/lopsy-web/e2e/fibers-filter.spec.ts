@@ -1,7 +1,7 @@
 import { test, expect, type Page } from './fixtures';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { waitForStore, createDocument, drawRect, getPixelAt, applyFilter } from './helpers';
+import { waitForStore, createDocument, drawRect, getPixelAt, applyFilter, settled } from './helpers';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -14,7 +14,7 @@ async function fitToView(page: Page) {
     };
     store.getState().fitToView();
   });
-  await page.waitForTimeout(300);
+  await settled(page);
 }
 
 test.describe('Fibers Filter', () => {
@@ -31,7 +31,7 @@ test.describe('Fibers Filter', () => {
     await drawRect(page, 200, 0, 200, 300, { r: 200, g: 200, b: 200 });
 
     await fitToView(page);
-    await page.waitForTimeout(300);
+    await settled(page);
 
     // Fibers is seeded randomly, so any single pixel can land within a few
     // levels of the original grey. Judge each half by a row of samples.
@@ -48,7 +48,7 @@ test.describe('Fibers Filter', () => {
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'fibers-before.png') });
 
     await applyFilter(page, 'Fibers...', { 'Variance': 32, 'Strength': 32 });
-    await page.waitForTimeout(500);
+    await settled(page);
 
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'fibers-after.png') });
 
@@ -101,9 +101,9 @@ test.describe('Fibers Filter', () => {
     await drawRect(page, 0, 0, 200, 200, { r: 128, g: 128, b: 128 });
 
     await page.click('text=Filter');
-    await page.waitForTimeout(200);
+    await settled(page);
     await page.click('text=Fibers...');
-    await page.waitForTimeout(300);
+    await settled(page);
 
     const dialogHeading = page.locator('h2:has-text("Fibers")');
     await expect(dialogHeading).toBeVisible({ timeout: 3000 });
@@ -116,7 +116,7 @@ test.describe('Fibers Filter', () => {
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'fibers-dialog.png') });
 
     await page.locator('button:has-text("Cancel")').click();
-    await page.waitForTimeout(200);
+    await settled(page);
   });
 
   test('fibers filter can be undone', async ({ page }) => {
@@ -127,7 +127,7 @@ test.describe('Fibers Filter', () => {
     const before = await getPixelAt(page, 100, 100);
 
     await applyFilter(page, 'Fibers...', { 'Variance': 20, 'Strength': 20 });
-    await page.waitForTimeout(300);
+    await settled(page);
 
     const afterFilter = await getPixelAt(page, 100, 100);
     const diff = Math.abs(afterFilter.r - before.r)
@@ -136,7 +136,7 @@ test.describe('Fibers Filter', () => {
     expect(diff).toBeGreaterThan(0);
 
     await page.keyboard.press('Control+z');
-    await page.waitForTimeout(300);
+    await settled(page);
 
     const afterUndo = await getPixelAt(page, 100, 100);
     expect(afterUndo.r).toBe(before.r);

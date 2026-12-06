@@ -15,6 +15,8 @@ import {
   getEditorState,
   getPixelAt,
   moveLayerTo,
+  gestureSettled,
+  settled,
 } from './helpers';
 
 async function dragMarquee(page: Page, x0: number, y0: number, x1: number, y1: number): Promise<void> {
@@ -25,18 +27,18 @@ async function dragMarquee(page: Page, x0: number, y0: number, x1: number, y1: n
   await page.mouse.down();
   await page.mouse.move(end.x, end.y, { steps: 6 });
   await page.mouse.up();
-  await page.waitForTimeout(100);
+  await gestureSettled(page);
 }
 
 async function editFill(page: Page): Promise<void> {
   await page.click('button:has-text("Edit")');
   await page.getByRole('menuitem', { name: 'Fill', exact: true }).click();
-  await page.waitForTimeout(150);
+  await settled(page);
 }
 
 async function deselect(page: Page): Promise<void> {
   await page.keyboard.press('Control+d');
-  await page.waitForTimeout(100);
+  await settled(page);
 }
 
 /** Composited (on-screen) colour at a document point, at the current viewport. */
@@ -98,7 +100,7 @@ test.describe('Fill / Delete targets and dialogs', () => {
     await page.goto('/');
     await waitForStore(page);
     await createDocument(page, 600, 400, false);
-    await page.waitForTimeout(300);
+    await settled(page);
   });
 
   test('#1033 Fill with a selection on the canvas edge leaves the off-canvas part alone', async ({ page }) => {
@@ -127,7 +129,7 @@ test.describe('Fill / Delete targets and dialogs', () => {
 
     await page.locator('[aria-label="Add Mask"]').click();
     await editMask.click();
-    await page.waitForTimeout(100);
+    await settled(page);
 
     await dragMarquee(page, 100, 100, 300, 300);
     await setForegroundColor(page, 0, 0, 0);
@@ -142,29 +144,29 @@ test.describe('Fill / Delete targets and dialogs', () => {
     // Leave mask edit mode (which shows the layer unmasked) and look: the
     // mask hides the layer inside the selection, so the white Background shows.
     await row.click();
-    await page.waitForTimeout(150);
+    await settled(page);
     expectNear(await compositeAt(page, 200, 200), [255, 255, 255]);
     expectNear(await compositeAt(page, 50, 50), [255, 0, 0]);
 
     // Delete fills the mask with the background colour (white) and keeps the layer.
     await editMask.click();
-    await page.waitForTimeout(100);
+    await settled(page);
     const layerCount = (await getEditorState(page)).document.layers.length;
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
     await page.keyboard.press('Delete');
-    await page.waitForTimeout(200);
+    await settled(page);
     expect(await lastHistoryLabel(page)).toBe('Mask Clear');
     expect((await getEditorState(page)).document.layers.length).toBe(layerCount);
     await expect.poll(() => maskByteAt(page, layerId, 200, 200)).toBe(255);
     const after = await getPixelAt(page, 200, 200, layerId);
     expect([after.r, after.g, after.b, after.a]).toEqual([255, 0, 0, 255]);
     await row.click();
-    await page.waitForTimeout(150);
+    await settled(page);
     expectNear(await compositeAt(page, 200, 200), [255, 0, 0]);
 
     // Undo steps back to the black mask fill.
     await page.keyboard.press('Control+z');
-    await page.waitForTimeout(200);
+    await settled(page);
     expectNear(await compositeAt(page, 200, 200), [255, 255, 255]);
   });
 
@@ -173,7 +175,7 @@ test.describe('Fill / Delete targets and dialogs', () => {
     await editFill(page);
     await page.click('button:has-text("Layer")');
     await page.getByRole('menuitem', { name: /^Group Layers/ }).click();
-    await page.waitForTimeout(200);
+    await settled(page);
     const groupId = (await getEditorState(page)).document.activeLayerId!;
 
     await page.locator('[aria-label="Add Mask"]').click();
@@ -186,7 +188,7 @@ test.describe('Fill / Delete targets and dialogs', () => {
     expect(await lastHistoryLabel(page)).toBe('Mask Fill');
     await expect.poll(() => maskByteAt(page, groupId, 200, 200)).toBe(0);
     await page.locator(`[data-layer-id="${groupId}"]`).click();
-    await page.waitForTimeout(150);
+    await settled(page);
     expectNear(await compositeAt(page, 200, 200), [255, 255, 255]);
     expectNear(await compositeAt(page, 100, 100), [255, 0, 0]);
   });
@@ -210,7 +212,7 @@ test.describe('Fill / Delete targets and dialogs', () => {
     await page.keyboard.press('Backspace');
     await page.keyboard.press('Control+z');
     await page.keyboard.press('b');
-    await page.waitForTimeout(200);
+    await settled(page);
 
     await expect(dialog).toBeVisible();
     const after = await getEditorState(page);
@@ -237,7 +239,7 @@ test.describe('Fill / Delete targets and dialogs', () => {
     await expect(dialog).toBeVisible();
     await dialog.locator('h2').first().click();
     await page.keyboard.press('Backspace');
-    await page.waitForTimeout(200);
+    await settled(page);
 
     await expect(dialog).toBeVisible();
     expect((await getEditorState(page)).document.layers.length).toBe(layerCount);

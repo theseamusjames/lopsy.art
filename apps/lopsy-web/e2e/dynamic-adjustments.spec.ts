@@ -20,6 +20,7 @@ import {
   openGroupEffectsPanel,
   setActiveLayer,
   setGroupBlendMode,
+  settled,
 } from './helpers';
 
 // ---------------------------------------------------------------------------
@@ -95,12 +96,12 @@ test.describe('Dynamic adjustment node list on groups', () => {
     const rootGroupId = await getRootGroupId(page);
     await setGroupBlendMode(page, rootGroupId, 'normal');
 
-    await page.waitForTimeout(300);
+    await settled(page);
   });
 
   test('adding a Saturation node and changing its value desaturates the canvas', async ({ page }) => {
     await drawRect(page, 50, 50, 100, 100, { r: 220, g: 30, b: 30 });
-    await page.waitForTimeout(200);
+    await settled(page);
 
     const before = await readCompositedAtDoc(page, 100, 100);
     expect(before.r).toBeGreaterThan(150);
@@ -109,7 +110,7 @@ test.describe('Dynamic adjustment node list on groups', () => {
     // Add a saturation node via the UI and set it to -100.
     const rootGroupId = await getRootGroupId(page);
     await addAdjustment(page, rootGroupId, 'saturation', { saturation: -100 });
-    await page.waitForTimeout(300);
+    await settled(page);
 
     await page.screenshot({ path: 'e2e/screenshots/dynamic-adj-saturation-off.png' });
 
@@ -122,11 +123,11 @@ test.describe('Dynamic adjustment node list on groups', () => {
 
   test('toggling a node off stops it from affecting the canvas', async ({ page }) => {
     await drawRect(page, 50, 50, 100, 100, { r: 220, g: 30, b: 30 });
-    await page.waitForTimeout(200);
+    await settled(page);
 
     const rootGroupId = await getRootGroupId(page);
     await addAdjustment(page, rootGroupId, 'saturation', { saturation: -100 });
-    await page.waitForTimeout(300);
+    await settled(page);
 
     const withNode = await readCompositedAtDoc(page, 100, 100);
 
@@ -136,7 +137,7 @@ test.describe('Dynamic adjustment node list on groups', () => {
     // "Disable node" button which corresponds to the saturation node.
     const drawer = page.getByTestId('effects-drawer');
     await drawer.locator('[aria-label="Disable node"]').last().click();
-    await page.waitForTimeout(300);
+    await settled(page);
 
     await page.screenshot({ path: 'e2e/screenshots/dynamic-adj-toggle-off.png' });
 
@@ -163,7 +164,7 @@ test.describe('Dynamic adjustment node list on groups', () => {
     await addAdjustment(page, rootGroupId, 'contrast');
     await addAdjustment(page, rootGroupId, 'saturation');
     await addAdjustment(page, rootGroupId, 'vignette');
-    await page.waitForTimeout(100);
+    await settled(page);
 
     const nodes = await getGroupAdjustments(page, rootGroupId);
     expect(nodes).toHaveLength(baselineCount + 3);
@@ -186,7 +187,7 @@ test.describe('Dynamic adjustment node list on groups', () => {
       },
       { gid: rootGroupId, order: reorderedIds },
     );
-    await page.waitForTimeout(100);
+    await settled(page);
 
     const reordered = await getGroupAdjustments(page, rootGroupId);
     const reorderedAdded = reordered.slice(baselineCount);
@@ -203,7 +204,7 @@ test.describe('Dynamic adjustment node list on groups', () => {
     const baselineCount = baselineNodes.length;
 
     await setActiveLayer(page, rootGroupId);
-    await page.waitForTimeout(100);
+    await settled(page);
 
     const row = page.locator(`[data-layer-id="${rootGroupId}"]`);
     await row.locator('button[aria-label*="effects"]').click();
@@ -211,7 +212,7 @@ test.describe('Dynamic adjustment node list on groups', () => {
 
     // Click Add Adjustment to open the menu.
     await page.locator('[aria-label="Add Adjustment"]').click();
-    await page.waitForTimeout(100);
+    await settled(page);
 
     await expect(page.locator('[role="menu"]')).toBeVisible();
     await expect(page.getByRole('menuitem', { name: 'Exposure', exact: true })).toBeVisible();
@@ -222,7 +223,7 @@ test.describe('Dynamic adjustment node list on groups', () => {
 
     // Click an item to add a vignette node (not already in defaults).
     await page.getByRole('menuitem', { name: 'Vignette', exact: true }).click();
-    await page.waitForTimeout(200);
+    await settled(page);
 
     const nodes = await getGroupAdjustments(page, rootGroupId);
     expect(nodes).toHaveLength(baselineCount + 1);

@@ -18,6 +18,7 @@ import {
   createDocument,
   getRootGroupId,
   addAdjustment,
+  settled,
 } from './helpers';
 
 interface PixelResult { r: number; g: number; b: number; a: number }
@@ -61,7 +62,7 @@ test.describe('Photo filter group adjustment', () => {
     // Create document WITHOUT manually switching to normal blend mode —
     // the fix should auto-switch when we add the adjustment.
     await createDocument(page, 200, 200, false);
-    await page.waitForTimeout(300);
+    await settled(page);
   });
 
   test('adding photo filter to pass-through group auto-switches blend mode', async ({ page }) => {
@@ -81,7 +82,7 @@ test.describe('Photo filter group adjustment', () => {
       s.pushHistory('Change Blend Mode');
       s.updateLayerBlendMode(gid, 'pass-through');
     }, rootGroupId);
-    await page.waitForTimeout(100);
+    await settled(page);
 
     const blendModeBefore = await page.evaluate((gid) => {
       const store = (window as unknown as Record<string, unknown>).__editorStore as {
@@ -93,7 +94,7 @@ test.describe('Photo filter group adjustment', () => {
 
     // Add photo filter — this should auto-switch group to normal
     await addAdjustment(page, rootGroupId, 'photo-filter');
-    await page.waitForTimeout(300);
+    await settled(page);
 
     const blendModeAfter = await page.evaluate((gid) => {
       const store = (window as unknown as Record<string, unknown>).__editorStore as {
@@ -123,14 +124,14 @@ test.describe('Photo filter group adjustment', () => {
       }
       state.updateLayerPixelData(rasterLayer.id, data);
     });
-    await page.waitForTimeout(500);
+    await settled(page);
 
     const before = await readCompositedAt(page, 100, 100);
     await page.screenshot({ path: 'e2e/screenshots/photo-filter-group-gray-before.png' });
 
     const rootGroupId = await getRootGroupId(page);
     await addAdjustment(page, rootGroupId, 'photo-filter', { density: 50 });
-    await page.waitForTimeout(500);
+    await settled(page);
 
     const after = await readCompositedAt(page, 100, 100);
     await page.screenshot({ path: 'e2e/screenshots/photo-filter-group-gray-after.png' });
@@ -165,14 +166,14 @@ test.describe('Photo filter group adjustment', () => {
       }
       state.updateLayerPixelData(rasterLayer.id, data);
     });
-    await page.waitForTimeout(500);
+    await settled(page);
 
     const before = await readCompositedAt(page, 100, 100);
     await page.screenshot({ path: 'e2e/screenshots/photo-filter-group-blue-before.png' });
 
     const rootGroupId = await getRootGroupId(page);
     await addAdjustment(page, rootGroupId, 'photo-filter', { density: 50 });
-    await page.waitForTimeout(500);
+    await settled(page);
 
     const after = await readCompositedAt(page, 100, 100);
     await page.screenshot({ path: 'e2e/screenshots/photo-filter-group-blue-after.png' });
