@@ -118,6 +118,65 @@
   outline-offset: 2px;
 }
 
+/* The star: the heading's last button, in the panel's grey (never the ratings' gold); filled once starred. */
+.star {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  background: transparent;
+  border: none;
+  border-radius: var(--radius-sm);
+  color: var(--color-text-secondary);
+  cursor: pointer;
+}
+
+.star:hover {
+  background: var(--color-bg-hover);
+  color: var(--color-text-primary);
+}
+
+.star[aria-pressed='true'] {
+  color: var(--color-text-primary);
+}
+
+.star[aria-pressed='true'] svg {
+  fill: currentColor;
+}
+
+.star:focus-visible {
+  outline: 2px solid var(--ph-focus-ring);
+  outline-offset: 2px;
+}
+
+/* Why a tool does nothing for this photo, where its buttons would be. */
+.why {
+  padding-right: var(--space-1);
+  font-size: var(--font-size-xs);
+  color: var(--ph-text-muted);
+  white-space: nowrap;
+}
+
+/* Not for this photo, or unstarred inside Starred: dimmed, still in its place. */
+.section[data-unavailable] .toggle,
+.section[data-leaving] .toggle > span:first-of-type {
+  color: var(--ph-text-muted);
+}
+
+.section[data-unavailable] .toggle {
+  cursor: default;
+}
+
+.section[data-unavailable] .toggle:hover {
+  background: transparent;
+}
+
+.section[data-leaving] .body {
+  opacity: 0.55;
+}
+
 /* Hidden: the name is dimmer, as a hidden effect's is. */
 .section[data-hidden='true'] .toggle > span:first-of-type {
   color: var(--color-text-secondary);

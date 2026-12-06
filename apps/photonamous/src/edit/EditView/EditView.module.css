@@ -240,6 +240,16 @@
   min-height: 0;
 }
 
+/* Starred with nothing starred: one line that says how. */
+.starredEmpty {
+  margin: 0;
+  padding: var(--space-3) var(--space-4) var(--space-4);
+  border-bottom: 1px solid var(--color-border-subtle);
+  font-size: var(--font-size-sm);
+  line-height: 1.5;
+  color: var(--ph-text-muted);
+}
+
 /* One group of the Edit panel: its band stays at the top while its tools scroll. */
 .group {
   display: flex;

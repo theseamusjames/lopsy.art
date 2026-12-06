@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import type { CurveChannel, Recipe } from '@lopsy/photos-core/library/recipe';
 import { CurvesControls } from '../CurvesControls/CurvesControls';
 import { curvesResetChanges } from '../edit-controls';
-import { EditSection, type SectionHide } from '../EditSection/EditSection';
+import { EditSection, type SectionHide, type ToolHeading } from '../EditSection/EditSection';
 import { SectionReset } from '../SectionReset/SectionReset';
 
 export interface CurvesGroupProps {
@@ -14,6 +14,8 @@ export interface CurvesGroupProps {
   readonly onToggle: () => void;
   /** The section's eye (EditSection). The Edit view disables the controls while it is hidden. */
   readonly hide?: SectionHide | undefined;
+  /** The star, and how a copy in Starred shows (EditSection). */
+  readonly heading?: ToolHeading;
   /** Live, while a point moves. */
   readonly onDraft: (changes: RecipeValues) => void;
   readonly onCommit: (changes: RecipeValues, label: string) => void;
@@ -27,7 +29,7 @@ export interface CurvesGroupProps {
 }
 
 /** The Curves section of the Edit panel: its heading, Reset and eye, over `CurvesControls`. */
-export function CurvesGroup({ recipe, isDisabled, isOpen, onToggle, hide, onDraft, onCommit, onCancel, tool, channel, onChannelChange }: CurvesGroupProps) {
+export function CurvesGroup({ recipe, isDisabled, isOpen, onToggle, hide, heading, onDraft, onCommit, onCancel, tool, channel, onChannelChange }: CurvesGroupProps) {
   const resetChanges = curvesResetChanges(recipe);
   const isDefault = Object.keys(resetChanges).length === 0;
   return (
@@ -37,6 +39,7 @@ export function CurvesGroup({ recipe, isDisabled, isOpen, onToggle, hide, onDraf
       onToggle={onToggle}
       isChanged={!isDefault}
       hide={hide}
+      {...heading}
       actions={
         <>
           {tool}

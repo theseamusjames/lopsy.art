@@ -38,6 +38,7 @@ import type { RangePickerState } from './use-range-picker';
 import type { TargetedSection } from './use-targeted-adjust';
 import type { EditViewInputs } from './edit-view-props';
 import type { PanelView } from '../right-column';
+import type { Stars } from '../stars';
 
 /** The panel open beside the toolbar (a drawer on a phone). */
 export type EditPanelId = 'edit' | 'mask' | 'spot';
@@ -163,6 +164,8 @@ export interface EditSession {
     readonly view: PanelView;
     readonly showView: (view: PanelView) => void;
   };
+  /** The tools starred on this device (stars.ts). */
+  readonly stars: Stars;
   readonly masks: {
     readonly isOpen: boolean;
     readonly selectedId: string | null;

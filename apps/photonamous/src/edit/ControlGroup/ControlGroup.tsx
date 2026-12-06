@@ -4,7 +4,7 @@ import type { PhotoFacts } from '@lopsy/photos-core/library/detail-defaults';
 import type { SliderReadout } from '../EditSlider/EditSlider';
 import { ControlSlider } from '../ControlSlider/ControlSlider';
 import { SectionReset } from '../SectionReset/SectionReset';
-import { EditSection, type SectionHide } from '../EditSection/EditSection';
+import { EditSection, type SectionHide, type ToolHeading } from '../EditSection/EditSection';
 import { isGroupDefault, numberAt, type ControlDef, type GroupDef } from '../edit-controls';
 import styles from './ControlGroup.module.css';
 
@@ -43,9 +43,11 @@ export interface ControlGroupProps {
   readonly children?: ReactNode;
   /** More of the heading's buttons, before the Auto button (Perspective's Auto menu). */
   readonly headingActions?: ReactNode;
+  /** The star, and how a copy in Starred shows (EditSection). */
+  readonly heading?: ToolHeading;
 }
 
-export function ControlGroup({ group, recipe, facts, isDisabled, isOpen, onToggle, hide, onChange, onCommit, onReset, onAuto, autoTitle, autoLabel = 'Auto', autoRef, displays, note, values, controlNotes, children, headingActions }: ControlGroupProps) {
+export function ControlGroup({ group, recipe, facts, isDisabled, isOpen, onToggle, hide, onChange, onCommit, onReset, onAuto, autoTitle, autoLabel = 'Auto', autoRef, displays, note, values, controlNotes, children, headingActions, heading }: ControlGroupProps) {
   const isDefault = isGroupDefault(recipe, group, facts);
   return (
     <EditSection
@@ -54,6 +56,7 @@ export function ControlGroup({ group, recipe, facts, isDisabled, isOpen, onToggl
       onToggle={onToggle}
       isChanged={!isDefault}
       hide={hide}
+      {...heading}
       actions={
         <>
           {headingActions}
