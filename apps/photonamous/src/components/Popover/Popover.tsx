@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, type ReactNode } from 'react';
 import { tabStops } from '@lopsy/ui/a11y/focus-trap';
 import { useLayer } from '@lopsy/ui/a11y/use-layer';
+import { visibleRoom } from '@lopsy/ui/menu-side';
 import styles from './Popover.module.css';
 
 interface PopoverProps {
@@ -17,19 +18,22 @@ const OWN_KEYS = new Set(['Enter', ' ', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'Ar
 const EDGE = 8;
 
 /**
- * Keeps `panel` inside the window: one that would run past the right or
- * left edge is moved back by that much (`--popover-shift`), and it is told
- * how much height there is under its top (`--popover-room`), for a list in
- * it to scroll within.
+ * Keeps `panel` inside the part of the window it can be seen in (the
+ * window, less what a clipping ancestor such as the grid's column beside
+ * the details panel cuts off): one that would run past the right or left
+ * edge is moved back by that much (`--popover-shift`), and it is told how
+ * much height there is under its top (`--popover-room`), for a list in it
+ * to scroll within.
  */
 function placeInWindow(panel: HTMLElement): void {
   panel.style.removeProperty('--popover-shift');
   const rect = panel.getBoundingClientRect();
   const page = document.documentElement;
-  const over = rect.right - (page.clientWidth - EDGE);
-  const under = EDGE - rect.left;
+  const room = visibleRoom(panel.parentElement ?? panel);
+  const over = rect.right - (room.right - EDGE);
+  const under = room.left + EDGE - rect.left;
   // Past the right edge: back to the left, but never past the left one. Past the left: to the right.
-  const shift = over > 0 ? -Math.min(over, Math.max(rect.left - EDGE, 0)) : Math.max(under, 0);
+  const shift = over > 0 ? -Math.min(over, Math.max(rect.left - (room.left + EDGE), 0)) : Math.max(under, 0);
   if (shift !== 0) panel.style.setProperty('--popover-shift', `${Math.round(shift)}px`);
   panel.style.setProperty('--popover-room', `${Math.max(Math.floor(page.clientHeight - rect.top - EDGE), 0)}px`);
 }
