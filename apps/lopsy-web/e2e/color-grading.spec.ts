@@ -15,6 +15,8 @@ import {
   getRootGroupId,
   addAdjustment,
   openGroupEffectsPanel,
+  gestureSettled,
+  settled,
 } from './helpers';
 
 const DARK = 40;
@@ -65,7 +67,7 @@ async function setSlider(page: Page, label: string, value: number): Promise<void
   const input = page.getByTestId('effects-drawer').locator(`[aria-label="${label} value"]`);
   await input.fill(String(value));
   await input.press('Enter');
-  await page.waitForTimeout(100);
+  await settled(page);
 }
 
 async function selectRange(page: Page, name: string): Promise<void> {
@@ -82,11 +84,11 @@ test.describe('Color Grading adjustment', () => {
     await page.goto('/');
     await waitForStore(page);
     await createDocument(page, 200, 200, false);
-    await page.waitForTimeout(300);
+    await settled(page);
     await drawRect(page, 20, 20, 40, 160, { ...gray(DARK), a: 1 });
     await drawRect(page, 80, 20, 40, 160, { ...gray(MID), a: 1 });
     await drawRect(page, 140, 20, 40, 160, { ...gray(BRIGHT), a: 1 });
-    await page.waitForTimeout(200);
+    await settled(page);
   });
 
   test('the default node on the root group changes nothing until a wheel moves', async ({ page }) => {
@@ -104,14 +106,14 @@ test.describe('Color Grading adjustment', () => {
     await selectRange(page, 'Midtones');
     await setSlider(page, 'Hue', 240);
     await setSlider(page, 'Saturation', 25);
-    await page.waitForTimeout(200);
+    await settled(page);
     patches = await readPatches(page);
     expect(patches.mid.b).toBeGreaterThan(patches.mid.r + 10);
   });
 
   test('a new node changes nothing', async ({ page }) => {
     await addAdjustment(page, await getRootGroupId(page), 'color-grading');
-    await page.waitForTimeout(200);
+    await settled(page);
 
     const { dark, mid, bright } = await readPatches(page);
     expectRgb(dark, gray(DARK), 1);
@@ -127,7 +129,7 @@ test.describe('Color Grading adjustment', () => {
     await selectRange(page, 'Shadows');
     await setSlider(page, 'Hue', 180);
     await setSlider(page, 'Saturation', 50);
-    await page.waitForTimeout(200);
+    await settled(page);
     let patches = await readPatches(page);
     expectRgb(patches.dark, { r: 8, g: 54, b: 54 });
     expectRgb(patches.mid, gray(MID), 1);
@@ -137,7 +139,7 @@ test.describe('Color Grading adjustment', () => {
     await selectRange(page, 'Midtones');
     await setSlider(page, 'Hue', 240);
     await setSlider(page, 'Saturation', 25);
-    await page.waitForTimeout(200);
+    await settled(page);
     patches = await readPatches(page);
     expectRgb(patches.mid, { r: 126, g: 126, b: 154 });
     expectRgb(patches.dark, { r: 8, g: 54, b: 54 });
@@ -147,7 +149,7 @@ test.describe('Color Grading adjustment', () => {
     await selectRange(page, 'Highlights');
     await setSlider(page, 'Hue', 0);
     await setSlider(page, 'Saturation', 25);
-    await page.waitForTimeout(200);
+    await settled(page);
     patches = await readPatches(page);
     expectRgb(patches.bright, { r: 242, g: 213, b: 213 });
     expectRgb(patches.mid, { r: 126, g: 126, b: 154 });
@@ -163,12 +165,12 @@ test.describe('Color Grading adjustment', () => {
     await page.mouse.down();
     await page.mouse.move(end.x, end.y, { steps: 5 });
     await page.mouse.up();
-    await page.waitForTimeout(200);
+    await gestureSettled(page);
     await addAdjustment(page, await getRootGroupId(page), 'color-grading');
     await selectRange(page, 'Shadows');
     await setSlider(page, 'Hue', 180);
     await setSlider(page, 'Saturation', 70);
-    await page.waitForTimeout(200);
+    await settled(page);
 
     const red: number[] = [];
     for (let x = 4; x <= 100; x += 4) red.push((await readAt(page, { x, y: 100 })).r);
@@ -184,7 +186,7 @@ test.describe('Color Grading adjustment', () => {
     await addAdjustment(page, await getRootGroupId(page), 'color-grading');
     await selectRange(page, 'Global');
     await setSlider(page, 'Saturation', 25);
-    await page.waitForTimeout(200);
+    await settled(page);
 
     const { dark, mid, bright } = await readPatches(page);
     expectRgb(dark, { r: DARK + 26, g: DARK - 7, b: DARK - 7 });
@@ -196,7 +198,7 @@ test.describe('Color Grading adjustment', () => {
     await addAdjustment(page, await getRootGroupId(page), 'color-grading', { blending: 0 });
     await selectRange(page, 'Highlights');
     await setSlider(page, 'Luminance', -20);
-    await page.waitForTimeout(200);
+    await settled(page);
 
     const { mid, bright } = await readPatches(page);
     expectRgb(bright, gray(BRIGHT - 26));
@@ -207,12 +209,12 @@ test.describe('Color Grading adjustment', () => {
     await addAdjustment(page, await getRootGroupId(page), 'color-grading', { blending: 0 });
     await selectRange(page, 'Highlights');
     await setSlider(page, 'Luminance', 20);
-    await page.waitForTimeout(200);
+    await settled(page);
     expectRgb((await readPatches(page)).mid, gray(MID), 1);
 
     // Exponent 0.25 puts mid gray at tone 0.84, well inside the highlights.
     await setSlider(page, 'Balance', 100);
-    await page.waitForTimeout(200);
+    await settled(page);
     expectRgb((await readPatches(page)).mid, gray(MID + 26));
   });
 
@@ -220,11 +222,11 @@ test.describe('Color Grading adjustment', () => {
     await addAdjustment(page, await getRootGroupId(page), 'color-grading', { blending: 0 });
     await selectRange(page, 'Shadows');
     await setSlider(page, 'Luminance', 40);
-    await page.waitForTimeout(200);
+    await settled(page);
     expectRgb((await readPatches(page)).mid, gray(MID), 1);
 
     await setSlider(page, 'Blending', 100);
-    await page.waitForTimeout(200);
+    await settled(page);
     const { r } = (await readPatches(page)).mid;
     expect(r).toBeGreaterThan(MID + 3);
   });
@@ -242,14 +244,14 @@ test.describe('Color Grading adjustment', () => {
     await page.mouse.move(cx + box.width * 0.1, cy, { steps: 3 });
     await page.mouse.move(cx + box.width * 0.2, cy, { steps: 3 });
     await page.mouse.up();
-    await page.waitForTimeout(200);
+    await gestureSettled(page);
 
     const graded = await readAt(page, PATCHES.mid);
     expect(graded.r).toBeGreaterThan(MID + 10);
     expect(graded.b).toBeLessThan(MID);
 
     await page.keyboard.press('Control+z');
-    await page.waitForTimeout(200);
+    await settled(page);
     expectRgb(await readAt(page, PATCHES.mid), gray(MID), 1);
   });
 
@@ -259,11 +261,11 @@ test.describe('Color Grading adjustment', () => {
     const box = await target.boundingBox();
     if (!box) throw new Error('wheel not visible');
     await target.click({ position: { x: box.width * 0.8, y: box.height / 2 } });
-    await page.waitForTimeout(200);
+    await settled(page);
     expect((await readAt(page, PATCHES.mid)).r).toBeGreaterThan(MID + 10);
 
     await target.dblclick({ position: { x: box.width * 0.8, y: box.height / 2 } });
-    await page.waitForTimeout(200);
+    await settled(page);
     expectRgb(await readAt(page, PATCHES.mid), gray(MID), 1);
   });
 
@@ -291,7 +293,7 @@ test.describe('Color Grading adjustment', () => {
     const box = await target.boundingBox();
     if (!box) throw new Error('wheel not visible');
     await target.dblclick({ position: { x: box.width / 2, y: box.height / 2 } });
-    await page.waitForTimeout(200);
+    await settled(page);
     await expect(saturationInput).toHaveValue('0');
     await expect(hueInput).toHaveValue('220');
     expect(await undoDepth()).toBe(before + 1);
@@ -299,12 +301,12 @@ test.describe('Color Grading adjustment', () => {
     // Off-centre, where each press would otherwise move the hue.
     await setSlider(page, 'Saturation', 40);
     await target.dblclick({ position: { x: box.width * 0.9, y: box.height / 2 } });
-    await page.waitForTimeout(200);
+    await settled(page);
     await expect(saturationInput).toHaveValue('0');
     await expect(hueInput).toHaveValue('220');
 
     await page.keyboard.press('Control+z');
-    await page.waitForTimeout(200);
+    await settled(page);
     await expect(saturationInput).toHaveValue('40');
     await expect(hueInput).toHaveValue('220');
     // The dark patch is blue again, so the restored grade reached the shader.
@@ -319,7 +321,7 @@ test.describe('Color Grading adjustment', () => {
     await page.keyboard.press('Shift+ArrowUp');
     await page.keyboard.press('Shift+ArrowUp');
     await page.keyboard.press('Shift+ArrowLeft');
-    await page.waitForTimeout(200);
+    await settled(page);
 
     const saturationInput = page.getByTestId('effects-drawer').locator('[aria-label="Saturation value"]');
     await expect(saturationInput).toHaveValue('20');
@@ -336,7 +338,7 @@ test.describe('Color Grading adjustment', () => {
     await addAdjustment(page, root, 'color-grading');
     await selectRange(page, 'Global');
     await setSlider(page, 'Saturation', 25);
-    await page.waitForTimeout(200);
+    await settled(page);
 
     const { r, g, b } = await readAt(page, PATCHES.mid);
     expect(r - g).toBeGreaterThan(20);
@@ -350,7 +352,7 @@ test.describe('Color Grading adjustment', () => {
     await selectRange(page, 'Midtones');
     await setSlider(page, 'Hue', 240);
     await setSlider(page, 'Saturation', 25);
-    await page.waitForTimeout(200);
+    await settled(page);
     const live = await readAt(page, PATCHES.mid);
     expectRgb(live, { r: 126, g: 126, b: 154 });
 
@@ -377,11 +379,11 @@ test.describe('Color Grading adjustment', () => {
     await addAdjustment(page, await getRootGroupId(page), 'color-grading');
     await selectRange(page, 'Global');
     await setSlider(page, 'Saturation', 25);
-    await page.waitForTimeout(200);
+    await settled(page);
     expect((await readAt(page, PATCHES.mid)).r).toBeGreaterThan(MID + 10);
 
     await page.getByTestId('effects-drawer').locator('[aria-label="Disable node"]').last().click();
-    await page.waitForTimeout(200);
+    await settled(page);
     expectRgb(await readAt(page, PATCHES.mid), gray(MID), 1);
   });
 });

@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures';
-import { waitForStore, createDocument, selectTool, setToolOption, drawRect } from './helpers';
+import { waitForStore, createDocument, selectTool, setToolOption, drawRect, gestureSettled, settled } from './helpers';
 
 type PixelSnapshot = { width: number; height: number; pixels: number[] };
 
@@ -39,7 +39,7 @@ async function drawStroke(
   await page.mouse.down();
   await page.mouse.move(end.x, end.y, { steps });
   await page.mouse.up();
-  await page.waitForTimeout(200);
+  await gestureSettled(page);
 }
 
 async function readCompositedPixels(page: Parameters<typeof waitForStore>[0]): Promise<PixelSnapshot> {
@@ -137,7 +137,7 @@ test.describe('Sponge Tool', () => {
     await expect(spongeButton).toBeVisible();
 
     await page.keyboard.press('y');
-    await page.waitForTimeout(100);
+    await settled(page);
     expect(await getActiveTool(page)).toBe('sponge');
 
     await page.screenshot({ path: 'e2e/screenshots/sponge-01-toolbox.png' });
@@ -145,7 +145,7 @@ test.describe('Sponge Tool', () => {
 
   test('options bar shows Mode, Strength, and Size controls', async ({ page }) => {
     await page.keyboard.press('y');
-    await page.waitForTimeout(100);
+    await settled(page);
 
     // Mode select is present
     const modeSelect = page.locator('select').filter({ hasText: 'Saturate' });
@@ -167,7 +167,7 @@ test.describe('Sponge Tool', () => {
     // Draw a vivid red rectangle covering the center area of the canvas.
     // Red has maximum saturation — any desaturation will be measurable.
     await drawRect(page, 50, 50, 300, 200, { r: 255, g: 0, b: 0 });
-    await page.waitForTimeout(300);
+    await settled(page);
 
     // Flush GPU stroke so pixels are available
     await page.evaluate(() => {
@@ -176,7 +176,7 @@ test.describe('Sponge Tool', () => {
       };
       store.getState().pushHistory();
     });
-    await page.waitForTimeout(200);
+    await settled(page);
 
     const beforeLayer = await readActiveLayerPixels(page);
     const beforeComposite = await readCompositedPixels(page);
@@ -184,12 +184,12 @@ test.describe('Sponge Tool', () => {
 
     // Activate sponge, switch to desaturate mode, set high strength
     await page.keyboard.press('y');
-    await page.waitForTimeout(100);
+    await settled(page);
 
     // Set mode to Desaturate
     const modeSelect = page.locator('select').filter({ hasText: 'Saturate' });
     await modeSelect.selectOption('desaturate');
-    await page.waitForTimeout(100);
+    await settled(page);
 
     await setToolOption(page, 'Strength', 80);
     await setToolOption(page, 'Size', 60);
@@ -206,7 +206,7 @@ test.describe('Sponge Tool', () => {
       };
       store.getState().pushHistory();
     });
-    await page.waitForTimeout(200);
+    await settled(page);
 
     const afterLayer = await readActiveLayerPixels(page);
     const afterComposite = await readCompositedPixels(page);
@@ -230,7 +230,7 @@ test.describe('Sponge Tool', () => {
 
     // Draw a low-saturation olive/gray-ish color (R=128, G=100, B=80)
     await drawRect(page, 50, 50, 300, 200, { r: 128, g: 100, b: 80 });
-    await page.waitForTimeout(300);
+    await settled(page);
 
     await page.evaluate(() => {
       const store = (window as unknown as Record<string, unknown>).__editorStore as {
@@ -238,18 +238,18 @@ test.describe('Sponge Tool', () => {
       };
       store.getState().pushHistory();
     });
-    await page.waitForTimeout(200);
+    await settled(page);
 
     const beforeLayer = await readActiveLayerPixels(page);
     await page.screenshot({ path: 'e2e/screenshots/sponge-05-before-saturate.png' });
 
     // Activate sponge, switch to saturate mode
     await page.keyboard.press('y');
-    await page.waitForTimeout(100);
+    await settled(page);
 
     const modeSelect = page.locator('select').filter({ hasText: 'Saturate' });
     await modeSelect.selectOption('saturate');
-    await page.waitForTimeout(100);
+    await settled(page);
 
     await setToolOption(page, 'Strength', 80);
     await setToolOption(page, 'Size', 60);
@@ -265,7 +265,7 @@ test.describe('Sponge Tool', () => {
       };
       store.getState().pushHistory();
     });
-    await page.waitForTimeout(200);
+    await settled(page);
 
     const afterLayer = await readActiveLayerPixels(page);
     await page.screenshot({ path: 'e2e/screenshots/sponge-06-after-saturate.png' });
@@ -281,7 +281,7 @@ test.describe('Sponge Tool', () => {
     test.setTimeout(600_000);
 
     await drawRect(page, 50, 50, 300, 200, { r: 255, g: 0, b: 0 });
-    await page.waitForTimeout(300);
+    await settled(page);
 
     await page.evaluate(() => {
       const store = (window as unknown as Record<string, unknown>).__editorStore as {
@@ -289,32 +289,32 @@ test.describe('Sponge Tool', () => {
       };
       store.getState().pushHistory();
     });
-    await page.waitForTimeout(200);
+    await settled(page);
 
     const before = await readCompositedPixels(page);
 
     await page.keyboard.press('y');
-    await page.waitForTimeout(100);
+    await settled(page);
 
     const modeSelect = page.locator('select').filter({ hasText: 'Saturate' });
     await modeSelect.selectOption('desaturate');
-    await page.waitForTimeout(100);
+    await settled(page);
 
     await setToolOption(page, 'Strength', 80);
     await setToolOption(page, 'Size', 60);
 
     await drawStroke(page, { x: 100, y: 150 }, { x: 300, y: 150 }, 10);
-    await page.waitForTimeout(200);
+    await settled(page);
 
     const afterStroke = await readCompositedPixels(page);
     expect(pixelDiff(before, afterStroke)).toBeGreaterThan(100);
 
     // Undo the sponge stroke (handleSpongeDown pushed history internally)
     await page.keyboard.press('Control+z');
-    await page.waitForTimeout(300);
+    await settled(page);
     // Also undo the manual pushHistory above so we return to the baseline
     await page.keyboard.press('Control+z');
-    await page.waitForTimeout(300);
+    await settled(page);
 
     const afterUndo = await readCompositedPixels(page);
     await page.screenshot({ path: 'e2e/screenshots/sponge-07-undo.png' });

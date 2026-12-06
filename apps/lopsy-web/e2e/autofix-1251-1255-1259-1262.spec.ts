@@ -19,13 +19,17 @@ import {
   addLayer,
   selectTool,
   setToolOption,
+  gestureSettled,
+  settled,
+  waitForTextInput,
+  waitForTextCommitted,
 } from './helpers';
 import { serveFontsOffline } from './font-fixtures';
 
 async function editFill(page: Page): Promise<void> {
   await page.click('button:has-text("Edit")');
   await page.getByRole('menuitem', { name: 'Fill', exact: true }).click();
-  await page.waitForTimeout(150);
+  await settled(page);
 }
 
 async function dragOnCanvas(page: Page, x0: number, y0: number, x1: number, y1: number, steps = 8): Promise<void> {
@@ -35,7 +39,7 @@ async function dragOnCanvas(page: Page, x0: number, y0: number, x1: number, y1: 
   await page.mouse.down();
   await page.mouse.move(end.x, end.y, { steps });
   await page.mouse.up();
-  await page.waitForTimeout(100);
+  await gestureSettled(page);
 }
 
 async function fillRect(
@@ -51,7 +55,7 @@ async function fillRect(
   await dragOnCanvas(page, x0, y0, x1, y1);
   await editFill(page);
   await page.keyboard.press('Control+d');
-  await page.waitForTimeout(100);
+  await settled(page);
 }
 
 async function selectedPixelCount(page: Page): Promise<number> {
@@ -107,7 +111,7 @@ async function alphaFootprint(page: Page, layerId: string): Promise<AlphaFootpri
 
 async function thumbnailClick(page: Page, layerId: string, modifiers: Array<'Meta' | 'Shift' | 'Alt'>): Promise<void> {
   await page.locator(`[data-layer-id="${layerId}"]`).locator('canvas').first().click({ modifiers });
-  await page.waitForTimeout(300);
+  await settled(page);
 }
 
 async function typeText(page: Page, x: number, y: number, text: string, size: number): Promise<string> {
@@ -115,11 +119,10 @@ async function typeText(page: Page, x: number, y: number, text: string, size: nu
   await setToolOption(page, 'Size', size);
   const at = await docToScreen(page, x, y);
   await page.mouse.click(at.x, at.y);
-  await page.waitForTimeout(150);
+  await waitForTextInput(page);
   await page.keyboard.type(text);
-  await page.waitForTimeout(150);
   await page.keyboard.press('Tab');
-  await page.waitForTimeout(300);
+  await waitForTextCommitted(page);
   const state = await getEditorState(page);
   const layer = state.document.layers.find((l) => l.id === state.document.activeLayerId);
   expect(layer?.type).toBe('text');
@@ -174,7 +177,7 @@ test.describe('Fixes #1251 #1255 #1259 #1262', () => {
 
   test('#1251 Shift/Alt with ⌘-click on a thumbnail adds and subtracts layer alpha', async ({ page }) => {
     await createDocument(page, 800, 600, true);
-    await page.waitForTimeout(200);
+    await settled(page);
     const layer1 = (await getEditorState(page)).document.activeLayerId;
     await fillRect(page, 100, 100, 300, 300, [255, 0, 0]);
     const layer2 = await addLayer(page);
@@ -201,7 +204,7 @@ test.describe('Fixes #1251 #1255 #1259 #1262', () => {
     expect(bounds).toMatchObject(blue.bounds);
 
     await page.keyboard.press('Control+z');
-    await page.waitForTimeout(200);
+    await settled(page);
     expect(await selectedPixelCount(page), 'undo restores the union').toBe(red.count + blue.count);
 
     await thumbnailClick(page, layer1, ['Meta']);
@@ -210,7 +213,7 @@ test.describe('Fixes #1251 #1255 #1259 #1262', () => {
 
   test('#1262 Shape with Output: Path draws a path while a text layer is active', async ({ page }) => {
     await createDocument(page, 1000, 1000, false);
-    await page.waitForTimeout(200);
+    await settled(page);
     const textId = await typeText(page, 100, 150, 'Hello', 60);
     const textBefore = await page.evaluate(async (id) => {
       const read = (window as unknown as Record<string, unknown>).__readLayerPixels as
@@ -223,7 +226,7 @@ test.describe('Fixes #1251 #1255 #1259 #1262', () => {
     await page.locator('select[aria-labelledby="shape-output-label"]').selectOption('path');
     expect(await pathCount(page)).toBe(0);
     await dragOnCanvas(page, 500, 600, 700, 800, 10);
-    await page.waitForTimeout(200);
+    await settled(page);
 
     await expect(page.getByText('Text layers must be rasterized')).toHaveCount(0);
     expect(await pathCount(page), 'circle path added').toBe(1);
@@ -246,7 +249,7 @@ test.describe('Fixes #1251 #1255 #1259 #1262', () => {
 
   test('#1255 Image Size re-renders upright text at its new size', async ({ page }) => {
     await createDocument(page, 1440, 1640, false);
-    await page.waitForTimeout(200);
+    await settled(page);
     await setForegroundColor(page, 0, 0, 0);
     const textId = await typeText(page, 200, 200, 'HELLO', 100);
     const before = await inkBounds(page, textId);
@@ -257,7 +260,7 @@ test.describe('Fixes #1251 #1255 #1259 #1262', () => {
     await expect(dialog).toBeVisible();
     await dialog.locator('input[type="number"]').first().fill('720');
     await dialog.getByRole('button', { name: 'Apply' }).click();
-    await page.waitForTimeout(400);
+    await settled(page);
 
     const state = await getEditorState(page);
     expect(state.document.width).toBe(720);
@@ -270,7 +273,7 @@ test.describe('Fixes #1251 #1255 #1259 #1262', () => {
     expect(Math.abs(after.y0 - before.y0 / 2), `ink top ${before.y0} → ${after.y0}`).toBeLessThanOrEqual(3);
 
     await page.keyboard.press('Control+z');
-    await page.waitForTimeout(400);
+    await settled(page);
     const undone = await inkBounds(page, textId);
     expect(undone).toEqual(before);
   });
@@ -278,7 +281,7 @@ test.describe('Fixes #1251 #1255 #1259 #1262', () => {
   test('#1259 IM Fell DW Pica draws the middle dot in place', async ({ page }) => {
     await serveFontsOffline(page);
     await createDocument(page, 1200, 600, true);
-    await page.waitForTimeout(200);
+    await settled(page);
     await setForegroundColor(page, 0, 0, 0);
     await selectTool(page, 'text');
     await page.locator('button[aria-haspopup="listbox"]').click();

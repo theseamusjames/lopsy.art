@@ -12,7 +12,7 @@
  * that cleared redo. Those modes now have no rotation handles.
  */
 import { test, expect, type Page } from './fixtures';
-import { addLayer, createDocument, docToScreen, setForegroundColor, waitForStore } from './helpers';
+import { addLayer, createDocument, docToScreen, setForegroundColor, waitForStore, gestureSettled, settled, waitForTextInput } from './helpers';
 
 interface Stacks { undo: string[]; redo: number; layers: Array<{ type: string; name: string }> }
 
@@ -41,7 +41,7 @@ async function drag(page: Page, from: [number, number], to: [number, number], st
   await page.mouse.down();
   await page.mouse.move(b.x, b.y, { steps });
   await page.mouse.up();
-  await page.waitForTimeout(200);
+  await gestureSettled(page);
 }
 
 /** A brush stroke, then undo it, so the redo stack holds one step. */
@@ -49,14 +49,14 @@ async function strokeThenUndo(page: Page): Promise<void> {
   await page.keyboard.press('b');
   await drag(page, [100, 300], [600, 300], 12);
   await page.keyboard.press('Control+z');
-  await page.waitForTimeout(200);
+  await settled(page);
 }
 
 async function clickText(page: Page, at: [number, number]): Promise<void> {
   await page.keyboard.press('t');
   const p = await docToScreen(page, at[0], at[1]);
   await page.mouse.click(p.x, p.y);
-  await page.waitForTimeout(200);
+  await waitForTextInput(page);
 }
 
 test.describe('#1783 — an empty text session leaves no history', () => {
@@ -65,7 +65,7 @@ test.describe('#1783 — an empty text session leaves no history', () => {
     await page.goto('/');
     await waitForStore(page);
     await createDocument(page, 800, 600, false);
-    await page.waitForTimeout(300);
+    await settled(page);
     await addLayer(page);
     await strokeThenUndo(page);
   });
@@ -78,7 +78,7 @@ test.describe('#1783 — an empty text session leaves no history', () => {
       await clickText(page, [400, 150]);
       expect((await stacks(page)).layers.some((l) => l.type === 'text')).toBe(true);
       await page.keyboard.press(key);
-      await page.waitForTimeout(200);
+      await settled(page);
 
       const after = await stacks(page);
       expect(after.undo).toEqual(before.undo);
@@ -87,14 +87,14 @@ test.describe('#1783 — an empty text session leaves no history', () => {
 
       // Redo brings the brush stroke back.
       await page.keyboard.press('Control+Shift+z');
-      await page.waitForTimeout(200);
+      await settled(page);
       const redone = await stacks(page);
       expect(redone.redo).toBe(0);
       expect(redone.undo.length).toBe(before.undo.length + 1);
 
       // Undo undoes the stroke; no empty text layer comes back.
       await page.keyboard.press('Control+z');
-      await page.waitForTimeout(200);
+      await settled(page);
       const undone = await stacks(page);
       expect(undone.layers.some((l) => l.type === 'text')).toBe(false);
       expect(undone.redo).toBe(1);
@@ -106,13 +106,13 @@ test.describe('#1783 — an empty text session leaves no history', () => {
     await clickText(page, [400, 150]);
     await page.keyboard.type('Hi');
     await page.keyboard.press('Tab');
-    await page.waitForTimeout(300);
+    await settled(page);
     const after = await stacks(page);
     expect(after.undo.slice(before.undo.length)).toEqual(['Add Text Layer']);
     expect(after.redo).toBe(0);
 
     await page.keyboard.press('Control+z');
-    await page.waitForTimeout(300);
+    await settled(page);
     expect((await stacks(page)).layers.some((l) => l.type === 'text')).toBe(false);
   });
 });
@@ -123,11 +123,11 @@ test.describe('#1776 — auto-named text layers have no trailing space', () => {
     await page.goto('/');
     await waitForStore(page);
     await createDocument(page, 800, 600, false);
-    await page.waitForTimeout(300);
+    await settled(page);
     await clickText(page, [100, 150]);
     await page.keyboard.type('WALK SLOW. LOOK HARD.');
     await page.keyboard.press('Tab');
-    await page.waitForTimeout(300);
+    await settled(page);
 
     const labels = await page.evaluate(() =>
       [...document.querySelectorAll('[data-layer-id] button[aria-label^="Layer effects for"]')]
@@ -163,16 +163,16 @@ test.describe('#1778 — no rotation handles in Distort / Perspective', () => {
     await waitForStore(page);
     // A transparent document, so the white handle fill stands out.
     await createDocument(page, 800, 600, true);
-    await page.waitForTimeout(300);
+    await settled(page);
     await addLayer(page);
     await setForegroundColor(page, 200, 30, 30);
     await page.keyboard.press('m');
     await drag(page, [300, 200], [500, 400]);
     await page.click('button:has-text("Edit")');
     await page.getByRole('menuitem', { name: 'Fill', exact: true }).click();
-    await page.waitForTimeout(150);
+    await settled(page);
     await page.keyboard.press('v');
-    await page.waitForTimeout(300);
+    await settled(page);
 
     // The rotate handle sits 20 doc px outside the top-left corner on each axis.
     const rotate: [number, number] = [280, 180];
@@ -180,14 +180,14 @@ test.describe('#1778 — no rotation handles in Distort / Perspective', () => {
 
     for (const mode of ['Perspective', 'Distort'] as const) {
       await page.getByRole('button', { name: `Transform mode: ${mode}` }).click();
-      await page.waitForTimeout(300);
+      await settled(page);
       expect(await handlePixelsNear(page, ...rotate)).toBe(0);
       expect(await handlePixelsNear(page, 300, 200)).toBeGreaterThan(0);
     }
     await page.screenshot({ path: 'e2e/screenshots/autofix-1778-distort-no-rotate.png' });
 
     await page.getByRole('button', { name: 'Transform mode: Free' }).click();
-    await page.waitForTimeout(300);
+    await settled(page);
     expect(await handlePixelsNear(page, ...rotate)).toBeGreaterThan(0);
   });
 });

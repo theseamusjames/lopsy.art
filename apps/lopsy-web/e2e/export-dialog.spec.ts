@@ -1,21 +1,21 @@
 import { test, expect } from './fixtures';
-import { waitForStore, createDocument, drawRect } from './helpers';
+import { waitForStore, createDocument, drawRect, settled } from './helpers';
 
 test.describe('Export Dialog', () => {
   test.beforeEach(async ({ page }) => {
     await page.goto('/');
     await waitForStore(page);
     await createDocument(page, 200, 150, false);
-    await page.waitForTimeout(300);
+    await settled(page);
     await drawRect(page, 20, 20, 80, 60, { r: 0, g: 120, b: 255 });
-    await page.waitForTimeout(200);
+    await settled(page);
   });
 
   test('File > Export… opens the Export dialog', async ({ page }) => {
     await page.getByRole('button', { name: 'File' }).click();
-    await page.waitForTimeout(150);
+    await settled(page);
     await page.getByRole('menuitem', { name: 'Export…' }).click();
-    await page.waitForTimeout(200);
+    await settled(page);
 
     // The dialog should be visible with its heading
     await expect(page.getByRole('dialog', { name: 'Export' })).toBeVisible();
@@ -25,9 +25,9 @@ test.describe('Export Dialog', () => {
 
   test('dialog shows format buttons', async ({ page }) => {
     await page.getByRole('button', { name: 'File' }).click();
-    await page.waitForTimeout(150);
+    await settled(page);
     await page.getByRole('menuitem', { name: 'Export…' }).click();
-    await page.waitForTimeout(200);
+    await settled(page);
 
     const dialog = page.getByRole('dialog', { name: 'Export' });
     await expect(dialog.getByRole('button', { name: 'PNG' })).toBeVisible();
@@ -40,9 +40,9 @@ test.describe('Export Dialog', () => {
 
   test('quality slider is hidden when PNG is selected', async ({ page }) => {
     await page.getByRole('button', { name: 'File' }).click();
-    await page.waitForTimeout(150);
+    await settled(page);
     await page.getByRole('menuitem', { name: 'Export…' }).click();
-    await page.waitForTimeout(200);
+    await settled(page);
 
     const dialog = page.getByRole('dialog', { name: 'Export' });
 
@@ -55,15 +55,15 @@ test.describe('Export Dialog', () => {
 
   test('quality slider appears when JPEG is selected', async ({ page }) => {
     await page.getByRole('button', { name: 'File' }).click();
-    await page.waitForTimeout(150);
+    await settled(page);
     await page.getByRole('menuitem', { name: 'Export…' }).click();
-    await page.waitForTimeout(200);
+    await settled(page);
 
     const dialog = page.getByRole('dialog', { name: 'Export' });
 
     // Switch to JPEG
     await dialog.getByRole('button', { name: 'JPEG' }).click();
-    await page.waitForTimeout(100);
+    await settled(page);
 
     // Quality range slider should now be visible for lossy format
     await expect(dialog.locator('[aria-label="Quality value"]')).toBeVisible();
@@ -73,9 +73,9 @@ test.describe('Export Dialog', () => {
 
   test('dimensions display shows document size', async ({ page }) => {
     await page.getByRole('button', { name: 'File' }).click();
-    await page.waitForTimeout(150);
+    await settled(page);
     await page.getByRole('menuitem', { name: 'Export…' }).click();
-    await page.waitForTimeout(200);
+    await settled(page);
 
     const dialog = page.getByRole('dialog', { name: 'Export' });
 
@@ -87,15 +87,15 @@ test.describe('Export Dialog', () => {
 
   test('Cancel button closes the dialog', async ({ page }) => {
     await page.getByRole('button', { name: 'File' }).click();
-    await page.waitForTimeout(150);
+    await settled(page);
     await page.getByRole('menuitem', { name: 'Export…' }).click();
-    await page.waitForTimeout(200);
+    await settled(page);
 
     const dialog = page.getByRole('dialog', { name: 'Export' });
     await expect(dialog).toBeVisible();
 
     await dialog.getByRole('button', { name: 'Cancel' }).click();
-    await page.waitForTimeout(100);
+    await settled(page);
 
     await expect(dialog).not.toBeVisible();
 
@@ -106,9 +106,9 @@ test.describe('Export Dialog', () => {
     const downloadPromise = page.waitForEvent('download');
 
     await page.getByRole('button', { name: 'File' }).click();
-    await page.waitForTimeout(150);
+    await settled(page);
     await page.getByRole('menuitem', { name: 'Export…' }).click();
-    await page.waitForTimeout(200);
+    await settled(page);
 
     const dialog = page.getByRole('dialog', { name: 'Export' });
     await dialog.getByRole('button', { name: 'Export' }).click();

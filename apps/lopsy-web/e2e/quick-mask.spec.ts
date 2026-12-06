@@ -1,7 +1,7 @@
 import { test, expect, type Page } from './fixtures';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { waitForStore, createDocument, docToScreen, setForegroundColor } from './helpers';
+import { waitForStore, createDocument, docToScreen, setForegroundColor, gestureSettled, settled } from './helpers';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -18,7 +18,7 @@ async function fitToView(page: Page) {
     };
     store.getState().fitToView();
   });
-  await page.waitForTimeout(300);
+  await settled(page);
 }
 
 async function getUIState(page: Page) {
@@ -102,14 +102,14 @@ test.describe('Quick Mask Mode', () => {
 
     // Press Q to enter
     await page.keyboard.press('q');
-    await page.waitForTimeout(100);
+    await settled(page);
 
     const entered = await getUIState(page);
     expect(entered.isQuickMaskMode).toBe(true);
 
     // Press Q again to exit
     await page.keyboard.press('q');
-    await page.waitForTimeout(100);
+    await settled(page);
 
     const exited = await getUIState(page);
     expect(exited.isQuickMaskMode).toBe(false);
@@ -123,11 +123,11 @@ test.describe('Quick Mask Mode', () => {
 
     // Initially not active
     await page.keyboard.press('q');
-    await page.waitForTimeout(100);
+    await settled(page);
 
     // Now active — verify the aria-pressed or class
     await page.keyboard.press('q');
-    await page.waitForTimeout(100);
+    await settled(page);
 
     // Verify it's back to off
     const state = await getUIState(page);
@@ -140,7 +140,7 @@ test.describe('Quick Mask Mode', () => {
 
     // Enter Quick Mask Mode (no existing selection → all blue)
     await page.keyboard.press('q');
-    await page.waitForTimeout(150);
+    await settled(page);
 
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'quick-mask-enter-no-selection.png') });
 
@@ -154,7 +154,7 @@ test.describe('Quick Mask Mode', () => {
 
     // Exit Quick Mask Mode
     await page.keyboard.press('q');
-    await page.waitForTimeout(100);
+    await settled(page);
   });
 
   test('entering Quick Mask Mode with an existing selection shows clear area for selected region', async ({ page }) => {
@@ -182,11 +182,11 @@ test.describe('Quick Mask Mode', () => {
       }
       store.getState().setSelection({ x: 100, y: 0, width: 100, height: 200 }, mask, 200, 200);
     });
-    await page.waitForTimeout(100);
+    await settled(page);
 
     // Enter Quick Mask Mode
     await page.keyboard.press('q');
-    await page.waitForTimeout(150);
+    await settled(page);
 
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'quick-mask-with-selection.png') });
 
@@ -202,7 +202,7 @@ test.describe('Quick Mask Mode', () => {
 
     // Exit
     await page.keyboard.press('q');
-    await page.waitForTimeout(100);
+    await settled(page);
   });
 
   test('exiting Quick Mask Mode with no painting clears selection (all-unselected mask)', async ({ page }) => {
@@ -210,11 +210,11 @@ test.describe('Quick Mask Mode', () => {
 
     // Enter with no selection
     await page.keyboard.press('q');
-    await page.waitForTimeout(100);
+    await settled(page);
 
     // Exit without painting
     await page.keyboard.press('q');
-    await page.waitForTimeout(100);
+    await settled(page);
 
     const sel = await getSelectionState(page);
     // All-zero mask → no selection
@@ -256,14 +256,14 @@ test.describe('Quick Mask Mode', () => {
 
     // Enter Quick Mask Mode (fully unselected → all blue)
     await page.keyboard.press('q');
-    await page.waitForTimeout(150);
+    await settled(page);
 
     // Paint with brush (white = select) over the top-left quadrant (doc 0–100, 0–100).
     // Set foreground to white explicitly — brush in quick mask respects color
     // (white grows selection, black shrinks it).
     await setForegroundColor(page, 255, 255, 255);
     await page.keyboard.press('b');
-    await page.waitForTimeout(50);
+    await settled(page);
 
     // Set a large brush so we can paint a big area with fewer strokes
     // We'll paint a horizontal stroke across the top-left area
@@ -273,13 +273,13 @@ test.describe('Quick Mask Mode', () => {
     await page.mouse.down();
     await page.mouse.move(end.x, end.y, { steps: 10 });
     await page.mouse.up();
-    await page.waitForTimeout(150);
+    await gestureSettled(page);
 
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'quick-mask-after-paint.png') });
 
     // Exit Quick Mask Mode
     await page.keyboard.press('q');
-    await page.waitForTimeout(200);
+    await settled(page);
 
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'quick-mask-after-exit.png') });
 
@@ -304,7 +304,7 @@ test.describe('Quick Mask Mode', () => {
 
     // Enter Quick Mask Mode
     await page.keyboard.press('q');
-    await page.waitForTimeout(150);
+    await settled(page);
 
     // Sample the center before painting — should be blue (unselected)
     const beforePixel = await sampleCompositedAt(page, 100, 100);
@@ -315,14 +315,14 @@ test.describe('Quick Mask Mode', () => {
     // explicitly white because quick-mask brush respects color (issue #521).
     await setForegroundColor(page, 255, 255, 255);
     await page.keyboard.press('b');
-    await page.waitForTimeout(50);
+    await settled(page);
 
     const centerScreen = await docToScreen(page, 100, 100);
     await page.mouse.move(centerScreen.x - 20, centerScreen.y);
     await page.mouse.down();
     await page.mouse.move(centerScreen.x + 20, centerScreen.y, { steps: 10 });
     await page.mouse.up();
-    await page.waitForTimeout(150);
+    await gestureSettled(page);
 
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'quick-mask-painted.png') });
 
@@ -333,7 +333,7 @@ test.describe('Quick Mask Mode', () => {
 
     // Exit
     await page.keyboard.press('q');
-    await page.waitForTimeout(100);
+    await settled(page);
   });
 
   test('Quick Mask brush color controls add/remove of the overlay (issue #521)', async ({ page }) => {
@@ -357,11 +357,11 @@ test.describe('Quick Mask Mode', () => {
       for (let i = 0; i < mask.length; i++) mask[i] = 255;
       store.getState().setSelection({ x: 0, y: 0, width: 200, height: 200 }, mask, 200, 200);
     });
-    await page.waitForTimeout(100);
+    await settled(page);
 
     // Enter Quick Mask Mode — fully selected → no blue overlay anywhere
     await page.keyboard.press('q');
-    await page.waitForTimeout(150);
+    await settled(page);
 
     // Confirm the center is clear (no overlay)
     const baseline = await sampleCompositedAt(page, 100, 100);
@@ -369,13 +369,13 @@ test.describe('Quick Mask Mode', () => {
     // Paint over the center with a BLACK brush — this should ADD overlay.
     await setForegroundColor(page, 0, 0, 0);
     await page.keyboard.press('b');
-    await page.waitForTimeout(50);
+    await settled(page);
     const centerScreen = await docToScreen(page, 100, 100);
     await page.mouse.move(centerScreen.x - 20, centerScreen.y);
     await page.mouse.down();
     await page.mouse.move(centerScreen.x + 20, centerScreen.y, { steps: 10 });
     await page.mouse.up();
-    await page.waitForTimeout(150);
+    await gestureSettled(page);
 
     const afterBlack = await sampleCompositedAt(page, 100, 100);
     // Black brush should have ADDED blue overlay where it painted.
@@ -383,12 +383,12 @@ test.describe('Quick Mask Mode', () => {
 
     // Now paint over the same spot with a WHITE brush — this should REMOVE overlay.
     await setForegroundColor(page, 255, 255, 255);
-    await page.waitForTimeout(50);
+    await settled(page);
     await page.mouse.move(centerScreen.x - 20, centerScreen.y);
     await page.mouse.down();
     await page.mouse.move(centerScreen.x + 20, centerScreen.y, { steps: 10 });
     await page.mouse.up();
-    await page.waitForTimeout(150);
+    await gestureSettled(page);
 
     const afterWhite = await sampleCompositedAt(page, 100, 100);
     // White brush should have erased the overlay back down.
@@ -396,6 +396,6 @@ test.describe('Quick Mask Mode', () => {
 
     // Exit
     await page.keyboard.press('q');
-    await page.waitForTimeout(100);
+    await settled(page);
   });
 });

@@ -11,6 +11,8 @@ import {
   undo,
   selectTool,
   setToolOption,
+  gestureSettled,
+  settled,
 } from './helpers';
 
 /**
@@ -28,7 +30,7 @@ test.describe('Undo does not shift non-target layer positions', () => {
     await page.goto('/');
     await waitForStore(page);
     await createDocument(page, 400, 400, false);
-    await page.waitForTimeout(500);
+    await settled(page);
   });
 
   async function drawStroke(
@@ -43,7 +45,7 @@ test.describe('Undo does not shift non-target layer positions', () => {
     await page.mouse.down();
     await page.mouse.move(end.x, end.y, { steps });
     await page.mouse.up();
-    await page.waitForTimeout(400);
+    await gestureSettled(page);
   }
 
   async function readLayerContentBounds(page: import('./fixtures').Page, layerId: string) {
@@ -115,10 +117,10 @@ test.describe('Undo does not shift non-target layer positions', () => {
     await selectTool(page, 'brush');
     await setToolOption(page, 'Size', 40);
     await setForegroundColor(page, 0, 0, 0);
-    await page.waitForTimeout(200);
+    await settled(page);
     await drawStroke(page, { x: 200, y: 160 }, { x: 200, y: 240 }, 20);
     await drawStroke(page, { x: 160, y: 200 }, { x: 240, y: 200 }, 20);
-    await page.waitForTimeout(200);
+    await settled(page);
 
     // Step 2: Add a new layer (goes above the active layer)
     const fillLayerId = await addLayer(page);
@@ -128,7 +130,7 @@ test.describe('Undo does not shift non-target layer positions', () => {
     await selectTool(page, 'brush');
     await setToolOption(page, 'Size', 80);
     await setForegroundColor(page, 255, 0, 0);
-    await page.waitForTimeout(200);
+    await settled(page);
 
     // Paint a large red area under the circle
     await drawStroke(page, { x: 100, y: 100 }, { x: 300, y: 100 }, 15);
@@ -136,12 +138,12 @@ test.describe('Undo does not shift non-target layer positions', () => {
     await drawStroke(page, { x: 100, y: 200 }, { x: 300, y: 200 }, 15);
     await drawStroke(page, { x: 100, y: 250 }, { x: 300, y: 250 }, 15);
     await drawStroke(page, { x: 100, y: 300 }, { x: 300, y: 300 }, 15);
-    await page.waitForTimeout(200);
+    await settled(page);
 
     // Step 4: Add a new layer at the top
     const topLayerId = await addLayer(page);
     await setActiveLayer(page, topLayerId);
-    await page.waitForTimeout(200);
+    await settled(page);
 
     // Capture fill layer content bounds BEFORE the radial symmetry stroke
     const beforeBounds = await readLayerContentBounds(page, fillLayerId);
@@ -154,7 +156,7 @@ test.describe('Undo does not shift non-target layer positions', () => {
     await selectTool(page, 'brush');
     await setToolOption(page, 'Size', 15);
     await setForegroundColor(page, 0, 0, 255);
-    await page.waitForTimeout(200);
+    await settled(page);
 
     // Enable radial symmetry via tool settings store
     await page.evaluate(() => {
@@ -165,17 +167,17 @@ test.describe('Undo does not shift non-target layer positions', () => {
       };
       store.getState().setSymmetryRadialSegments(8);
     });
-    await page.waitForTimeout(100);
+    await settled(page);
 
     // Draw a big stroke from center outward (radial symmetry creates 8 copies)
     await drawStroke(page, { x: 200, y: 200 }, { x: 380, y: 200 }, 25);
-    await page.waitForTimeout(300);
+    await settled(page);
 
     await page.screenshot({ path: 'e2e/screenshots/undo-layer-position-with-spiral.png' });
 
     // Step 6: Undo the radial symmetry stroke
     await undo(page);
-    await page.waitForTimeout(500);
+    await settled(page);
 
     // Step 7: Verify the fill layer content hasn't shifted
     const afterBounds = await readLayerContentBounds(page, fillLayerId);

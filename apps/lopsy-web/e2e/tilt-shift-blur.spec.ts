@@ -2,6 +2,7 @@ import { test, expect, type Page } from './fixtures';
 import type { ReadLayerInDocument } from './fixtures';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { settled } from './helpers';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -38,7 +39,7 @@ async function fitToView(page: Page) {
     };
     store.getState().fitToView();
   });
-  await page.waitForTimeout(300);
+  await settled(page);
 }
 
 async function readPixel(page: Page, x: number, y: number) {
@@ -129,9 +130,9 @@ test.describe('Tilt-Shift Blur Filter', () => {
   test('blurs edges while preserving sharp stripes in focus band', async ({ page }) => {
     await createDocument(page, 400, 400, true);
     await paintHorizontalStripes(page);
-    await page.waitForTimeout(300);
+    await settled(page);
     await fitToView(page);
-    await page.waitForTimeout(300);
+    await settled(page);
 
     // Verify sharp stripe boundaries before filter
     // y=19 is last row of first red stripe, y=20 is first row of first blue stripe
@@ -146,9 +147,9 @@ test.describe('Tilt-Shift Blur Filter', () => {
 
     // Apply tilt-shift blur with focus in center, strong blur
     await page.click('text=Filter');
-    await page.waitForTimeout(200);
+    await settled(page);
     await page.click('text=Tilt-Shift Blur...');
-    await page.waitForTimeout(300);
+    await settled(page);
 
     const dialog = page.locator('[role="dialog"][aria-label="Tilt-Shift Blur"]');
     await expect(dialog).toBeVisible({ timeout: 3000 });
@@ -157,10 +158,10 @@ test.describe('Tilt-Shift Blur Filter', () => {
     // controlled via canvas drag, not sliders — use defaults (center, 0.4).
     const blurSlider = dialog.locator('input[type="range"]');
     await blurSlider.fill('25');
-    await page.waitForTimeout(200);
+    await settled(page);
 
     await dialog.locator('button:has-text("Apply")').click();
-    await page.waitForTimeout(500);
+    await settled(page);
 
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'tilt-shift-after.png') });
 
@@ -184,9 +185,9 @@ test.describe('Tilt-Shift Blur Filter', () => {
   test('undo restores original pixels after tilt-shift blur', async ({ page }) => {
     await createDocument(page, 400, 400, true);
     await paintHorizontalStripes(page);
-    await page.waitForTimeout(300);
+    await settled(page);
     await fitToView(page);
-    await page.waitForTimeout(300);
+    await settled(page);
 
     // Read a pixel in the blur zone (top of canvas, in a red stripe)
     const beforePixel = await readPixel(page, 200, 10);
@@ -195,17 +196,17 @@ test.describe('Tilt-Shift Blur Filter', () => {
 
     // Apply strong tilt-shift blur
     await page.click('text=Filter');
-    await page.waitForTimeout(200);
+    await settled(page);
     await page.click('text=Tilt-Shift Blur...');
-    await page.waitForTimeout(300);
+    await settled(page);
 
     const dialog = page.locator('[role="dialog"][aria-label="Tilt-Shift Blur"]');
     const blurSlider = dialog.locator('input[type="range"]');
     await blurSlider.fill('30');
-    await page.waitForTimeout(200);
+    await settled(page);
 
     await dialog.locator('button:has-text("Apply")').click();
-    await page.waitForTimeout(500);
+    await settled(page);
 
     // Count how many pixels differ significantly from original at top
     const diffCount = await countDifferingPixels(page, 10, origR, origB, 5);
@@ -213,7 +214,7 @@ test.describe('Tilt-Shift Blur Filter', () => {
 
     // Undo
     await page.keyboard.press('Control+z');
-    await page.waitForTimeout(500);
+    await settled(page);
 
     const afterUndo = await readPixel(page, 200, 10);
     expect(afterUndo.r).toBe(origR);
@@ -223,13 +224,13 @@ test.describe('Tilt-Shift Blur Filter', () => {
   test('dialog UI shows all controls and cancel works', async ({ page }) => {
     await createDocument(page, 400, 400, true);
     await paintHorizontalStripes(page);
-    await page.waitForTimeout(300);
+    await settled(page);
     await fitToView(page);
 
     await page.click('text=Filter');
-    await page.waitForTimeout(200);
+    await settled(page);
     await page.click('text=Tilt-Shift Blur...');
-    await page.waitForTimeout(300);
+    await settled(page);
 
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'tilt-shift-dialog.png') });
 
@@ -242,7 +243,7 @@ test.describe('Tilt-Shift Blur Filter', () => {
     const cancelBtn = dialog.locator('button:has-text("Cancel")');
     await expect(cancelBtn).toBeVisible();
     await cancelBtn.click();
-    await page.waitForTimeout(300);
+    await settled(page);
 
     await expect(dialog).not.toBeVisible();
   });

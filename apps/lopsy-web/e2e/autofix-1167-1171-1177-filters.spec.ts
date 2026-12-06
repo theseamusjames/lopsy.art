@@ -19,6 +19,8 @@ import {
   docToScreen,
   applyFilter,
   getPixelAt,
+  gestureSettled,
+  settled,
 } from './helpers';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -36,7 +38,7 @@ interface LayerRaster {
 async function editFill(page: Page): Promise<void> {
   await page.click('button:has-text("Edit")');
   await page.getByRole('menuitem', { name: 'Fill', exact: true }).click();
-  await page.waitForTimeout(150);
+  await settled(page);
 }
 
 async function dragMarquee(page: Page, x0: number, y0: number, x1: number, y1: number): Promise<void> {
@@ -46,7 +48,7 @@ async function dragMarquee(page: Page, x0: number, y0: number, x1: number, y1: n
   await page.mouse.down();
   await page.mouse.move(end.x, end.y, { steps: 8 });
   await page.mouse.up();
-  await page.waitForTimeout(100);
+  await gestureSettled(page);
 }
 
 async function fillRect(
@@ -62,7 +64,7 @@ async function fillRect(
   await dragMarquee(page, x0, y0, x1, y1);
   await editFill(page);
   await page.keyboard.press('Control+d');
-  await page.waitForTimeout(100);
+  await settled(page);
 }
 
 async function activeLayerId(page: Page): Promise<string> {
@@ -123,7 +125,7 @@ test.describe('Filter fixes #1167 #1171 #1177', () => {
 
   test('#1177 Halftone leaves pure-white cells fully transparent', async ({ page }) => {
     await createDocument(page, 600, 400, true);
-    await page.waitForTimeout(200);
+    await settled(page);
     const id = await activeLayerId(page);
     await setForegroundColor(page, 255, 255, 255);
     await editFill(page);
@@ -132,17 +134,17 @@ test.describe('Filter fixes #1167 #1171 #1177', () => {
 
     // Softness 1 left a dot of radius ~1 (alpha up to ~120) in every cell.
     await applyFilter(page, 'Halftone...', { 'Dot Size': 16, Softness: 1 });
-    await page.waitForTimeout(300);
+    await settled(page);
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'halftone-white-softness-1.png') });
     const soft1 = coverage(await readLayer(page, id));
     expect(soft1.count, 'pixels with alpha > 0 after Softness 1').toBe(0);
 
     // Softness 4 covered ~18% of the layer with faint dots.
     await page.keyboard.press('Control+z');
-    await page.waitForTimeout(200);
+    await settled(page);
     expect(coverage(await readLayer(page, id)).count).toBe(600 * 400);
     await applyFilter(page, 'Halftone...', { 'Dot Size': 16, Softness: 4 });
-    await page.waitForTimeout(300);
+    await settled(page);
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'halftone-white-softness-4.png') });
     const soft4 = coverage(await readLayer(page, id));
     expect(soft4.count, 'pixels with alpha > 0 after Softness 4').toBe(0);
@@ -150,14 +152,14 @@ test.describe('Filter fixes #1167 #1171 #1177', () => {
 
   test('#1177 Halftone still prints full dots on black', async ({ page }) => {
     await createDocument(page, 320, 320, true);
-    await page.waitForTimeout(200);
+    await settled(page);
     const id = await activeLayerId(page);
     await setForegroundColor(page, 0, 0, 0);
     await editFill(page);
 
     // Angle 0 puts cell centres on the 16 px grid at (8 + 16i, 8 + 16j).
     await applyFilter(page, 'Halftone...', { 'Dot Size': 16, Angle: 0, Softness: 1 });
-    await page.waitForTimeout(300);
+    await settled(page);
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'halftone-black-full-dots.png') });
 
     const r = await readLayer(page, id);
@@ -177,13 +179,13 @@ test.describe('Filter fixes #1167 #1171 #1177', () => {
 
   test('#1171 Voronoi draws uniform edge lines and flat cell interiors', async ({ page }) => {
     await createDocument(page, 800, 600, true);
-    await page.waitForTimeout(200);
+    await settled(page);
     const id = await activeLayerId(page);
     await setForegroundColor(page, 0xe8, 0x64, 0x1e);
     await editFill(page);
 
     await applyFilter(page, 'Voronoi...', { Cells: 12, 'Edge Width': 5, Seed: 13 });
-    await page.waitForTimeout(400);
+    await settled(page);
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'voronoi-uniform-edges.png') });
 
     const r = await readLayer(page, id);
@@ -228,7 +230,7 @@ test.describe('Filter fixes #1167 #1171 #1177', () => {
 
   test('#1167 Pixelate keeps a partial-block fill at its exact footprint', async ({ page }) => {
     await createDocument(page, 400, 300, true);
-    await page.waitForTimeout(200);
+    await settled(page);
     const id = await activeLayerId(page);
     await fillRect(page, 0, 0, 95, 40, [255, 0, 0]);
     const before = coverage(await readLayer(page, id));
@@ -236,7 +238,7 @@ test.describe('Filter fixes #1167 #1171 #1177', () => {
     expect(before.count).toBe(95 * 40);
 
     await applyFilter(page, 'Pixelate...', { 'Block Size': 22 });
-    await page.waitForTimeout(300);
+    await settled(page);
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'pixelate-partial-blocks.png') });
 
     const after = coverage(await readLayer(page, id));
@@ -254,7 +256,7 @@ test.describe('Filter fixes #1167 #1171 #1177', () => {
 
   test('#1167 Pixelate averages each block instead of sampling its centre', async ({ page }) => {
     await createDocument(page, 400, 300, true);
-    await page.waitForTimeout(200);
+    await settled(page);
     const id = await activeLayerId(page);
     // One 22×22 block: columns 0..14 red, 15..21 blue. Its centre (11, 11)
     // is red, so point sampling turned the whole block red; the average is
@@ -265,7 +267,7 @@ test.describe('Filter fixes #1167 #1171 #1177', () => {
     expect((await getPixelAt(page, 15, 11, id)).b).toBe(255);
 
     await applyFilter(page, 'Pixelate...', { 'Block Size': 22 });
-    await page.waitForTimeout(300);
+    await settled(page);
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'pixelate-block-average.png') });
 
     for (const [x, y] of [[0, 0], [11, 11], [15, 11], [21, 21]] as const) {
