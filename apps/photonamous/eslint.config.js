@@ -29,6 +29,7 @@ const TWO_TYPED = [
   'readSceneNeutral',
   'readSceneStatistics',
   'readAutoMonochromeMix',
+  'readDevelopHueShares',
   'rendererName',
   'resumeTask',
   'sampleColor',

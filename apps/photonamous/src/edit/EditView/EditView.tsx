@@ -43,6 +43,8 @@ import { PANEL_GROUPS, PANEL_SECTIONS, SECTIONS, beforeRecipe, isSectionShown, w
 import { areSpotsInUse, groupTooltip, inUseCount, isMaskInUse, toolsOf } from '../panel-groups';
 import { isPanelView, loadColumnHidden, loadPanelView, saveColumnHidden, savePanelView, type PanelView } from '../right-column';
 import { Histogram } from '../Histogram/Histogram';
+import { HueBar } from '../HueBar/HueBar';
+import { hueBarReadout } from '../hue-bar';
 import { isToolShortcut, neighbourId, type ToolShortcut } from '../edit-keys';
 import { useOpenSections } from '../open-sections';
 import { addComponentLabel, addMaskLabel, areaLabel, selectedComponentOf } from '../area-edit';
@@ -512,10 +514,9 @@ export function EditView(viewProps: EditViewProps) {
   const [isColumnFocusDue, setIsColumnFocusDue] = useState(false);
   const toggleColumn = () => {
     if (isMobile) return;
-    if (!isColumnHidden) {
-      const active = document.activeElement;
-      if (panelRef.current?.contains(active) || histogramBandRef.current?.contains(active)) setIsColumnFocusDue(true);
-    }
+    // What holds focus goes either way: the panel and histogram on Hide, the hue bar on Show.
+    const active = document.activeElement;
+    if (panelRef.current?.contains(active) || histogramBandRef.current?.contains(active)) setIsColumnFocusDue(true);
     setColumnHidden(!isColumnHidden);
   };
   useEffect(() => {
@@ -523,6 +524,31 @@ export function EditView(viewProps: EditViewProps) {
     columnButtonRef.current?.focus();
     setIsColumnFocusDue(false);
   }, [isColumnFocusDue]);
+
+  // With the column hidden, the bar in the histogram's place: what the picture is made of by hue, read as the
+  // histogram is (once the edit rests, never during a drag, one read at a time), and only while it is shown.
+  const [hueShares, setHueShares] = usePhotoState<Float32Array | null>(photoKey, null);
+  const hueShareReads = useRef<CoalescedReads | null>(null);
+  useEffect(() => {
+    if (!engine || !isReady || draft || !isColumnHidden) return;
+    let isCancelled = false;
+    const reads = (hueShareReads.current ??= new CoalescedReads());
+    const timer = setTimeout(() => {
+      reads.request(async () => {
+        if (isCancelled) return;
+        try {
+          const shares = await engine.readHueShares();
+          if (!isCancelled && shares) setHueShares(shares);
+        } catch (err) {
+          console.warn('Photonamous: the hue shares could not be read', err);
+        }
+      });
+    }, HISTOGRAM_DELAY_MS);
+    return () => {
+      isCancelled = true;
+      clearTimeout(timer);
+    };
+  }, [engine, isReady, shown, isBefore, hidden, hiddenMasks, draft, isColumnHidden, photoKey, setHueShares]);
   // Which tools are open: on a wide window any number, kept on the device. On a phone they are cards side by side,
   // so each starts open and folds by itself, for this visit only.
   const storedSections = useOpenSections();
@@ -960,6 +986,8 @@ export function EditView(viewProps: EditViewProps) {
     ],
   ];
   const railActiveId = shownPanel === 'edit' ? panelView : shownPanel;
+  // The hidden column's bar: by hue, or by lightness (the histogram's luminance) for a picture without colour.
+  const hueBarShown = isColumnHidden ? hueBarReadout(hueShares, histogram?.bins ?? null, isMonochrome) : null;
   const toolbarActions: EditToolbarAction[] = onEditInLopsy
     ? [
         {
@@ -1189,9 +1217,13 @@ export function EditView(viewProps: EditViewProps) {
               <MobileDrawers />
             ) : (
               <>
-                {/* Hidden, its place stays, empty, so the rail's buttons do not move. */}
+                {/* Hidden, its place holds the picture by hue, the rail's buttons where they were; a press shows the column. */}
                 <div ref={histogramBandRef} className={styles.histogramBand}>
-                  {!isColumnHidden && <Histogram bins={histogram?.bins ?? null} hdrWhiteBin={histogram?.hdrWhiteBin ?? null} />}
+                  {isColumnHidden ? (
+                    hueBarShown && <HueBar readout={hueBarShown} onShow={toggleColumn} />
+                  ) : (
+                    <Histogram bins={histogram?.bins ?? null} hdrWhiteBin={histogram?.hdrWhiteBin ?? null} />
+                  )}
                 </div>
                 <div className={styles.sideRow}>
                   <EditPanel />

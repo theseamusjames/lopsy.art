@@ -55,6 +55,7 @@ pub mod raf;
 pub mod cr2;
 pub mod cr3;
 pub mod develop_stats;
+pub mod hue_shares;
 pub mod color_mixer;
 pub mod tiff;
 pub mod detail;

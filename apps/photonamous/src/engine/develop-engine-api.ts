@@ -288,6 +288,13 @@ export interface DevelopEngine {
    * statistic keep `readHistogram`.
    */
   readHdrHistogram(): Promise<Uint32Array | null>;
+  /**
+   * What the picture as rendered is made of, by hue: the share of its
+   * pixels in each of Color by hue's eight bands, red to magenta, then the
+   * share that is neutral (9 numbers adding up to 1), read from the image
+   * the histogram is binned from. Null without the working space.
+   */
+  readHueShares(): Promise<Float32Array | null>;
   /** Where SDR white sits on `readHdrHistogram`'s axis, in bins (about 139.7 at a peak of 4). */
   hdrWhiteBin(): number;
   /**

@@ -298,6 +298,18 @@ deferred_readback_export! {
 }
 
 deferred_readback_export! {
+    /// What the rendered picture is made of, by hue: a `Float32Array` of 9
+    /// shares adding up to 1, the eight bands of Color by hue (red, orange,
+    /// yellow, green, aqua, blue, purple, magenta), then neutral
+    /// (`lopsy_core::hue_shares`), from the image the histogram is binned
+    /// from. Draws the frame first if it is stale. Wrap with `'any-time'`.
+    #[wasm_bindgen(js_name = "readDevelopHueShares")]
+    pub fn read_develop_hue_shares(engine) -> Result<Vec<f32>> {
+        read(lopsy_engine::commands::develop::read_develop_hue_shares(engine))
+    }
+}
+
+deferred_readback_export! {
     /// Auto's black and white mix, with the working space: a
     /// `Float32Array` of 8 whole numbers (−60..60), red, orange, yellow,
     /// green, aqua, blue, purple, magenta, chosen from the colours of the

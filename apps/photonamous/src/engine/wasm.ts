@@ -14,6 +14,7 @@ import {
   detectPerspectiveLines as rawDetectPerspectiveLines,
   readAutoMonochromeMix as rawReadAutoMonochromeMix,
   readDevelopHistogram as rawReadDevelopHistogram,
+  readDevelopHueShares as rawReadDevelopHueShares,
   readHeldExportF32 as rawReadHeldExportF32,
   readHeldExportU16 as rawReadHeldExportU16,
   readHeldExportU8 as rawReadHeldExportU8,
@@ -82,6 +83,12 @@ export const sampleColor = readbacks.asyncReadback(answersLater<[Engine, number,
  * engine's doc comment says to wrap it with 'any-time').
  */
 export const readDevelopHistogram = readbacks.asyncReadback(answersLater<[Engine], Uint32Array>(rawReadDevelopHistogram), 'any-time');
+/**
+ * What the rendered picture is made of, by hue (9 floats adding up to 1:
+ * Color by hue's eight bands, then neutral), from the image the histogram
+ * is binned from. It changes nothing in the document.
+ */
+export const readDevelopHueShares = readbacks.asyncReadback(answersLater<[Engine], Float32Array>(rawReadDevelopHueShares), 'any-time');
 /**
  * The white balance picker's answer. It composites the layers again to read
  * them, which replaces the frame in the composite, so it waits its turn.
