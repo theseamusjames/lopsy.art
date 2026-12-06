@@ -189,15 +189,25 @@ export function PhotoGrid({ orderedIds }: PhotoGridProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [grouping]);
 
-  // A jump chip (GroupChips) asks for a section: its header goes to the top.
+  // A jump chip (GroupChips) asks for a section: its header goes to the top, or as near as the grid scrolls.
   const jump = useGridPlace((s) => s.jump);
   const jumpSeen = useRef(jump);
+  /**
+   * The section a chip asked for and where the grid came to rest for it: that section is the one in view
+   * until the grid is scrolled from there, so the chip pressed is marked even where its header cannot reach
+   * the top (the last sections of a grid, or a grid shorter than its view).
+   */
+  const [jumped, setJumped] = useState<{ readonly key: string; readonly at: number } | null>(null);
   useLayoutEffect(() => {
     const el = scrollRef.current;
     if (jumpSeen.current === jump || !el || !layout || jump === null) return;
     jumpSeen.current = jump;
     const box = layout.sections[groups.findIndex((g) => g.key === jump.key)];
-    if (box) el.scrollTop = box.top > 0 ? box.top + PADDING : 0;
+    if (!box) return;
+    el.scrollTop = box.top > 0 ? box.top + PADDING : 0;
+    // Read back: the browser stops at the end of the grid.
+    setJumped({ key: jump.key, at: el.scrollTop });
+    setScrollTop(el.scrollTop);
   }, [jump, layout, groups]);
 
   const frame = useRef(0);
@@ -288,7 +298,8 @@ export function PhotoGrid({ orderedIds }: PhotoGridProps) {
   }
 
   // The section at the top, for the phone's jump chips (GroupChips).
-  const sectionInView = layout ? (groups[sectionAtY(layout, Math.max(0, scrollTop - PADDING))]?.key ?? null) : null;
+  const isAtJump = jumped !== null && Math.abs(scrollTop - jumped.at) < 1 && groups.some((g) => g.key === jumped.key);
+  const sectionInView = !layout ? null : isAtJump ? jumped.key : (groups[sectionAtY(layout, Math.max(0, scrollTop - PADDING))]?.key ?? null);
   useEffect(() => useGridPlace.getState().setInView(sectionInView), [sectionInView]);
   useEffect(() => () => useGridPlace.getState().setInView(null), []);
 

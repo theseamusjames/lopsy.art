@@ -14,6 +14,8 @@
   align-items: flex-end;
   gap: 2px;
   min-width: 0;
+  /* Over the strip's line, which the tab on show covers: the row clips what leaves it, so the tab could not reach the line by itself. */
+  margin-bottom: -1px;
   overflow: hidden;
 }
 
@@ -23,7 +25,6 @@
   align-items: center;
   gap: var(--space-2);
   height: 30px;
-  margin-bottom: -1px;
   padding: 0 var(--space-3);
   border: 1px solid transparent;
   border-bottom: none;
