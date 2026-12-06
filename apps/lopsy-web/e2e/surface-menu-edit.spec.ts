@@ -7,7 +7,7 @@
  * so. Disagreement ids (D2, D3, D13, D18) refer to docs/ui-surface-differences.md.
  */
 import { test, expect, type Page } from './fixtures';
-import { docToScreen, getPixelAt, setForegroundColor } from './helpers';
+import { docToScreen, getPixelAt, setForegroundColor, waitForCondition } from './helpers';
 import {
   clickDisabledMenuItem,
   clickMenu,
@@ -42,6 +42,14 @@ interface PresetSummary {
 }
 
 async function presets(page: Page): Promise<PresetSummary> {
+  // The bitmap brush tips are decoded and added in one batch after the
+  // engine starts; a count taken before that lands would jump by ten.
+  await waitForCondition(page, 'the built-in bitmap brush presets to load', () => {
+    const st = (window as unknown as {
+      __toolSettingsStore: { getState: () => { presets: Array<{ id: string }> } };
+    }).__toolSettingsStore.getState();
+    return st.presets.some((p) => p.id.startsWith('builtin-bitmap-'));
+  });
   return page.evaluate(() => {
     const st = (window as unknown as {
       __toolSettingsStore: { getState: () => {
