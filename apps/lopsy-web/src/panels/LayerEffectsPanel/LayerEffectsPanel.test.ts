@@ -103,6 +103,12 @@ describe('Effects Drawer', () => {
     expect(rasterize).toContain('[Copying and pasting effects](#copying-and-pasting-effects)');
   });
 
+  // #1614, moved from e2e/effects-drawer-close-1614.spec.ts (which keeps the group drawer's).
+  it('is named "Close effects" for layer effects', () => {
+    mount();
+    expect(container.querySelectorAll('button[aria-label="Close effects"]')).toHaveLength(1);
+  });
+
   it('closing effects drawer via X button', () => {
     mount();
     expect(mods[3].useUIStore.getState().showEffectsDrawer).toBe(true);

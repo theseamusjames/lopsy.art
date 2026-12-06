@@ -3,7 +3,8 @@ import { waitForStore } from './helpers';
 
 // The effects drawer's × button has one accessible name in both modes (layer
 // effects and group adjustments), and the drawer doesn't carry over into a
-// new document.
+// new document. The layer effects drawer's name is a component test
+// (src/panels/LayerEffectsPanel/LayerEffectsPanel.test.ts).
 
 async function newDocumentFromMenu(page: Page): Promise<void> {
   page.once('dialog', (d) => void d.accept());
@@ -33,13 +34,6 @@ test.describe('Effects drawer close button (#1614)', () => {
     await expect(close).toHaveCount(1);
     await close.click();
     await expect(drawer).toBeHidden();
-  });
-
-  test('is named "Close effects" for layer effects', async ({ page }) => {
-    const drawer = page.getByTestId('effects-drawer');
-    await page.getByRole('button', { name: 'Layer effects for Layer 1' }).click();
-    await expect(drawer).toBeVisible();
-    await expect(drawer.getByRole('button', { name: 'Close effects' })).toHaveCount(1);
   });
 
   test('File → New closes an open drawer', async ({ page }) => {
