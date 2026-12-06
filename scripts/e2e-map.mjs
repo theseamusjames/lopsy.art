@@ -343,7 +343,8 @@ export const rules = [
     lopsy: ['surface-menu-*.spec.ts'],
   },
   { name: 'Lopsy menu', paths: ['apps/lopsy-web/src/app/MenuBar/menus/:menu-menu.ts'], lopsy: ['surface-menu-:menu.spec.ts'], fallback: { lopsy: ['surface-menu-*.spec.ts'] } },
-  { name: 'Lopsy menu actions', paths: ['apps/lopsy-web/src/app/MenuBar/{filter,view}-{actions,target}.ts'], lopsy: ['surface-menu-filter.spec.ts', 'surface-menu-view.spec.ts', 'filter-selection.spec.ts'] },
+  { name: 'Lopsy Filter menu actions', paths: ['apps/lopsy-web/src/app/MenuBar/filter-{actions,target}.ts'], lopsy: ['surface-menu-filter.spec.ts', 'filter-selection.spec.ts'] },
+  { name: 'Lopsy View menu actions', paths: ['apps/lopsy-web/src/app/MenuBar/view-actions.ts'], lopsy: ['surface-menu-view.spec.ts'] },
   {
     name: 'Lopsy keys',
     paths: ['apps/lopsy-web/src/app/shortcuts/**', 'apps/lopsy-web/src/app/useKeyboardShortcuts.ts', 'apps/lopsy-web/src/app/delete-key.ts'],
