@@ -266,15 +266,25 @@ describe('the boolean path commands', () => {
   });
 
   it('refuses with fewer than two paths and with none selected, where the menu does nothing', async () => {
-    expect((await failure(runCommand('path.subtract'))).message).toBe('A boolean path operation needs two paths; the document has 0.');
+    const ops = ['path.unite', 'path.subtract', 'path.intersect', 'path.exclude'];
+    for (const op of ops) {
+      expect(await failure(runCommand(op))).toMatchObject({
+        code: 'refused', message: 'A boolean path operation needs two paths; the document has 0.',
+      });
+    }
     await addSquare(20, 20, 80);
     await addSquare(60, 40, 80);
     store().selectPath(null);
     const before = labels();
-    expect((await failure(runCommand('path.intersect'))).message).toBe(
-      'No path is selected: a boolean path operation combines the selected path with the most recently added other one.',
-    );
+    const paths = store().paths;
+    for (const op of ops) {
+      expect((await failure(runCommand(op))).message).toBe(
+        'No path is selected: a boolean path operation combines the selected path with the most recently added other one.',
+      );
+    }
     expect(labels()).toEqual(before);
+    expect(store().paths).toBe(paths);
+    expect(mocks.booleanOp).not.toHaveBeenCalled();
   });
 
   it('refuses a result with no area', async () => {
