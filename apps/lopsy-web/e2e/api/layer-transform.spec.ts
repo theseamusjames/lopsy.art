@@ -2,13 +2,13 @@
  * layer.transform (src/commands/layer/transform.ts) against the Move tool's
  * options-bar buttons (Rotate 90° CW / CCW, Flip Horizontal / Vertical)
  * followed by Cmd+D, for one layer with off-centre content and a mask, for
- * two layers selected together, and for a live text layer; then the
- * refusals. Other angles and scaling are handle drags:
+ * two layers selected together, and for a live text layer. Its refusals are
+ * unit tests (src/commands/layer/transform.test.ts). Other angles and scaling are handle drags:
  * layer-transform-drag.spec.ts and layer-transform-drag-ui.spec.ts.
  */
-import { test, expect, run, runError, compareUiAndApi, type Page } from './harness';
+import { test, expect, run, compareUiAndApi, type Page } from './harness';
 import { docToScreen } from '../helpers';
-import { clickMenu, dragMarquee, fillRect, historyLabels, settle, surfaceState } from '../surface-helpers';
+import { clickMenu, dragMarquee, fillRect, settle, surfaceState } from '../surface-helpers';
 import { clickLayerRow, layerByName, pressKey } from '../surface-helpers-keys';
 
 type Invocation = { op: string; [key: string]: unknown };
@@ -148,26 +148,4 @@ test.describe('layer.transform against the Move options buttons', () => {
       expect(after.history.undo.at(-1)).toBe(label);
     });
   }
-});
-
-test.describe('layer.transform on its own', () => {
-  test.beforeEach(async ({ page, isMobile }) => {
-    test.skip(isMobile, 'the Layers panel needs the desktop layout');
-    await run(page, { op: 'doc.new', width: 200, height: 150 });
-    await page.waitForSelector('[data-testid="canvas-container"]');
-    await settle(page, 300);
-  });
-
-  test('refusals', async ({ page }) => {
-    expect(await runError(page, { op: 'layer.transform' })).toEqual({ code: 'invalid', message: 'layer.transform: pass exactly one of rotate, flip, scale, skew, distort or perspective.' });
-    expect(await runError(page, { op: 'layer.transform', rotate: 90, flip: 'vertical' })).toEqual({ code: 'invalid', message: 'layer.transform: pass exactly one of rotate, flip, scale, skew, distort or perspective.' });
-    expect(await runError(page, { op: 'layer.transform', layer: 'Layer 1', layers: ['Layer 1', 'Layer 1'], rotate: 90 })).toMatchObject({ code: 'invalid' });
-    expect(await runError(page, { op: 'layer.transform', flip: 'horizontal' })).toEqual({
-      code: 'refused',
-      message: 'The Move tool shows its flip buttons for a selection, several layers, a group or a text layer, not for the single layer "Layer 1": image.flip-layer flips it (Image > Flip).',
-    });
-    await run(page, { op: 'select.rect', x: 10, y: 10, width: 40, height: 40 });
-    expect((await runError(page, { op: 'layer.transform', rotate: 90 })).code).toBe('refused');
-    expect(await historyLabels(page)).toEqual(['New Document']);
-  });
 });
