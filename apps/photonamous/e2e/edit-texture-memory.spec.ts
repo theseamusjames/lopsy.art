@@ -46,7 +46,7 @@ for (const [label, valueAt] of [
   ['Angle', (i: number) => (1 + i * 0.3).toFixed(1)],
   ['Vertical', (i: number) => (5 + i * 1.3).toFixed(1)],
 ] as const) {
-  test(`${label} changed ${STEPS} times leaves no more GPU textures than it did after ${WARM}`, async ({ page }) => {
+  test(`${label} changed ${STEPS} times leaves no more GPU textures than it did after ${WARM}`, { tag: '@measure' }, async ({ page }) => {
     // A Vertical step re-renders the warped 3000 x 2000 photo: about 6.5 s on
     // software WebGL, so 30 steps alone take over three minutes.
     test.setTimeout(420_000);
@@ -65,7 +65,7 @@ for (const [label, valueAt] of [
   });
 }
 
-test('on WebGL, no texture is allocated by texImage2D without pixels', async ({ page }) => {
+test('on WebGL, no texture is allocated by texImage2D without pixels', { tag: '@measure' }, async ({ page }) => {
   test.skip(suiteRenderer !== 'webgl', 'texImage2D is a WebGL call: the WebGPU build never makes one');
   await countEmptyTextureImages(page);
   await openHarness(page, { fullSize: 'held' });

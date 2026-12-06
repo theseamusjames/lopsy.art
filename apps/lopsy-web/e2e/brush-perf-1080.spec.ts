@@ -14,7 +14,7 @@ function spiralPath(cx: number, cy: number, maxRadius: number, revolutions: numb
   return pts;
 }
 
-test.describe('Brush perf — 1080x1080 profile', () => {
+test.describe('Brush perf — 1080x1080 profile', { tag: '@measure' }, () => {
   test.use({ allowConsoleErrors: [/.*/] });
 
   test.beforeEach(async ({ page }) => {

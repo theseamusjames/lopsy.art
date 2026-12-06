@@ -38,7 +38,7 @@ async function mirrorFonts(page: Page): Promise<void> {
 // for tutorials/uncharted-fjords-cartographic-logo. Screenshots land in
 // e2e/screenshots with a fjords- prefix.
 
-test.describe('composition: Uncharted Fjords cartographic logo', () => {
+test.describe('composition: Uncharted Fjords cartographic logo', { tag: '@expensive' }, () => {
   test.use({ viewport: { width: 1600, height: 1000 } });
 
   test('builds the emblem through the UI', async ({ page }) => {

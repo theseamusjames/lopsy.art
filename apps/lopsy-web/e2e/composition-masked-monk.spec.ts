@@ -37,7 +37,7 @@ async function alphaAt(page: import('@playwright/test').Page, name: string, x: n
   }, { id, x, y });
 }
 
-test.describe('composition: Rise of the Masked Monk poster', () => {
+test.describe('composition: Rise of the Masked Monk poster', { tag: '@expensive' }, () => {
   test.use({ viewport: { width: 1600, height: 1000 } });
 
   test('builds the collage through the UI', async ({ page, browserName }) => {

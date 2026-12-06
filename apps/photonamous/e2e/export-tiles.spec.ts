@@ -465,7 +465,7 @@ async function expectNearlyWhole(page: Page, name: string, whole: Buffer | undef
   return d;
 }
 
-test.describe('exports in tiles', () => {
+test.describe('exports in tiles', { tag: '@expensive' }, () => {
   test.setTimeout(20 * 60_000);
 
   test('every stage at once: the 16-bit PNG, the JPEG and the HDR PNG are the whole photo’s', async ({ page }) => {
@@ -581,7 +581,7 @@ async function markRect(page: Page, photo: { width: number; height: number }, wa
   return rect;
 }
 
-test.describe('the export’s photo in tiles', () => {
+test.describe('the export’s photo in tiles', { tag: '@expensive' }, () => {
   test.setTimeout(20 * 60_000);
 
   test('sharpened and watermarked: the JPEG, 16-bit PNG, TIFF, HDR PNG and HDR JPEG are the whole photo’s, the mark across the tiles’ edges', async ({ page }) => {
@@ -676,7 +676,7 @@ test.describe('the export’s photo in tiles', () => {
  */
 const SMALL_FROM_HELD = { ...JPEG, size: { mode: 'short', px: 400 } };
 
-test.describe('when tiles cannot be made', () => {
+test.describe('when tiles cannot be made', { tag: '@expensive' }, () => {
   test.setTimeout(10 * 60_000);
   const DETAILS: RecipePatch = { localContrast: { large: 50, small: 40, haze: 0 } };
 

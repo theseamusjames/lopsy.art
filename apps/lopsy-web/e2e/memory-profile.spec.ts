@@ -187,7 +187,7 @@ async function snapshot(page: Page, label: string) {
   };
 }
 
-test('memory profile: sparse layers should be tiny', async ({ page, browserName, isMobile }) => {
+test('memory profile: sparse layers should be tiny', { tag: '@measure' }, async ({ page, browserName, isMobile }) => {
   test.skip(browserName !== 'chromium', 'CDP heap profiling requires Chromium');
   test.skip(isMobile, 'requires desktop-size viewport for layer panel');
   test.setTimeout(600_000);

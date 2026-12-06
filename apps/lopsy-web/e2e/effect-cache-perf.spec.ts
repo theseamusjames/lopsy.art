@@ -105,7 +105,7 @@ async function dragDoc(page: Page, x0: number, y0: number, x1: number, y1: numbe
   await page.waitForTimeout(150);
 }
 
-test.describe('Effect cache perf — 4000x4000, 20 styled layers', () => {
+test.describe('Effect cache perf — 4000x4000, 20 styled layers', { tag: '@measure' }, () => {
   test.use({ allowConsoleErrors: [/.*/] });
 
   test('brushing on a plain layer and panning reuse cached effects', async ({ page, browserName }) => {

@@ -70,7 +70,8 @@ pnpm run dev          # Both apps' dev servers, set up to hand off: Lopsy :5173,
 pnpm run dev:lopsy    # One app's dev server alone; also dev:photonamous
 pnpm run build        # Production build (both engine builds, then the app)
 pnpm run test         # Vitest unit tests
-pnpm run test:e2e     # Playwright E2E tests
+pnpm run test:e2e:gate [spec ...]   # Your e2e run: the specs your change can affect (Checks, below); also test:e2e:gate:photos
+pnpm run test:e2e     # The full Playwright suite: the nightly's, not yours (Checks, below); also test:e2e:photos
 pnpm run lint         # ESLint, plus the pixel-debt and GL-debt checks
 pnpm run typecheck    # tsc --noEmit
 pnpm run wasm:build   # Build the engine to WASM. ALWAYS pnpm run, never wasm-pack directly
@@ -86,30 +87,76 @@ configs are. `cargo` is run from `engine/`.
 
 ## Checks
 
-CI checks every PR, each layer of a stack included: the unit tests, lint,
-typecheck, the Rust tests, and the e2e specs the PR's changes can affect,
-in headless Chromium on WebGL (`scripts/e2e-select.mjs`, mapped in
-`scripts/e2e-map.mjs`). Locally:
+The e2e specs run at three levels. Each has its owner and its command;
+do yours and leave the others to theirs.
 
-- Gate only the top of a stack, and only with what CI cannot do: real-GPU
-  tests, e2e on WebGPU, and specs that need the real samples. Before
-  that, `node scripts/e2e-select.mjs --base <base branch>` shows what CI
-  will run and what each spec costs.
+1. **The gate: you, while you work on a change.** `pnpm run
+   test:e2e:gate` (Lopsy) or `test:e2e:gate:photos` (Photonamous), with
+   the spec files the change can affect, or with none to let the selector
+   choose from the diff against origin/main, uncommitted files included
+   (`scripts/e2e-select.mjs --local`). One run: 4 workers, no retries, a
+   stop after 3 failures, a cap on each test and on the run, a watchdog
+   that stops a run gone quiet, and the `@measure` and `@expensive` specs
+   left out (`scripts/e2e-gate.mjs` says how).
+2. **CI: GitHub, on every PR, each layer of a stack included.** The unit
+   tests, lint, typecheck, the Rust tests, and the e2e specs the PR's
+   changes can affect, in headless Chromium on WebGL
+   (`scripts/e2e-select.mjs`, mapped in `scripts/e2e-map.mjs`), sharded
+   as the jobs "E2E targeted (<app>, i/n)". "E2E report (<app>)" appears
+   only when a shard failed, and publishes `playwright-report-<app>`. The
+   workflow runs on `pull_request` only: a branch gets CI when its PR
+   opens, or with `gh workflow run "PR Checks" --ref <branch>`.
+3. **The nightly: the full suites, run by a dedicated Claude instance on a
+   schedule, with its own playbook.** `pnpm run test:e2e` and
+   `test:e2e:photos`: every spec, the measurement and marathon specs
+   included, with the configs' retries and timeouts. An agent working on
+   a change does not run them: each takes an hour or more on this shared
+   machine, and the nightly reports what they find.
+
+When you run the gate:
+
+- Name spec files exactly (`e2e/white-balance.spec.ts`): the gate runs
+  that file and no other. Playwright's own filter would run
+  white-balance-raf too.
+- Rerun only what failed, with the line the gate prints
+  (`pnpm run test:e2e:gate --last-failed`). After a second failed rerun,
+  stop and run the spec against production, `pnpm run test:e2e:prod
+  <spec>` (Lopsy) or `test:e2e:prod:photos`, not a build of the base
+  branch: production is the baseline. Few specs can run there:
+  `scripts/e2e-prod.mjs` lists them and says why the rest cannot. For a
+  PR stacked on an unmerged branch, the parent PR's CI run is the
+  baseline.
+- Never add a measurement or expensive spec "to be safe" (tagged
+  `@measure` or `@expensive`, listed in `scripts/e2e-map.mjs`): they take
+  minutes a test, and most mean something only on the machine's GPU or
+  with the real samples. When your change is to what one of them checks,
+  name it with `--include-expensive` (raw-parity for the RAW decode and
+  the develop stages, with the samples).
+- Give every command a wall-clock cap. A quiet run is a hung run: the
+  gate's watchdog stops one after five quiet minutes; outside the gate,
+  stop it yourself.
+- Photonamous: the gate runs every spec on WebGPU, and the specs that
+  touch rendering (the map's `rendering` and `renderer` sets) on WebGL
+  too. `--both-renderers` is for a change to a renderer itself.
+- UI work: build the UI and show it to Seamus first; write or update its
+  browser tests once he has settled it.
+- Don't rerun locally what CI checks on each layer of a stack. Before a
+  push, add only what CI cannot do: real-GPU tests and specs that need the
+  real samples.
+- A check goes in the browser only when the browser is its value: real
+  layout, focus order across the page, pointer and keys through the real
+  stack, the engine's pixels on WebGL or WebGPU, file pickers, service
+  workers, an axe scan of the real page. Pure logic, formatting, state
+  transitions, a component's text and accessible names, and command
+  refusals are unit or component tests.
+
+Also:
+
 - One heavy Rust build at a time on this machine (a wasm build, `cargo
   test`): sccache is the cache every worktree shares.
 - For e2e, build the engine with `pnpm run wasm:build:e2e` and
   `wasm:build:wgpu:e2e`: no LTO and no wasm-opt, the same pixels as the
   release build. Leave `wasm:build` to deploys and size checks.
-- Don't run `apps/photonamous/e2e/raw-parity.spec.ts` by default: it takes
-  about 40 minutes on WebGL with every sample. Run it when the RAW decode
-  or the develop stages change (the selector names it then), with
-  `--fully-parallel` so its samples run side by side.
-- To tell whether a failure was already there, run the spec against
-  production, `pnpm run test:e2e:prod <spec>` (Lopsy) or
-  `test:e2e:prod:photos` (Photonamous), not a build of the base branch.
-  Few specs can run there: `scripts/e2e-prod.mjs` lists them and says
-  why the rest cannot. Production runs main, so for a PR stacked on an
-  unmerged branch, the parent PR's CI run is the baseline.
 - Put `date '+%H:%M:%S'` before and after every long step, and end the
   report with a table of the times.
 

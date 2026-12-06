@@ -95,7 +95,7 @@ test.use({
   },
 });
 
-test.describe('Brush perf — 6000x4000 cross-hatch', () => {
+test.describe('Brush perf — 6000x4000 cross-hatch', { tag: '@measure' }, () => {
   test.use({ allowConsoleErrors: [/.*/] });
 
   test.beforeEach(async ({ page }) => {

@@ -23,12 +23,10 @@ packages/engine-web/pkg-wgpu/
 test-results/
 # Engine-output checkpoints from pnpm run parity:record / parity:check
 .parity/
-# Step screenshots the parity compositions write on every run
-apps/lopsy-web/e2e/screenshots/comp2-*.png
-apps/lopsy-web/e2e/screenshots/koi-fish-*.png
-# Screenshots the Image Size (#904) and canvas-op mask (#1357) specs write on every run
-apps/lopsy-web/e2e/screenshots/image-size-904-*.png
-apps/lopsy-web/e2e/screenshots/mask-*-1357*.png
+# Screenshots the Lopsy specs write on every run (e2e/GUIDE.md: never committed); the
+# folder itself stays, for the specs that write into it without making it
+apps/lopsy-web/e2e/screenshots/*
+!apps/lopsy-web/e2e/screenshots/.gitkeep
 engine/test-output/
 apps/lopsy-web/tests/screenshots/
 
@@ -38,11 +36,6 @@ apps/lopsy-web/tests/screenshots/
 /samples
 /samples/
 apps/lopsy-web/public/test-sample.raf
-apps/lopsy-web/e2e/screenshots/raf-import-error.png
-apps/lopsy-web/e2e/screenshots/raf-import.png
-apps/lopsy-web/e2e/screenshots/photos-handoff-*.png
-apps/lopsy-web/e2e/screenshots/photos-grade-*.png
-apps/lopsy-web/e2e/screenshots/*-legacy-v1.png
 # Composition-run outputs (the run log, compositions/LAST_RUN.md, stays tracked)
 apps/lopsy-web/compositions/*.lopsy
 apps/lopsy-web/compositions/*.png

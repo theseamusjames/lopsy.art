@@ -571,7 +571,7 @@ the previews after an edit) stay with the screen engine wherever it is.
 change. Four do: `display-p3.spec.ts` and `hdr-display.spec.ts` ask the
 Edit view's canvas element for its context, which throws once it is
 transferred, and read a development member instead; `edit-speed.spec.ts`
-and `edit-lens.spec.ts` time renders by patching GPU prototypes on the
+and `edit-lens-cost.spec.ts` time renders by patching GPU prototypes on the
 page, and read a development-only probe in the worker's host instead.
 One spec is new (`engine-worker.spec.ts`: placement, a start that fails
 and falls back, a lost device in a worker).

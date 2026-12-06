@@ -636,8 +636,10 @@ pnpm run typecheck:photos
 pnpm run lint:photos
 pnpm run storybook:photos        # Storybook on port 6007
 pnpm run build-storybook:photos  # static build (storybook-static/; delete it after)
-pnpm run test:e2e:photos    # Playwright, on WebGPU (the app's default)
-PHOTONAMOUS_RENDERER=webgl pnpm run test:e2e:photos   # Playwright on WebGL
+pnpm run test:e2e:gate:photos e2e/<file>.spec.ts   # your e2e run: WebGPU, and WebGL for rendering specs (below)
+pnpm run test:e2e:gate:photos --last-failed        # only what failed in the last gate run
+pnpm run test:e2e:photos    # the full suite on WebGPU: the nightly's, not yours
+PHOTONAMOUS_RENDERER=webgl pnpm run test:e2e:photos   # the full suite on WebGL
 PHOTONAMOUS_BROWSER=firefox pnpm run test:e2e:photos  # in Playwright's Firefox (or webkit); both run WebGL
 pnpm run test:e2e:prod:photos site.spec.ts   # against photonamous.com: was it failing already? (docs/photonamous-setup.md, section 5)
 
@@ -652,6 +654,20 @@ REEL_PHOTOS=<library folder> REEL_HERO=<DSCF8078.RAF> pnpm --filter photonamous 
 # The link preview, public/og-image.jpg, made from the app (docs/photonamous-setup.md, section 3)
 OG_RAW=<DSCF8078.RAF> pnpm --filter photonamous exec playwright test -c e2e/og-image.config.ts
 ```
+
+**E2E while you work.** Run the gate, `pnpm run test:e2e:gate:photos`,
+with the spec files your change can affect, named exactly, or with none
+for the selector's choice from your diff. It runs every spec on WebGPU,
+and the specs whose result depends on the renderer (the `rendering` and
+`renderer` sets in `scripts/e2e-map.mjs`) on WebGL as well: the other
+specs have behaved the same on both. `--both-renderers` is for a change to
+a renderer itself. The gate leaves out the `@measure` specs (edit-speed,
+edit-lens-cost, edit-render-budget, edit-texture-memory) and the
+`@expensive` ones (raw-parity, export-tiles): never add them "to be safe";
+name one with `--include-expensive` when your change is to what it
+checks. `test:e2e:photos` is the full suite, run every night by a
+dedicated instance; an agent working on a change does not run it. The
+root `CLAUDE.md`, "Checks", has the rest of the rules.
 
 The service worker (`src/sw/`, emitted as `/sw.js` by
 `scripts/vite-plugin-service-worker.ts`) runs only in production builds.

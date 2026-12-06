@@ -65,7 +65,7 @@ async function settle(page: Page): Promise<void> {
   }
 }
 
-test('one committed change: one screen render, one histogram read, previews once it settles', async ({ page }) => {
+test('one committed change: one screen render, one histogram read, previews once it settles', { tag: '@measure' }, async ({ page }) => {
   test.setTimeout(600_000);
   // Held on the working image: its full size arriving by itself would add renders of its own to the count.
   await openHarness(page, { fullSize: 'held' });

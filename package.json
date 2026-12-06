@@ -34,6 +34,8 @@
     "test:watch": "pnpm --filter lopsy-web run test:watch",
     "test:e2e": "pnpm --filter lopsy-web run test:e2e",
     "test:e2e:photos": "pnpm --filter photonamous run test:e2e",
+    "test:e2e:gate": "node scripts/e2e-gate.mjs lopsy",
+    "test:e2e:gate:photos": "node scripts/e2e-gate.mjs photonamous",
     "test:e2e:prod": "node scripts/e2e-prod.mjs lopsy",
     "test:e2e:prod:photos": "node scripts/e2e-prod.mjs photonamous",
     "test:e2e:site": "VITE_LOCAL_LIBRARIES=true VITE_LOPSY_URL= VITE_GOOGLE_CLIENT_ID= VITE_GOOGLE_API_KEY= VITE_GOOGLE_APP_ID= pnpm run build:photos && (pnpm --filter photonamous exec playwright test -c playwright.site.config.ts; status=$?; rm -rf apps/photonamous/dist; exit $status)",

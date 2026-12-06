@@ -43,7 +43,7 @@ const STEP = 10;
 const DOT = 4;
 const EXPECTED_ISLANDS = Math.floor(DOC_WIDTH / STEP) * Math.floor(DOC_HEIGHT / STEP);
 
-test.describe('Marching ants perf — thousands of selection islands', () => {
+test.describe('Marching ants perf — thousands of selection islands', { tag: '@measure' }, () => {
   test.beforeEach(async ({ page }) => {
     await page.goto('/');
     await waitForStore(page);

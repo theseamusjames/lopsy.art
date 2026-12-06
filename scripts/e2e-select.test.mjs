@@ -1,10 +1,21 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, describe, expect, it } from 'vitest';
 import * as realMap from './e2e-map.mjs';
-import { durationsFromReport, e2eDependents, formatReport, globToRegExp, kebab, listSpecs, loadRepo, selectSpecs } from './e2e-select.mjs';
+import {
+  durationsFromReport,
+  e2eDependents,
+  formatReport,
+  globToRegExp,
+  isCommentOnlyChange,
+  kebab,
+  listSpecs,
+  loadRepo,
+  selectSpecs,
+  specKind,
+} from './e2e-select.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -177,11 +188,37 @@ describe('selectSpecs', () => {
     expect(result.apps.lopsy.dropped).toEqual(['e2e/text-d.spec.ts']);
   });
 
-  it('picks an expensive spec only by its own name', () => {
+  it('picks an expensive spec only through a rule that names it', () => {
     expect(specs(select(['apps/photonamous/src/engine/lens.ts']), 'photonamous')).not.toContain('e2e/raw-parity.spec.ts');
     expect(specs(select(['apps/photonamous/e2e/harness.ts']), 'photonamous')).toEqual(['e2e/edit-view.spec.ts']);
     expect(specs(select(['engine/core/src/raw/raf.rs']), 'photonamous')).toContain('e2e/raw-parity.spec.ts');
-    expect(specs(select(['apps/photonamous/e2e/raw-parity.spec.ts']), 'photonamous')).toEqual(['e2e/raw-parity.spec.ts']);
+  });
+
+  it('does not pick an expensive spec for a change to its own file, but lists it', () => {
+    const result = select(['apps/photonamous/e2e/raw-parity.spec.ts']);
+    expect(specs(result, 'photonamous')).toEqual([]);
+    expect(result.apps.photonamous.leftOut).toEqual([
+      { spec: 'e2e/raw-parity.spec.ts', kind: 'expensive', reasons: ['changed: apps/photonamous/e2e/raw-parity.spec.ts'] },
+    ]);
+  });
+
+  it('leaves expensive specs out altogether in the gate’s selection (local)', () => {
+    const result = selectSpecs(['engine/core/src/raw/raf.rs'], { map, specsByApp, e2eFiles, local: true });
+    expect(specs(result, 'photonamous')).toEqual(['e2e/edit-view.spec.ts', 'e2e/renderer.spec.ts']);
+    expect(result.apps.photonamous.leftOut.map((s) => s.spec)).toEqual(['e2e/raw-parity.spec.ts']);
+  });
+
+  it('runs nothing for a path whose change is only to comments', () => {
+    const result = selectSpecs(['engine/src/gpu/a.rs', 'apps/lopsy-web/e2e/brush-fade.spec.ts'], {
+      map,
+      specsByApp,
+      e2eFiles,
+      commentOnly: ['engine/src/gpu/a.rs'],
+    });
+    expect(specs(result, 'lopsy')).toEqual(['e2e/brush-fade.spec.ts']);
+    expect(specs(result, 'photonamous')).toEqual([]);
+    expect(result.paths.commentOnly).toEqual(['engine/src/gpu/a.rs']);
+    expect(formatReport(result)).toContain('only comments changed, runs nothing (1): engine/src/gpu/a.rs');
   });
 
   it('gives each spec its recorded time', () => {
@@ -194,6 +231,56 @@ describe('selectSpecs', () => {
   it('puts a spec chosen for more reasons ahead of others of its kind', () => {
     const result = select(['apps/lopsy-web/src/tools/text/a.ts', 'apps/lopsy-web/e2e/text-helpers.ts']);
     expect(specs(result, 'lopsy').slice(0, 2)).toEqual(['e2e/text-a.spec.ts', 'e2e/text-b.spec.ts']);
+  });
+});
+
+describe('isCommentOnlyChange', () => {
+  // From 1d75b756a (#1981), ControlGroup.tsx: a doc comment renamed two sliders.
+  const controlGroup = (names) => [
+    'export interface ControlGroupProps {',
+    '  readonly group: GroupDef;',
+    `  /** The photo's facts (photos-core \`photoFacts\`): Sharpen, Edges only, ${names} show, mark and reset to its defaults. */`,
+    '  readonly facts: PhotoFacts | null;',
+    '}',
+  ].join('\n');
+
+  it('sees a change to a doc comment alone (1d75b756a, ControlGroup.tsx)', () => {
+    expect(isCommentOnlyChange('a/ControlGroup.tsx', controlGroup('Noise and Color noise'), controlGroup('Denoise and Color denoise'))).toBe(true);
+  });
+
+  it('sees a change inside a string as code (4b523fe64, vite.config.ts)', () => {
+    const vite = (cmd) => `      console.warn(\n          '\\x1b[33m⚠ WASM build output not found. Run: ${cmd} run wasm:build\\x1b[0m', // the hint\n      );`;
+    expect(isCommentOnlyChange('apps/lopsy-web/vite.config.ts', vite('npm'), vite('pnpm'))).toBe(false);
+  });
+
+  it('reads line, block and trailing comments, and layout, as no change', () => {
+    const before = 'const a = 1; // one\n/* two\n   lines */\nfunction f() {\n  return a;\n}\n';
+    const after = 'const a = 1;\n\n/**\n * Two lines, reworded.\n */\nfunction f() {\n    return a; // a\n}\n';
+    expect(isCommentOnlyChange('x.ts', before, after)).toBe(true);
+    expect(isCommentOnlyChange('x.ts', before, before.replace('return a', 'return b'))).toBe(false);
+  });
+
+  it('keeps a URL, a `//` in a string and template text as code', () => {
+    expect(isCommentOnlyChange('x.tsx', '<a>https://lopsy.art</a>', '<a>https://photonamous.com</a>')).toBe(false);
+    expect(isCommentOnlyChange('x.ts', "const u = '//a';", "const u = '//b';")).toBe(false);
+    expect(isCommentOnlyChange('x.ts', 'const t = `a ${b /* c */} // d`;', 'const t = `a ${b} // e`;')).toBe(false);
+    expect(isCommentOnlyChange('x.ts', 'const t = `a ${b /* c */} d`;', 'const t = `a ${b} d`;')).toBe(true);
+  });
+
+  it('reads Rust (nested block comments, lifetimes, raw strings), WGSL and CSS', () => {
+    expect(isCommentOnlyChange('a.rs', "/// Docs.\nfn f<'a>(x: &'a str) -> char { 'x' }", "/// Other docs. /* nested */\nfn f<'a>(x: &'a str) -> char { 'x' }")).toBe(true);
+    expect(isCommentOnlyChange('a.rs', 'const S: &str = r#"// not a comment 1"#;', 'const S: &str = r#"// not a comment 2"#;')).toBe(false);
+    expect(isCommentOnlyChange('a.rs', '/* a /* b */ c */ let x = 1;', '/* a /* b */ d */ let x = 1;')).toBe(true);
+    expect(isCommentOnlyChange('a.wgsl', '// tone\nlet x = 1.0;', '// the tone\nlet x = 1.0;')).toBe(true);
+    expect(isCommentOnlyChange('a.module.css', '/* a */ .b { color: red; }', '/* c */ .b { color: red; }')).toBe(true);
+    expect(isCommentOnlyChange('a.module.css', '.b { color: red; }', '.b { color: blue; }')).toBe(false);
+  });
+
+  it('never calls a new, deleted or unread file comment-only', () => {
+    expect(isCommentOnlyChange('x.ts', null, '// a')).toBe(false);
+    expect(isCommentOnlyChange('x.ts', '// a', null)).toBe(false);
+    expect(isCommentOnlyChange('x.json', '{"a": 1}', '{"a": 1}')).toBe(false);
+    expect(isCommentOnlyChange('x.py', '# a\nx = 1', '# b\nx = 1')).toBe(false);
   });
 });
 
@@ -267,5 +354,87 @@ describe('the real map', () => {
     const docs = selectSpecs(['docs/engine-migration-plan.md', 'apps/photonamous/CLAUDE.md'], { map: realMap, ...repo });
     expect(docs.apps.lopsy.specs).toEqual([]);
     expect(docs.apps.photonamous.specs).toEqual([]);
+  });
+
+  const real = (paths, options = {}) => selectSpecs(paths, { map: realMap, ...repo, ...options });
+  const kept = (app) => repo.specsByApp[app].filter((spec) => specKind(realMap, app, spec) !== null);
+
+  it('classifies the measurement and marathon specs', () => {
+    expect(specKind(realMap, 'photonamous', 'edit-speed.spec.ts')).toBe('measure');
+    expect(specKind(realMap, 'photonamous', 'edit-lens-cost.spec.ts')).toBe('measure');
+    expect(specKind(realMap, 'photonamous', 'edit-lens.spec.ts')).toBe(null);
+    expect(specKind(realMap, 'photonamous', 'export-tiles.spec.ts')).toBe('expensive');
+    expect(specKind(realMap, 'lopsy', 'composition-koi-fish.spec.ts')).toBe('expensive');
+    expect(specKind(realMap, 'lopsy', 'brush-perf-6k.spec.ts')).toBe('measure');
+    expect(specKind(realMap, 'lopsy', 'tools.spec.ts')).toBe(null);
+  });
+
+  it('tags every top-level test and describe of a measure or expensive spec, and only those specs', () => {
+    const problems = [];
+    for (const [appName, app] of Object.entries(realMap.apps)) {
+      const e2eDir = join(root, app.dir, 'e2e');
+      for (const spec of repo.specsByApp[appName]) {
+        const text = readFileSync(join(e2eDir, spec), 'utf8');
+        const kind = specKind(realMap, appName, spec);
+        const tag = `@${kind}`;
+        if (!kind) {
+          if (/tag:\s*\[?\s*'@(measure|expensive)'/.test(text)) problems.push(`${appName}: ${spec} is tagged but not listed`);
+          continue;
+        }
+        // Each call at the top level, from its name to its body: the tag goes between.
+        for (const m of text.matchAll(/^test(?:\.describe)?(?:\.(?:serial|parallel))?\(([\s\S]*?)(?:async\s*)?\(\{|^test(?:\.describe)?(?:\.(?:serial|parallel))?\(([\s\S]*?)\(\)\s*=>/gm)) {
+          if (!(m[1] ?? m[2] ?? '').includes(tag)) problems.push(`${appName}: ${spec}: ${m[0].split('\n')[0].slice(0, 70)} lacks ${tag}`);
+        }
+        if (!text.includes(`'${tag}'`)) problems.push(`${appName}: ${spec} has no ${tag}`);
+      }
+    }
+    expect(problems).toEqual([]);
+  });
+
+  it('chooses no measure or expensive spec for a change to its own file (1d75b756a)', () => {
+    // #1981 touched four such specs among its 20 files.
+    const result = real([
+      'apps/photonamous/e2e/edit-detail.spec.ts',
+      'apps/photonamous/e2e/edit-speed.spec.ts',
+      'apps/photonamous/e2e/export-tiles.spec.ts',
+      'apps/photonamous/e2e/raw-parity.spec.ts',
+    ]);
+    expect(result.apps.photonamous.specs.map((s) => s.spec)).toEqual(['e2e/edit-detail.spec.ts']);
+    expect(result.apps.photonamous.leftOut.map((s) => s.spec)).toEqual(['e2e/edit-speed.spec.ts', 'e2e/export-tiles.spec.ts', 'e2e/raw-parity.spec.ts']);
+  });
+
+  it('keeps every measure and expensive spec out of the gate’s selection', () => {
+    const everything = real(['engine/core/src/raf/decode.rs', 'apps/photonamous/src/engine/gpu-work.ts', 'apps/photonamous/src/engine/tile-plan.ts', 'engine/src/gpu/pool.rs'], { local: true });
+    for (const app of ['lopsy', 'photonamous']) {
+      const chosen = everything.apps[app].specs.map((s) => s.spec.slice(4));
+      expect(chosen.filter((spec) => kept(app).includes(spec))).toEqual([]);
+    }
+    expect(everything.apps.photonamous.leftOut.map((s) => s.spec)).toEqual(
+      expect.arrayContaining(['e2e/raw-parity.spec.ts', 'e2e/edit-render-budget.spec.ts', 'e2e/export-tiles.spec.ts']),
+    );
+    expect(everything.apps.lopsy.leftOut.map((s) => s.spec)).toEqual(['e2e/composition-koi-fish.spec.ts', 'e2e/composition-shapes.spec.ts']);
+    // CI's selection still runs them where a rule names them.
+    const ci = real(['engine/core/src/raf/decode.rs', 'engine/src/gpu/pool.rs']);
+    expect(ci.apps.photonamous.specs.map((s) => s.spec)).toContain('e2e/raw-parity.spec.ts');
+    expect(ci.apps.lopsy.specs.map((s) => s.spec)).toContain('e2e/composition-shapes.spec.ts');
+  });
+
+  it('runs the export specs, not the rendering set, for the export encoders (a836ca7d4, 4799d9ea9)', () => {
+    const previews = real(['apps/photonamous/src/engine/encode/preview-encoder.ts', 'apps/photonamous/src/engine/encode/preview-encode-worker.ts']);
+    expect(previews.apps.photonamous.specs.map((s) => s.spec).sort()).toEqual(['e2e/edit-view.spec.ts', 'e2e/library-previews.spec.ts', 'e2e/preview-refresh.drive.spec.ts']);
+    const encoders = real(['apps/photonamous/src/engine/encode/encode-jobs.ts', 'engine/core/src/gain_map_jpeg.rs', 'engine/core/src/jpeg_encode.rs']);
+    const photos = encoders.apps.photonamous.specs.map((s) => s.spec);
+    expect(photos.every((spec) => spec.startsWith('e2e/export-'))).toBe(true);
+    expect(photos).not.toContain('e2e/export-tiles.spec.ts');
+    expect(encoders.apps.lopsy.specs.map((s) => s.spec).every((spec) => spec.startsWith('e2e/export-'))).toBe(true);
+  });
+
+  it('runs one menu’s surface spec for a change to that menu (559f1cf69)', () => {
+    expect(real(['apps/lopsy-web/src/app/MenuBar/menus/edit-menu.ts']).apps.lopsy.specs.map((s) => s.spec)).toEqual(['e2e/surface-menu-edit.spec.ts']);
+    expect(real(['apps/lopsy-web/src/app/MenuBar/MenuBar.tsx']).apps.lopsy.specs).toHaveLength(9);
+  });
+
+  it('names the renderer set’s specs, which exist', () => {
+    for (const spec of realMap.apps.photonamous.sets.renderer) expect(existsSync(join(root, 'apps/photonamous/e2e', spec))).toBe(true);
   });
 });

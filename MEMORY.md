@@ -1300,13 +1300,13 @@ sccache warm, a rebuild after an engine edit takes 6 s instead of 20 s;
 a cold build 21 s instead of 36 s. Its wasm is about a fifth larger
 (7.1 MB against 5.8 MB). Don't deploy it or measure size or speed on it.
 
-## raw-parity is slow because it runs one sample after another
+## raw-parity runs its samples side by side
 
-`apps/photonamous/e2e/raw-parity.spec.ts` has one test per sample file,
-and the file runs in one worker. With `--fully-parallel --workers=4` the
-four ARW samples took 1.3 min instead of 3.7 min, with the same
-fingerprints. It needs the sample folders (LOPSY_*_SAMPLES) and skips
-itself without them, as in CI.
+`apps/photonamous/e2e/raw-parity.spec.ts` has one test per sample file.
+Both configs are `fullyParallel`, so they spread over the workers: the
+four ARW samples took 1.3 min with four workers, 3.7 min in one. It
+needs the sample folders (LOPSY_*_SAMPLES) and skips itself without
+them, as in CI, and skips a sample with no stored fingerprints.
 
 ## pnpm: what is different from npm here
 

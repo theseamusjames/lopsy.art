@@ -332,7 +332,7 @@ async function applyFilterViaMenu(
 // Test
 // ---------------------------------------------------------------------------
 
-test.describe('Composition 3: Photo Editing Workflow', () => {
+test.describe('Composition 3: Photo Editing Workflow', { tag: '@expensive' }, () => {
   test.beforeEach(async ({ page, isMobile }) => {
     test.skip(isMobile, 'composition tests require sidebar, hidden on touch devices');
     await page.goto('/');

@@ -255,7 +255,7 @@ async function addLayer(page: Page): Promise<string> {
 // Test
 // ---------------------------------------------------------------------------
 
-test.describe('Composition 1: Painted Landscape', () => {
+test.describe('Composition 1: Painted Landscape', { tag: '@expensive' }, () => {
   test.beforeEach(async ({ page, isMobile }) => {
     test.skip(isMobile, 'composition tests require sidebar, hidden on touch devices');
     await page.goto('/');

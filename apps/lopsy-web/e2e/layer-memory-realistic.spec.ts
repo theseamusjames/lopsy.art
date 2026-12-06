@@ -10,7 +10,7 @@ async function getJSHeapUsedMB(page: import('@playwright/test').Page): Promise<n
   return usedSize / (1024 * 1024);
 }
 
-test.describe('Layer memory (realistic 4K scenario)', () => {
+test.describe('Layer memory (realistic 4K scenario)', { tag: '@measure' }, () => {
   test('user scenario: load image, add layers, paint dots, add more layers', async ({ page, browserName, isMobile }) => {
     test.skip(browserName !== 'chromium', 'CDP heap profiling requires Chromium');
     test.skip(isMobile, 'layer panel requires sidebar, hidden on touch devices');
