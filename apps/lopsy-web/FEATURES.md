@@ -1226,7 +1226,7 @@ Defaults: disabled, black at 100% color alpha, offset 4 / 4, blur 8, spread 0, o
 - **Color**: RGB from the swatch; the stored alpha multiplies into the result.
 - **Offset X / Y**: ± the document-scaled maximum (base 100 px); slider drag pinned to ±200 px.
 - **Blur**: 0 to the document-scaled maximum (base 100 px), slider drag capped at 200 px. Implemented as a separable Gaussian blur of the layer's alpha silhouette at radius `ceil(blur)` — **but the radius is clamped to 63 px**, so values beyond 63 look identical.
-- **Spread**: 0 – document-scaled maximum (base 100 px), drag capped at 200. **Not a radius** — it is a gamma curve on the blurred alpha (`alpha^(1 − spread/100)`, applied only once Spread exceeds 0.5, with the exponent floored at 0.001 and alpha at or below 0.001 left at 0), which chokes the falloff toward a harder edge. At high spread almost any non-zero alpha saturates to fully opaque.
+- **Spread**: 0 – document-scaled maximum (base 100 px), drag capped at 200. **Not a radius** — it is a gamma curve on the blurred alpha (`alpha^(1 − spread/100)`, applied only once Spread exceeds 0.5, with the exponent floored at 0.001), which chokes the falloff toward a harder edge, faded in over the lowest 2% of alpha (`× smoothstep(0, 0.02, alpha)`; `effectSpread` in `include/effect_spread.wgsl`, shared with the glows). At high spread most of the blur saturates toward opaque; the fade keeps the curve from lifting the blur's faint outer tail, so the edge still follows the Gaussian's round falloff and stays soft instead of filling out to the kernel's square support.
 - **Opacity**: 0 – 100% in the UI, stored 0 – 1.
 
 Final shadow alpha is `silhouette × color alpha × opacity`. Alpha is not editable from the panel, so the color alpha is whatever the layer was created with — **1**, so Opacity 100 gives a fully opaque shadow. `.lopsy` loading restores each layer's saved `dropShadow` object whole, so a project keeps whatever color alpha it was saved with.
@@ -1240,7 +1240,7 @@ Defaults: disabled, pale yellow (255, 255, 100) at full alpha, size 10, spread 0
 
 - **Color**: RGB from the swatch; stored alpha multiplies into the result.
 - **Size**: 0 – document-scaled maximum (base 100 px), drag capped at 200 px. Drives the Gaussian blur radius `ceil(size)`, **clamped to 63 px** like the shadow. Below radius 2 the blur is skipped entirely and the glow is a single pass.
-- **Spread**: same range, and the same `alpha^(1 − spread/100)` gamma curve as the shadow, not a radius.
+- **Spread**: same range, and the same spread curve as the shadow (`alpha^(1 − spread/100)`, faded in over the lowest 2% of alpha), not a radius. A small shape at high Spread therefore gets a round halo that fades out, not one that fills the blur's square support.
 - **Opacity**: 0 – 100% in the UI, stored 0 – 1.
 
 The blurred silhouette is masked by the inverse of the silhouette's alpha — the layer plus any outside/centre stroke — so the glow appears only outside that coverage, starting at the stroke's outer edge.

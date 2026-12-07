@@ -20,6 +20,8 @@ struct Params {
     // 1 = output raw alpha only (pre-blur extraction)
     u_rawAlpha: i32,
 }
+//#include effect_spread
+
 @group(0) @binding(0) var<uniform> params: Params;
 @group(0) @binding(1) var u_srcTex: texture_2d<f32>;
 @group(0) @binding(2) var u_srcTex_sampler: sampler;
@@ -40,15 +42,7 @@ fn fs_main(@location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {
         return vec4<f32>(0.0, 0.0, 0.0, alpha);
     }
 
-    if (params.u_spread > 0.5) {
-        let t = params.u_spread * 0.01;
-        let exponent = max(1.0 - t, 0.001);
-        if (alpha > 0.001) {
-            alpha = pow(alpha, exponent);
-        } else {
-            alpha = 0.0;
-        }
-    }
+    alpha = effectSpread(alpha, params.u_spread);
 
     if (params.u_knockout == 1) {
         let knockoutUV = (docPos - params.u_srcOffset) / params.u_srcSize;
