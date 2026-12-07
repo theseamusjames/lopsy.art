@@ -26,7 +26,12 @@ export type FileId = Id<'file'>;
  */
 export type FileProperties = Readonly<Record<string, string>>;
 
-export type StorageKind = 'google-drive' | 'local-folder' | 'browser' | 'memory';
+/**
+ * 'playground': the sample library at /playground (playground-adapter.ts),
+ * read-only photos fetched from the web with the visitor's changes kept in
+ * the browser.
+ */
+export type StorageKind = 'google-drive' | 'local-folder' | 'browser' | 'memory' | 'playground';
 
 export interface StoredFile {
   readonly id: FileId;
