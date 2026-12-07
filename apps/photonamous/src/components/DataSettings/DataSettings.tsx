@@ -86,6 +86,8 @@ export function DataSettings({ device, onDeviceChange }: DataSettingsProps) {
   const [keep, setKeep] = useState<KeepOriginals | null>(() => library.originals.keep());
   /** The library is in this browser already: there are no copies to keep or clear. */
   const keepsNothing = device?.cacheBytes === null;
+  // The playground: the site's photos, nothing to check in storage, and Start over in this section's place.
+  const isPlayground = library.session.adapter.kind === 'playground';
 
   const chooseKeep = (mode: KeepOriginals) => {
     setKeep(mode);
@@ -146,7 +148,12 @@ export function DataSettings({ device, onDeviceChange }: DataSettingsProps) {
   return (
     <>
       <SettingsSection title="Kept on this device">
-        {keepsNothing ? (
+        {isPlayground ? (
+          <p className={form.muted}>
+            The playground keeps your changes in this browser. Its photos are downloaded when you open them, and your browser keeps
+            them for a while.
+          </p>
+        ) : keepsNothing ? (
           <p className={form.muted}>This library is stored in this browser, so there is nothing extra to keep or clear.</p>
         ) : (
           <>
@@ -180,39 +187,48 @@ export function DataSettings({ device, onDeviceChange }: DataSettingsProps) {
         <PersistenceFacts />
       </SettingsSection>
 
-      <SettingsSection title="Library health">
-        <p className={form.muted}>Checks that every photo’s original is still in storage and unchanged.</p>
-        <Button ref={checkRef} size="sm" aria-disabled={checking || undefined} onClick={() => void check()}>
-          {checking ? 'Checking…' : 'Check library'}
-        </Button>
-        <div className={styles.reportRegion} role="status">
-          {report && (
-            <div className={styles.report}>
-              {describeHealth(report).map((line) => (
-                <p key={line}>{line}</p>
-              ))}
-              <div className={styles.actions}>
-                {report.trashed.length > 0 && (
-                  <Button size="sm" variant="primary" aria-disabled={checking || undefined} onClick={() => void restore()}>
-                    Restore {plural(report.trashed.length, 'original')} from the trash
-                  </Button>
-                )}
-                <LeftoverAction leftovers={report.leftovers} disabled={checking} onDone={() => void check()} />
-                {report.orphans.length > 0 && (
-                  <Button size="sm" variant="primary" onClick={addOrphans}>
-                    Add {plural(report.orphans.length, 'photo')} back to the library
-                  </Button>
-                )}
+      {isPlayground ? (
+        <SettingsSection title="Playground">
+          <p className={form.muted}>Deletes your changes to the sample photos from this browser and opens the playground as new.</p>
+          <Button size="sm" aria-haspopup="dialog" onClick={() => useUi.getState().openDialog('start-over')}>
+            Start over
+          </Button>
+        </SettingsSection>
+      ) : (
+        <SettingsSection title="Library health">
+          <p className={form.muted}>Checks that every photo’s original is still in storage and unchanged.</p>
+          <Button ref={checkRef} size="sm" aria-disabled={checking || undefined} onClick={() => void check()}>
+            {checking ? 'Checking…' : 'Check library'}
+          </Button>
+          <div className={styles.reportRegion} role="status">
+            {report && (
+              <div className={styles.report}>
+                {describeHealth(report).map((line) => (
+                  <p key={line}>{line}</p>
+                ))}
+                <div className={styles.actions}>
+                  {report.trashed.length > 0 && (
+                    <Button size="sm" variant="primary" aria-disabled={checking || undefined} onClick={() => void restore()}>
+                      Restore {plural(report.trashed.length, 'original')} from the trash
+                    </Button>
+                  )}
+                  <LeftoverAction leftovers={report.leftovers} disabled={checking} onDone={() => void check()} />
+                  {report.orphans.length > 0 && (
+                    <Button size="sm" variant="primary" onClick={addOrphans}>
+                      Add {plural(report.orphans.length, 'photo')} back to the library
+                    </Button>
+                  )}
+                </div>
               </div>
-            </div>
+            )}
+          </div>
+          {error && (
+            <p className={form.error} role="alert">
+              {error}
+            </p>
           )}
-        </div>
-        {error && (
-          <p className={form.error} role="alert">
-            {error}
-          </p>
-        )}
-      </SettingsSection>
+        </SettingsSection>
+      )}
     </>
   );
 }
