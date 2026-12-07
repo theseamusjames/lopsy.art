@@ -26,6 +26,7 @@ import styles from './EditSlot.module.css';
 import { isDevelopable } from '../../library/develop-source';
 import { waitOriginalDelay } from '../original-delay';
 import { useWriteRefusal } from '../use-write-refusal';
+import { trackPlaygroundEdit } from '../playground/playground-events';
 
 const NO_VERSIONS: readonly Version[] = [];
 
@@ -98,11 +99,22 @@ export function EditSlot({ assetId, versionId, onClose }: EditSlotProps) {
     [library],
   );
 
+  // The playground counts a photo's first edit (usage statistics, app/playground/playground-events.ts).
+  const isPlayground = session.adapter.kind === 'playground';
   const onEdit = useCallback(
-    (changes: RecipeValues, label: string) => session.editRecipe(versionId, changes, label),
-    [session, versionId],
+    (changes: RecipeValues, label: string) => {
+      if (isPlayground) trackPlaygroundEdit(versionId);
+      return session.editRecipe(versionId, changes, label);
+    },
+    [session, versionId, isPlayground],
   );
-  const onSetRecipe = useCallback((recipe: Recipe, label: string) => session.setRecipe(versionId, recipe, label), [session, versionId]);
+  const onSetRecipe = useCallback(
+    (recipe: Recipe, label: string) => {
+      if (isPlayground) trackPlaygroundEdit(versionId);
+      return session.setRecipe(versionId, recipe, label);
+    },
+    [session, versionId, isPlayground],
+  );
   const onUndo = useCallback(() => void session.undo(versionId), [session, versionId]);
   const onRedo = useCallback(() => void session.redo(versionId), [session, versionId]);
   const onGoTo = useCallback((stepId: string | null) => void session.goTo(versionId, stepId), [session, versionId]);
