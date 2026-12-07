@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Download, Keyboard, LoaderCircle, LogOut, Settings, TriangleAlert } from 'lucide-react';
+import { Download, Keyboard, LoaderCircle, LogOut, Monitor, Settings, TriangleAlert } from 'lucide-react';
 import { useSyncStatus } from '../../app/hooks';
 import { reconnect, signInWords, useReconnecting, useSignInState } from '../../app/reconnect';
 import { Cloud02 } from '../../icons/Cloud02';
@@ -19,6 +19,9 @@ import { ShortcutHelp } from '../ShortcutHelp/ShortcutHelp';
 import { Wordmark } from '../Wordmark/Wordmark';
 import { describeSync } from '../SyncPanel/sync-words';
 import { describeWhere } from './where-words';
+import { PlaygroundPanel } from '../PlaygroundPanel/PlaygroundPanel';
+import { playgroundKept } from '../../app/playground/use-playground';
+import { isPlaygroundConnection } from '../../app/store';
 import styles from './Header.module.css';
 
 export function Header() {
@@ -59,6 +62,11 @@ export function Header() {
 
   if (!connection) return null;
   const where = describeWhere(connection.session.adapter.kind, connection.accountLabel);
+  // The playground: sample photos, its changes kept in this browser, no account (app/playground).
+  const isPlayground = isPlaygroundConnection(connection);
+  const kept = isPlayground && playgroundKept();
+  const askOwnPhotos = (from: 'note' | 'import') => useUi.getState().askOwnPhotos(from);
+  const askStartOver = () => openDialog('start-over');
 
   const icon =
     status.state === 'syncing' ? (
@@ -88,7 +96,34 @@ export function Header() {
   const needsReconnect = status.state === 'paused' || signIn !== 'ok';
   const isDrive = connection.session.adapter.kind === 'google-drive';
 
-  const syncControl = (
+  // The playground saves to no Drive: its button says where its changes are, and opens what the playground is.
+  const playgroundControl = (
+    <div className={styles.anchor}>
+      <button
+        ref={syncButton}
+        type="button"
+        className={styles.sync}
+        onClick={() => setPopover(popover === 'sync' ? null : 'sync')}
+        aria-haspopup="dialog"
+        aria-expanded={popover === 'sync'}
+        title={kept ? 'Your changes are kept in this browser' : 'Your changes last until you close this tab'}
+      >
+        <Monitor size={16} />
+        <span className={styles.syncText}>{isMobile ? 'Playground' : kept ? 'Kept in this browser' : 'Kept in this tab'}</span>
+      </button>
+      {popover === 'sync' && (
+        <Popover onClose={closePopover} label="Playground">
+          <PlaygroundPanel
+            kept={kept}
+            onOwnPhotos={() => askOwnPhotos('note')}
+            onStartOver={askStartOver}
+          />
+        </Popover>
+      )}
+    </div>
+  );
+
+  const syncControl = isPlayground ? playgroundControl : (
     <div className={styles.anchor}>
       <button
         ref={syncButton}
@@ -161,6 +196,7 @@ export function Header() {
             onExport={() => openDialog('export')}
             onSettings={() => openDialog('settings')}
             onCloseLibrary={() => void signOut()}
+            playground={isPlayground ? { onOwnPhotos: () => askOwnPhotos('import'), onStartOver: askStartOver } : undefined}
           />
         </div>
       </header>
@@ -172,8 +208,13 @@ export function Header() {
       <div className={styles.identity}>
         <Wordmark size="header" />
         <span className={styles.where} title={where}>
-          {where}
+          {isPlayground ? 'Playground: sample photos' : where}
         </span>
+        {isPlayground && (
+          <Button variant="link" size="sm" className={styles.ownPhotos} aria-haspopup="dialog" onClick={() => askOwnPhotos('note')}>
+            Use your own photos
+          </Button>
+        )}
       </div>
 
       <div className={styles.actions}>
@@ -230,12 +271,15 @@ export function Header() {
           aria-expanded={dialog === 'settings'}
           onClick={() => openDialog('settings')}
         />
-        <IconButton
-          label="Close this library"
-          icon={<LogOut size={16} />}
-          disabled={leaving}
-          onClick={() => void signOut()}
-        />
+        {/* The playground has no account to leave: its way out is Use your own photos. */}
+        {!isPlayground && (
+          <IconButton
+            label="Close this library"
+            icon={<LogOut size={16} />}
+            disabled={leaving}
+            onClick={() => void signOut()}
+          />
+        )}
       </div>
     </header>
   );

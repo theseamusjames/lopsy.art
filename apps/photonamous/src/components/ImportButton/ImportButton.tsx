@@ -5,10 +5,26 @@ import { Button } from '@lopsy/ui/Button';
 import { useMenuKeys } from '@lopsy/ui/a11y/use-menu-keys';
 import { Menu, MenuItem } from '@lopsy/ui/Menu';
 import { useImportActions } from './use-import-actions';
+import { useUi } from '../../app/store';
+import { useIsPlayground } from '../../app/playground/is-playground';
 import styles from './ImportButton.module.css';
 
-/** Import photos: pick files, or a whole folder. */
+/** Import photos: pick files, or a whole folder. In the playground, the way to use your own photos. */
 export function ImportButton({ variant = 'primary' }: { variant?: 'primary' | 'secondary' }) {
+  const isPlayground = useIsPlayground();
+  const askOwnPhotos = useUi((s) => s.askOwnPhotos);
+  if (isPlayground) {
+    return (
+      <Button variant={variant} aria-haspopup="dialog" onClick={() => askOwnPhotos('import')}>
+        <Upload size={14} />
+        Import photos
+      </Button>
+    );
+  }
+  return <ImportMenu variant={variant} />;
+}
+
+function ImportMenu({ variant }: { readonly variant: 'primary' | 'secondary' }) {
   const [open, setOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const close = useCallback(() => setOpen(false), []);

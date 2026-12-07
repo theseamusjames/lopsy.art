@@ -161,3 +161,8 @@
   max-height: calc(100% - var(--ph-header-height) - var(--space-4));
   overflow-y: auto;
 }
+
+/** The playground's way to your own photos, beside its name: on the same line as the words. */
+.ownPhotos {
+  flex-shrink: 0;
+}
