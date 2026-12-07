@@ -64,7 +64,11 @@ export function strokeSilhouetteReach(stroke: StrokeEffect): number {
   return Math.floor(reach);
 }
 
-/** `alpha^(1 − spread/100)`, as the shadow and glow shaders apply it. */
+/**
+ * `alpha^(1 − spread/100)`, as the shadow and glow shaders apply it. The
+ * shaders also fade the curve in below 2% alpha, which a ratio of two edge
+ * alphas does not see.
+ */
 function spreadExponent(spread: number): number {
   return spread > 0.5 ? Math.max(1 - spread * 0.01, 0.001) : 1;
 }

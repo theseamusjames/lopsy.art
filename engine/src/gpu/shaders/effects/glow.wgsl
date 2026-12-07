@@ -21,6 +21,8 @@ struct Params {
     u_origOffset: vec2<f32>,
     u_origSize: vec2<f32>,
 }
+//#include effect_spread
+
 @group(0) @binding(0) var<uniform> params: Params;
 @group(0) @binding(1) var u_srcTex: texture_2d<f32>;
 @group(0) @binding(2) var u_srcTex_sampler: sampler;
@@ -58,16 +60,7 @@ fn fs_main(@location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {
     // Post-blur or no-blur path: apply spread, masking, color
     var blurredAlpha = srcAlphaAt(layerUV);
 
-    // Apply spread as a gamma curve (same approach as shadow spread)
-    if (params.u_spread > 0.5) {
-        let t = params.u_spread * 0.01;
-        let exponent = max(1.0 - t, 0.001);
-        if (blurredAlpha > 0.001) {
-            blurredAlpha = pow(blurredAlpha, exponent);
-        } else {
-            blurredAlpha = 0.0;
-        }
-    }
+    blurredAlpha = effectSpread(blurredAlpha, params.u_spread);
 
     // Get original layer alpha for masking
     var srcA: f32;

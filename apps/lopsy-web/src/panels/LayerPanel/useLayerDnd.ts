@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Layer } from '../../types';
 import type { LayerDropTarget } from '../../app/store/actions/drop-layer';
 import { isGroupLayer, canMoveToGroup, findParentGroup, getDescendantIds } from '../../layers/group-utils';
@@ -222,17 +222,27 @@ export function useLayerDnd({
   const [editingOpacityId, setEditingOpacityId] = useState<string | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
   const dragRef = useRef<DragState | null>(null);
+  /** Ends the drag in progress without dropping; null when there is none. */
+  const cancelDragRef = useRef<(() => void) | null>(null);
+
+  useEffect(() => () => cancelDragRef.current?.(), []);
 
   const handleGripDown = useCallback((e: React.PointerEvent, ri: number) => {
     e.preventDefault();
     e.stopPropagation();
+    // A drag whose release never arrived must not live on beside this one:
+    // its handlers would keep targeting from their own pointer and lists
+    // and write into this drag's slot (#1999).
+    cancelDragRef.current?.();
     const draggedEntry = displayList[ri];
     if (!draggedEntry) return;
     const draggedLayer = draggedEntry.layer;
     const startX = e.clientX;
+    const pointerId = e.pointerId;
     const current = currentDropTarget(layers, layerOrder, draggedLayer.id);
 
-    dragRef.current = { slot: null, gap: null, intoGroup: null };
+    const drag: DragState = { slot: null, gap: null, intoGroup: null };
+    dragRef.current = drag;
     setDragIndex(ri);
     setDropGap(null);
     setDropDepth(null);
@@ -243,14 +253,24 @@ export function useLayerDnd({
 
     const updateTarget = () => {
       const list = listRef.current;
-      const drag = dragRef.current;
-      if (!list || !drag) return;
+      if (!list || dragRef.current !== drag) return;
       // Rows scrolled out of view still have client rects above or below
       // the list; clamping keeps a pointer outside the list from
       // targeting a row the user cannot see.
       const listRect = list.getBoundingClientRect();
       const y = Math.min(Math.max(pointer.y, listRect.top), listRect.bottom - 1);
       const rows = Array.from(list.querySelectorAll(`.${styles.itemWrapper}`));
+      // The gap indexes displayList, so it means nothing when the rendered
+      // rows are another list's.
+      if (rows.length !== displayList.length) {
+        drag.slot = null;
+        drag.gap = null;
+        drag.intoGroup = null;
+        setDropGap(null);
+        setDropDepth(null);
+        setDropIntoGroup(null);
+        return;
+      }
       const rowHit = pickRowAt(rows, y, (i) => {
         const entry = displayList[i];
         return !!entry && isGroupLayer(entry.layer) && canMoveToGroup(layers, draggedLayer.id, entry.layer.id);
@@ -288,7 +308,7 @@ export function useLayerDnd({
     const autoScroll = () => {
       scrollFrame = null;
       const list = listRef.current;
-      if (!list || !dragRef.current) return;
+      if (!list || dragRef.current !== drag) return;
       const rect = list.getBoundingClientRect();
       const rowRects = Array.from(list.querySelectorAll(`.${styles.itemWrapper}`), (row) => row.getBoundingClientRect());
       const clips = edgeClips(rowRects, rect.top, rect.bottom);
@@ -301,6 +321,7 @@ export function useLayerDnd({
     };
 
     const onMove = (ev: PointerEvent) => {
+      if (ev.pointerId !== pointerId) return;
       pointer.x = ev.clientX;
       pointer.y = ev.clientY;
       updateTarget();
@@ -309,24 +330,50 @@ export function useLayerDnd({
 
     const scrollTarget = listRef.current;
 
-    const onUp = () => {
-      document.removeEventListener('pointermove', onMove);
-      document.removeEventListener('pointerup', onUp);
+    const finish = (shouldDrop: boolean) => {
+      window.removeEventListener('pointermove', onMove, true);
+      window.removeEventListener('pointerup', onUp, true);
+      window.removeEventListener('pointercancel', onCancel, true);
+      window.removeEventListener('keydown', onKey, true);
+      window.removeEventListener('blur', onBlur);
       scrollTarget?.removeEventListener('scroll', updateTarget);
       if (scrollFrame !== null) cancelAnimationFrame(scrollFrame);
       scrollFrame = null;
-      const drag = dragRef.current;
+      if (cancelDragRef.current === cancel) cancelDragRef.current = null;
+      if (dragRef.current !== drag) return;
       dragRef.current = null;
       setDragIndex(null);
       setDropGap(null);
       setDropDepth(null);
       setDropIntoGroup(null);
-      if (!drag?.slot) return;
+      if (!shouldDrop || !drag.slot) return;
       onDropLayer(draggedLayer.id, drag.slot.target);
     };
+    const cancel = () => finish(false);
+    function onUp(ev: PointerEvent) {
+      if (ev.pointerId === pointerId) finish(true);
+    }
+    function onCancel(ev: PointerEvent) {
+      if (ev.pointerId === pointerId) cancel();
+    }
+    function onKey(ev: KeyboardEvent) {
+      if (ev.key !== 'Escape') return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      cancel();
+    }
+    function onBlur() {
+      cancel();
+    }
 
-    document.addEventListener('pointermove', onMove);
-    document.addEventListener('pointerup', onUp);
+    cancelDragRef.current = cancel;
+    // Capture phase on the window: a release over an element that stops
+    // the event's propagation still ends the drag.
+    window.addEventListener('pointermove', onMove, true);
+    window.addEventListener('pointerup', onUp, true);
+    window.addEventListener('pointercancel', onCancel, true);
+    window.addEventListener('keydown', onKey, true);
+    window.addEventListener('blur', onBlur);
     scrollTarget?.addEventListener('scroll', updateTarget);
   }, [layers, layerOrder, displayList, onDropLayer]);
 
