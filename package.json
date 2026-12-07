@@ -23,6 +23,7 @@
     "build": "pnpm --filter lopsy-web run build",
     "build:photos": "pnpm --filter photonamous run build",
     "serve:photos": "node scripts/serve-site.mjs --dir apps/photonamous/dist",
+    "playground:photos": "node apps/photonamous/scripts/playground-set.mjs",
     "preview": "pnpm --filter lopsy-web run preview",
     "test": "pnpm --filter lopsy-web run test",
     "test:ui": "pnpm --filter @lopsy/ui run test",
