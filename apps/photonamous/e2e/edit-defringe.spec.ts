@@ -39,7 +39,8 @@ async function openFringes(page: Page): Promise<void> {
   await openPictures(
     page,
     [
-      { color: '#121212', x: 0, y: 0, width: 1, height: 1 },
+      // Dark, but clear of the view's #111111 surround, so photoBox finds the photo's edges.
+      { color: '#303030', x: 0, y: 0, width: 1, height: 1 },
       { color: '#ffffff', x: 0, y: 0, width: 1, height: EDGE / H },
       // The green rim on the bright side, the purple one on the dark side.
       { color: '#b8f0c0', x: 0, y: (EDGE - RIM) / H, width: 1, height: RIM / H },
