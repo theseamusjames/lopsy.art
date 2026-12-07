@@ -75,7 +75,7 @@ function slug(text: string): string {
 }
 
 /** The IndexedDB database holding one storage's library state: `photonamous:<kind>:<account id or folder name>`. */
-export function libraryStoreName(kind: StorageChoice, owner: string): string {
+export function libraryStoreName(kind: StorageChoice | 'playground', owner: string): string {
   return `photonamous:${kind}:${slug(owner)}`;
 }
 

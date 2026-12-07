@@ -47,6 +47,8 @@ interface StartScreenProps {
   /** Whether the page has learnt yet if there is a library to reopen (`offer`): until then the film waits. */
   offerKnown?: boolean;
   onTakeOver: (kind: StorageChoice) => void;
+  /** Open on the steps and Continue with Google: the page the playground's Connect Google Drive goes to (`/?connect`). */
+  opensSteps?: boolean;
 }
 
 function reopenWords(offer: ReconnectOffer): string {
@@ -73,13 +75,13 @@ function reopenIcon(kind: StorageChoice): ReactNode {
  * been here before gets their library back in one press. On a narrow
  * window the two stack.
  */
-export function StartScreen({ choices, offer, connecting, error, onChoose, onReconnect, busyKind, onTakeOver, receiving, offerKnown = true }: StartScreenProps) {
+export function StartScreen({ choices, offer, connecting, error, onChoose, onReconnect, busyKind, onTakeOver, receiving, offerKnown = true, opensSteps = false }: StartScreenProps) {
   const hasDrive = choices.includes('google-drive');
   const local = choices.filter((kind) => kind !== 'google-drive');
   const isBusy = connecting !== null;
   const reopening = offer !== null && !busyKind ? offer : null;
   const returningToDrive = reopening?.kind === 'google-drive';
-  const [isStarting, setIsStarting] = useState(false);
+  const [isStarting, setIsStarting] = useState(opensSteps);
   /** The steps are open: they say what went wrong, under their own button. */
   const showsSteps = isStarting && hasDrive;
 

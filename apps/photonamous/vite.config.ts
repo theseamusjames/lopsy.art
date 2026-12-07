@@ -2,6 +2,7 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { resolve } from 'path';
 import { serviceWorkerPlugin } from './scripts/vite-plugin-service-worker';
+import { playgroundFilesPlugin } from './scripts/vite-plugin-playground-files';
 // By path, not by name: Vite's config loader leaves a package's import to
 // Node, which cannot load its TypeScript, and bundles only relative ones.
 import { ENGINE_WEB_ROOT, hasWgpuBuild, parseRenderer, rendererPlugin } from '../../packages/engine-web/vite/vite-plugin-renderer';
@@ -43,7 +44,13 @@ const DOCUMENT_PAGES = ['privacy', 'terms'];
  * on WebGPU).
  */
 export default defineConfig({
-  plugins: [renderer, react(), serviceWorkerPlugin({ documentPages: DOCUMENT_PAGES })],
+  plugins: [
+    renderer,
+    react(),
+    serviceWorkerPlugin({ documentPages: DOCUMENT_PAGES }),
+    // The playground's stand-in set, in development only (git-ignored; scripts/playground-set.mjs makes it).
+    playgroundFilesPlugin({ dir: resolve(__dirname, 'playground-files'), path: '/playground-files' }),
+  ],
   worker: {
     format: 'es',
   },

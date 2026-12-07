@@ -15,6 +15,8 @@ import { dismissToast, showErrorToast, showToast } from './toasts';
 import { track } from './track';
 import { downloadBlob } from './download';
 import { isMobileNow } from './mobile';
+import { PlaygroundBackend } from './playground/playground-backend';
+import { isPlaygroundPage, playgroundManifestUrl } from './playground/route';
 
 export type BackendName = 'real' | 'fake';
 
@@ -71,8 +73,16 @@ export function pageHost(): BackendHost {
 }
 
 export function getBackend(): PhotosBackend {
-  backend ??= new RealBackend(pageHost());
+  backend ??= isPlaygroundPage() ? getPlaygroundBackend() : new RealBackend(pageHost());
   return backend;
+}
+
+let playground: PlaygroundBackend | null = null;
+
+/** The playground's backend (/playground): the sample photos, with no account. One per page load. */
+export function getPlaygroundBackend(): PlaygroundBackend {
+  playground ??= new PlaygroundBackend(pageHost(), playgroundManifestUrl(import.meta.env, location.origin));
+  return playground;
 }
 
 /**

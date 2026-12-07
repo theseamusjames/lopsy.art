@@ -14,12 +14,31 @@ import { AppStatusBar } from './components/AppStatusBar/AppStatusBar';
 import { refreshInterruptedImport } from './app/interrupted-refresh';
 import { startImportJob } from './app/import-job';
 import { messageOf } from '@lopsy/photos-core/core/message-of';
+import { isPlaygroundPage } from './app/playground/route';
+import { openPlayground } from './app/playground/open-playground';
+import { NoPlaygroundError } from './app/playground/playground-backend';
+import { PlaygroundEntry, type PlaygroundEntryState } from './components/PlaygroundEntry/PlaygroundEntry';
 import styles from './App.module.css';
 
 const EditSlot = lazyNamed(loadEditSlot);
 
 /** The browser's own storage reopens by itself once per page load; after "Close" it waits for a click. */
 let autoOpenTried = false;
+
+/** /playground: the sample library, opened without an account (app/playground). Fixed for the page load. */
+const isPlayground = isPlaygroundPage();
+
+/**
+ * `/?connect`, where the playground's "Connect Google Drive" goes: the
+ * start screen opens on its steps and Continue with Google. Read once, and
+ * taken out of the address so a reload is the plain start screen.
+ */
+const opensSteps = !isPlayground && typeof location !== 'undefined' && new URLSearchParams(location.search).has('connect');
+if (opensSteps) {
+  const url = new URL(location.href);
+  url.searchParams.delete('connect');
+  history.replaceState(history.state, '', `${url.pathname}${url.search}${url.hash}`);
+}
 
 export function App() {
   const connection = useUi((s) => s.connection);
@@ -37,6 +56,24 @@ export function App() {
   const [offer, setOffer] = useState<ReconnectOffer | null>(null);
   const [offerKnown, setOfferKnown] = useState(false);
   const [busyKind, setBusyKind] = useState<StorageChoice | null>(null);
+  const [playground, setPlayground] = useState<PlaygroundEntryState>({ kind: 'opening' });
+
+  const enterPlayground = useCallback((takeOver: boolean) => {
+    setPlayground({ kind: 'opening' });
+    openPlayground({ takeOver }).catch((error: unknown) => {
+      if (error instanceof LibraryBusyError) return setPlayground({ kind: 'busy' });
+      if (error instanceof NoPlaygroundError) return setPlayground({ kind: 'none' });
+      console.warn('Could not open the playground', error);
+      setPlayground({ kind: 'error', message: messageOf(error) });
+    });
+  }, []);
+
+  // The playground opens by itself, once per page load: there is nothing to choose.
+  useEffect(() => {
+    if (!isPlayground || autoOpenTried) return;
+    autoOpenTried = true;
+    enterPlayground(false);
+  }, [enterPlayground]);
 
   const choose = useCallback((kind: StorageChoice, options?: ConnectOptions) => {
     // Once a library has been opened on this page, closing it must not reopen it by itself.
@@ -78,7 +115,7 @@ export function App() {
   }, [connection]);
 
   useEffect(() => {
-    if (connection) return;
+    if (connection || isPlayground) return;
     document.title = 'Photonamous';
     let live = true;
     getBackend()
@@ -100,6 +137,15 @@ export function App() {
     };
   }, [connection, choose]);
 
+  if (!connection && isPlayground) {
+    return (
+      <>
+        <PlaygroundEntry state={playground} onRetry={() => enterPlayground(false)} onTakeOver={() => enterPlayground(true)} />
+        <Toasts />
+      </>
+    );
+  }
+
   if (!connection) {
     return (
       <>
@@ -114,6 +160,7 @@ export function App() {
         error={connectError}
         onChoose={(kind) => choose(kind)}
         onReconnect={(o) => choose(o.kind, { reconnect: true })}
+        opensSteps={opensSteps}
       />
       <Toasts />
       </>

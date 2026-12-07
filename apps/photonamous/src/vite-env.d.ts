@@ -11,6 +11,8 @@ interface ImportMetaEnv {
   readonly VITE_LOCAL_LIBRARIES?: string;
   /** Lopsy's URL, for handoffs. Defaults to http://localhost:5173/ in development and https://lopsy.art/ in a build. */
   readonly VITE_LOPSY_URL?: string;
+  /** The playground's manifest (scripts/playground-set.mjs). Without it a production build has no playground; development serves the stand-in set. */
+  readonly VITE_PLAYGROUND_MANIFEST_URL?: string;
 }
 
 interface ImportMeta {

@@ -9,7 +9,7 @@ import type { FileId, StorageAdapter, StorageQuota } from '@lopsy/photos-core/st
 import { isHdrFormat, type ExportSettings } from '@lopsy/photos-core/export/settings';
 import { type ExportProgress as CoreProgress, type ExportResult } from '@lopsy/photos-core/export/types';
 import { openLibrary } from '@lopsy/photos-core/library/session';
-import { IndexedDbLocalStore } from '@lopsy/photos-core/library/local-store';
+import { IndexedDbLocalStore, type LocalStore } from '@lopsy/photos-core/library/local-store';
 import { openBrowserStorage, openPickedFolder } from '@lopsy/photos-core/storage/local-folder-adapter';
 import { GoogleDriveAdapter } from '@lopsy/photos-core/storage/google-drive/drive-adapter';
 import { IndexedDbUploadSessionStore } from '@lopsy/photos-core/storage/google-drive/upload-sessions';
@@ -93,7 +93,7 @@ import { downloadSidecars, type SidecarDownload } from '../sidecar-download';
 
 /** What a session needs beyond the LibrarySession itself. */
 interface SessionExtras {
-  readonly kind: StorageChoice;
+  readonly kind: SessionKind;
   /** The unguarded session, for repair (setOriginalStatus). */
   readonly raw: PhotosLibrarySession;
   /** Drive's ID for the Google account, the folder name or 'opfs'; and what the storage is called. */
@@ -144,8 +144,9 @@ const JOBS_STOP_MS = 3_000;
  * folders (or a copy of one, whose file ids repeat) never share cached
  * previews. Null for the browser's own storage, which needs no cache.
  */
-export function cacheAccountId(kind: StorageChoice, owner: string, rootId: string | null = null): string | null {
-  if (kind === 'browser') return null;
+export function cacheAccountId(kind: SessionKind, owner: string, rootId: string | null = null): string | null {
+  // The browser's own storage needs no cache; the playground's originals are kept by the browser's HTTP cache alone.
+  if (kind === 'browser' || kind === 'playground') return null;
   if (kind === 'local-folder') {
     if (rootId === null) return null;
     const id = `local-${rootId.replace(/[^A-Za-z0-9_-]/g, '_')}`;
@@ -177,14 +178,25 @@ async function optional<T>(open: () => Promise<T>): Promise<T | null> {
   }
 }
 
-interface Opened {
+/** The libraries this backend opens: the start screen's choices, and the playground (app/playground). */
+export type SessionKind = StorageChoice | 'playground';
+
+/** How `openWith` opens a library. */
+export interface OpenPolicy {
+  /** Take the library over from another tab that has it open. */
+  readonly takeOver: boolean;
+  /** Remember it as the last library, for the start screen to offer again. */
+  readonly remember: boolean;
+}
+
+export interface Opened {
   readonly adapter: StorageAdapter;
   /** Whose library it is, for the local database's name. */
   readonly owner: string;
   readonly label: string;
   readonly tokenSource: GoogleTokenSource | null;
   /** The device's copy of the library, when it was already opened to decide how to open (a remembered Drive library). */
-  readonly store?: IndexedDbLocalStore;
+  readonly store?: LocalStore;
   /** A sign-in started from the same click while the library opens from the device; sync goes on once it gives a token. */
   readonly signingIn?: Promise<unknown>;
 }
@@ -235,7 +247,7 @@ function messageOf(error: unknown): string {
 export class RealBackend implements PhotosBackend {
   private readonly extras = new WeakMap<LibrarySession, SessionExtras>();
   /** Storage opened for a library another tab holds, kept so "Use it here" needs no second sign-in. */
-  private busy: { readonly kind: StorageChoice; readonly opened: Opened } | null = null;
+  private busy: { readonly kind: SessionKind; readonly opened: Opened } | null = null;
   /**
    * A library's renderer: the engine on its own hidden canvas (made when
    * first used, let go when idle), reading `session`'s originals and no
@@ -353,13 +365,28 @@ export class RealBackend implements PhotosBackend {
     const reuse = options.takeOver === true && this.busy?.kind === kind ? this.busy.opened : null;
     this.busy = null;
     const opened = reuse ?? (await this.openStorage(kind, options.reconnect === true));
+    return this.openWith(kind, opened, { takeOver: options.takeOver === true, remember: true });
+  }
+
+  /** Storage opened for a library another tab holds (`LibraryBusyError`), kept for "Use it here"; null when none. */
+  protected busyStorage(kind: SessionKind): Opened | null {
+    return this.busy?.kind === kind ? this.busy.opened : null;
+  }
+
+  /**
+   * Opens the library in storage already opened, with everything the app
+   * keeps beside it. `remember: false` leaves the start screen's memory of
+   * the last library alone (the playground).
+   */
+  protected async openWith(kind: SessionKind, opened: Opened, policy: OpenPolicy): Promise<Connection> {
+    this.busy = null;
     let rawSession: PhotosLibrarySession;
     try {
       rawSession = await openLibrary({
         adapter: opened.adapter,
         store: opened.store ?? new IndexedDbLocalStore(libraryStoreName(kind, opened.owner)),
         deviceName: describeDevice(navigator.userAgent),
-        takeOver: options.takeOver === true,
+        takeOver: policy.takeOver,
       });
     } catch (error) {
       if (error instanceof LibraryBusyError) this.busy = { kind, opened };
@@ -379,10 +406,12 @@ export class RealBackend implements PhotosBackend {
     const session = guardSession(recordEdits(library, editedHere), (message) => this.host.notify({ message, tone: 'error' }));
     const rootId = kind === 'local-folder' ? await opened.adapter.getRoot().then((r) => r.id, () => null) : null;
     const accountId = cacheAccountId(kind, opened.owner, rootId);
+    // A library nothing is imported into (the playground) has no staging or import queue.
+    const imports = kind !== 'playground';
     const [caches, staging, queue] = await Promise.all([
       accountId === null ? null : this.openCaches(accountId),
-      optional(() => OpfsStagingStore.open(session.libraryId)),
-      optional(() => IndexedDbImportQueueStore.open()),
+      imports ? optional(() => OpfsStagingStore.open(session.libraryId)) : null,
+      imports ? optional(() => IndexedDbImportQueueStore.open()) : null,
     ]);
     const stopRenewing = opened.tokenSource ? renewOnClicks(opened.tokenSource) : null;
     const moves = this.startFileMoves(library);
@@ -429,7 +458,7 @@ export class RealBackend implements PhotosBackend {
     });
     if (kind === 'google-drive' && caches) void this.applyKeepOriginals(session, loadKeepOriginals()).catch(() => undefined);
     setPreviewSource(caches ? { read: (s, ref) => caches.previews.readPreview(s.adapter, ref.fileId) } : null);
-    saveLastConnection({ kind, label: opened.label, ...(kind === 'google-drive' ? { accountId: opened.owner } : {}) });
+    if (policy.remember && kind !== 'playground') saveLastConnection({ kind, label: opened.label, ...(kind === 'google-drive' ? { accountId: opened.owner } : {}) });
     // Edit in Lopsy renders through the registry: this library's renderer while it is open.
     const renderer = this.rendererOf(session);
     setExportRendererFactory(() => renderer);
@@ -444,7 +473,7 @@ export class RealBackend implements PhotosBackend {
         },
       );
     }
-    return { session, accountLabel: libraryLabel(kind, opened.label), library: libraryOf(this, session) };
+    return { session, accountLabel: kind === 'playground' ? opened.label : libraryLabel(kind, opened.label), library: libraryOf(this, session) };
   }
 
   /** The trash job for a library: carries on with what a closed tab left, guards leaving the page, and says what failed. */
@@ -798,7 +827,8 @@ export class RealBackend implements PhotosBackend {
       const read = () => caches.originals.readOriginal(extras.failFastAdapter, asset, options);
       return options.waitForSignIn === false ? read() : this.withSignIn(session, read, options.signal);
     }
-    return this.adapterFor(session, options).readContent(asset.fileId, options.signal ? { signal: options.signal } : {});
+    const { signal, onProgress } = options;
+    return this.adapterFor(session, options).readContent(asset.fileId, { ...(signal ? { signal } : {}), ...(onProgress ? { onProgress } : {}) });
   }
 
   /** The session's storage, or with `waitForSignIn: false` the one that does not wait for sign-in. */
