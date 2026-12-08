@@ -551,7 +551,7 @@ test.describe('window.lopsy on the editor', () => {
     await pickForeground(page, '#123456');
     await lopsyResult(page, { op: 'tool.set', tool: 'brush', options: { size: 77 } });
     expect((await docInfo(page)).foregroundColor).toBe('#123456');
-    // The document has unsaved changes, so the browser asks before the reload.
+    // Accept the browser's leave-page prompt, should the document count as unsaved.
     page.on('dialog', (dialog) => void dialog.accept());
 
     await page.reload();

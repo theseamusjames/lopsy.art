@@ -235,6 +235,8 @@ export interface EditorState {
   redoBy: (steps: number) => void;
   pushHistory: (label?: string, before?: import('./layer-gpu-capture').LayerHistoryBefore) => void;
   pushPrebuiltSnapshot: (snapshot: HistorySnapshot) => void;
+  /** Push the "New Document" row; it is not an edit, so the dirty flag stays as it was. */
+  pushBaselineHistory: () => void;
   /**
    * Record the deferred entry (a new text layer's "Add Text Layer") as the
    * edit's only row, with no row of its own after it (#1971).

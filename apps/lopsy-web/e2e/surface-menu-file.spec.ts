@@ -93,18 +93,27 @@ test.describe('File menu (characterization)', () => {
   // New
   // ---------------------------------------------------------------------------
 
-  test('D15: a freshly created document is already dirty, so New asks first; accepting opens "New Document"', async ({ page }) => {
-    // Pinned as-is: createDocument's "New Document" history push sets isDirty,
-    // so even an untouched new document triggers the unsaved-changes confirm.
-    expect(await isDirty(page)).toBe(true);
+  test('D15: a freshly created document is clean, so New opens "New Document" with no confirm', async ({ page }) => {
+    expect(await historyLabels(page)).toEqual(['New Document']);
+    expect(await isDirty(page)).toBe(false);
     const dialogs = watchDialogs(page, true);
 
     await clickMenu(page, 'File', 'New');
 
-    expect(dialogs.messages).toEqual([UNSAVED]);
-    expect(dialogs.types).toEqual(['confirm']);
+    expect(dialogs.messages).toEqual([]);
     expect(await openDialogNames(page)).toEqual(['New Document']);
     expect((await surfaceState(page)).modalKind).toBe('newDocument');
+  });
+
+  test('D15: Open Project... on a freshly created document opens the chooser with no confirm', async ({ page }) => {
+    expect(await isDirty(page)).toBe(false);
+    const dialogs = watchDialogs(page, false);
+    const chooser = page.waitForEvent('filechooser');
+
+    await clickMenu(page, 'File', 'Open Project...');
+
+    await chooser;
+    expect(dialogs.messages).toEqual([]);
   });
 
   test('D15: New on a clean (saved) document opens "New Document" with no confirm; Cancel leaves the document', async ({ page }) => {
@@ -167,8 +176,7 @@ test.describe('File menu (characterization)', () => {
     expect(s.activeLayerName).toBe('Layer 1');
     expect(s.selection.active).toBe(false);
     expect(await historyLabels(page)).toEqual(['New Document']);
-    // Pinned as-is: the new document starts dirty (see the first test).
-    expect(await isDirty(page)).toBe(true);
+    expect(await isDirty(page)).toBe(false);
     // The old red fill is gone; the white background is new.
     expect((await getPixelAt(page, 50, 40)).a).toBe(0);
     const bg = s.layers.find((l) => l.name === 'Background')!;
@@ -236,9 +244,9 @@ test.describe('File menu (characterization)', () => {
       (window as unknown as { __editorStore: { getState: () => { document: { name: string } } } }).__editorStore.getState().document.name,
     )).toBe('probe');
     // The opened image's history starts with a "New Document" row, and, as
-    // with a created document, it counts as dirty (pinned as-is).
+    // with a created document, it is clean.
     expect(await historyLabels(page)).toEqual(['New Document']);
-    expect(await isDirty(page)).toBe(true);
+    expect(await isDirty(page)).toBe(false);
     expect(await getPixelAt(page, 15, 12)).toEqual({ r: 0, g: 0, b: 255, a: 255 });
     expect(await getPixelAt(page, 50, 40)).toEqual({ r: 255, g: 255, b: 255, a: 255 });
     expect(await toasts(page)).toEqual([]);
@@ -301,8 +309,8 @@ test.describe('File menu (characterization)', () => {
       page.waitForEvent('filechooser'),
       clickMenu(page, 'File', 'Open Project...'),
     ]);
-    // The freshly created document counts as dirty, so it asks first.
-    expect(dialogs.messages).toEqual([UNSAVED]);
+    // The freshly created document is clean, so it asks nothing.
+    expect(dialogs.messages).toEqual([]);
     expect(await chooser.element().evaluate((el) => (el as HTMLInputElement).accept)).toBe('.lopsy');
     await chooser.setFiles({ name: 'roundtrip.lopsy', mimeType: 'application/octet-stream', buffer: bytes });
     await waitForNewDocument(page, blankId);
@@ -312,9 +320,9 @@ test.describe('File menu (characterization)', () => {
     expect(s.orderNames).toEqual(['Background', 'Layer 1', 'Layer 2', 'Project']);
     expect(s.layers.map((l) => l.type)).toEqual(saved.layers.map((l) => l.type));
     expect(s.activeLayerName).toBe('Layer 2');
-    // Pinned as-is: a just-opened project is dirty, like a created document.
+    // A just-opened project is clean, like a created document.
     expect(await historyLabels(page)).toEqual(['New Document']);
-    expect(await isDirty(page)).toBe(true);
+    expect(await isDirty(page)).toBe(false);
     const l1 = s.layers.find((l) => l.name === 'Layer 1')!.id;
     const l2 = s.layers.find((l) => l.name === 'Layer 2')!.id;
     // Layer ids survive the round trip.

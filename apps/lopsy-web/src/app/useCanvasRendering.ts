@@ -485,7 +485,7 @@ export function useCanvasRendering(
             baselinedDocVersion = currentDocVersion;
             const state = useEditorStore.getState();
             if (state.undoStack.length === 0) {
-              state.pushHistory('New Document');
+              state.pushBaselineHistory();
             }
           }
         }

@@ -47,6 +47,12 @@ export interface HistorySlice {
   pushHistory: (label?: string, before?: LayerHistoryBefore) => void;
   pushPrebuiltSnapshot: (snapshot: HistorySnapshot) => void;
   /**
+   * Push a document's first row, "New Document": the state undo returns to,
+   * not an edit, so it leaves the dirty flag as it was. A deferred entry
+   * recorded ahead of it is an edit and still raises the flag.
+   */
+  pushBaselineHistory: () => void;
+  /**
    * Record the deferred entry (a new text layer's "Add Text Layer") as the
    * edit's only row, with no row of its own after it (#1971).
    */
@@ -695,6 +701,12 @@ export const createHistorySlice: SliceCreator<HistorySlice> = (set, get) => ({
       isDirty: true,
       renderVersion: state.renderVersion + 1,
     });
+  },
+
+  pushBaselineHistory: () => {
+    const { isDirty: wasDirty, undoStack } = get();
+    get().pushHistory('New Document');
+    if (get().undoStack.length === undoStack.length + 1) set({ isDirty: wasDirty });
   },
 
   pushPrebuiltSnapshot: (snapshot: HistorySnapshot) => {
