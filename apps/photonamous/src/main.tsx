@@ -10,6 +10,7 @@ import { showToast } from './app/toasts';
 import { lopsyUrl } from './handoff/send-to-lopsy';
 import { installCharacterKeyGuard } from './shortcuts/character-keys';
 import { registerServiceWorker } from './sw/register';
+import { browserVisitHost, chooseFirstView } from './app/playground/first-visit';
 import './styles/index.css';
 
 /** Only a page Lopsy opened to grade one layer shows it; every other start leaves the Edit view's code unloaded. */
@@ -63,4 +64,5 @@ function start(): void {
 
 // The pop-up of Add from Google Drive, back from Google: it reports what was picked and closes. No app in it.
 if (isDrivePickReturn()) finishDrivePick();
-else start();
+// A browser's first visit to the front page opens the playground: decided, and the address replaced, before anything renders.
+else void chooseFirstView(browserVisitHost()).then(start, start);

@@ -1,6 +1,7 @@
 import { mkdirSync } from 'node:fs';
 import { clickFocusesButtons, expect, test, type Locator, type Page } from './test';
 import { axeViolations, type AxeViolation } from './axe';
+import { visitedOnly } from './visited';
 import { isChromium } from './gpu-args';
 import { generatedJpeg, importStrip, toast } from './library';
 import { maskPanel, newMask } from './masks';
@@ -25,7 +26,8 @@ const NAMES = ['a.jpg', 'b.jpg', 'c.jpg', 'd.jpg', 'e.jpg', 'f.jpg', 'g.jpg'];
 const SHOTS = 'test-results/mobile-layout';
 
 // From empty storage (the suite's own opens every Edit section): on a phone the sections start open by themselves.
-test.use({ actionTimeout: 15_000, storageState: { cookies: [], origins: [] } });
+// Empty storage but for the visit: the front page is the start screen, not a first visit's playground.
+test.use({ actionTimeout: 15_000, storageState: async ({ baseURL }, use) => use(visitedOnly(baseURL ?? '')) });
 
 interface Found extends AxeViolation {
   readonly state: string;
