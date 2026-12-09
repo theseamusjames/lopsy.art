@@ -5,6 +5,18 @@ import type { CameraInfo, ExposureInfo } from '@lopsy/photos-core/library/types'
 /** A file type as the Info panel names it: its extension in capitals, JPEG XL in words. */
 export { formatLabel as formatName } from '@lopsy/photos-core/library/formats';
 
+/**
+ * A moment the app recorded itself (an ISO time in UTC, such as when a
+ * photo was added), in this computer's time zone: '14 Nov 2026, 16:02'.
+ * Unlike a capture time, it is not a clock's reading to show as written.
+ */
+export function formatRecordedTime(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  const two = (n: number) => String(n).padStart(2, '0');
+  return formatCaptureTime(`${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}T${two(d.getHours())}:${two(d.getMinutes())}`);
+}
+
 /** '2026-11-14T16:02:11' -> '14 Nov 2026, 16:02'. The camera's clock time is shown as is, with no time zone change. */
 export function formatCaptureTime(value: string | null): string {
   if (value === null) return 'Unknown';

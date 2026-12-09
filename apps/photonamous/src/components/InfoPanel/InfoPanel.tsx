@@ -8,7 +8,7 @@ import { currentItems, currentTargets, setAlbumItems, setKeyword as setKeywordOn
 import { useWriteRefusal } from '../../app/use-write-refusal';
 import { LIMITS } from '@lopsy/photos-core/library/validate';
 import { formatBytes } from '../../import/import-summary';
-import { formatCamera, formatCaptureTime, formatDimensions, formatExposure, formatName } from '../../library/format';
+import { formatCamera, formatCaptureTime, formatDimensions, formatExposure, formatName, formatRecordedTime } from '../../library/format';
 import { albumItemIds, parseItem } from '../../library/items';
 import { Button } from '@lopsy/ui/Button';
 import { LabelPicker } from '../LabelPicker/LabelPicker';
@@ -85,7 +85,7 @@ export function InfoPanel() {
         ['Exposure', formatExposure(one.exposure)],
         ['Size', formatDimensions(one.width, one.height)],
         ['File', `${formatName(one.format)}, ${formatBytes(one.byteSize)}`],
-        ['Added', formatCaptureTime(one.importedAt.slice(0, 16))],
+        ['Added', formatRecordedTime(one.importedAt)],
       ]
     : [];
 
