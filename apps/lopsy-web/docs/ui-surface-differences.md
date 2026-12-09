@@ -346,7 +346,8 @@ document".
 
 - **File > New**: `ui.file.new`, which runs `startNewDocument()`: the
   unsaved-changes confirm, then the New Document dialog. A newly created
-  document is already dirty, so New asks first. The dialog's Create runs
+  or opened document is clean (its "New Document" row is not an edit), so
+  New asks only after an edit. The dialog's Create runs
   `createDocument(...)`; its Clipboard preset runs
   `pasteOrOpenBlob(blob, 'Copied File', true)`.
 - **New Document dialog before any document** (`useDocumentOpenHandlers.ts`):
@@ -357,8 +358,9 @@ document".
 differs between the two dialogs.
 
 **Pinned by**: `surface-menu-file.spec.ts` "D15: a freshly created
-document is already dirty, so New asks first; accepting opens "New
-Document"", "D15: New on a clean (saved) document opens "New Document"
+document is clean, so New opens "New Document" with no confirm", "D15:
+Open Project... on a freshly created document opens the chooser with no
+confirm", "D15: New on a clean (saved) document opens "New Document"
 with no confirm; Cancel leaves the document", "D15: New on a dirty
 document asks first; dismissing leaves the document and opens nothing".
 
