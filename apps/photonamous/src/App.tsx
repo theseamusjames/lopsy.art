@@ -30,11 +30,22 @@ let autoOpenTried = false;
  * start screen opens on its steps and Continue with Google. Read once, and
  * taken out of the address so a reload is the plain start screen.
  */
-const opensSteps = !isPlaygroundPage() && typeof location !== 'undefined' && new URLSearchParams(location.search).has('connect');
-if (opensSteps) {
-  const url = new URL(location.href);
-  url.searchParams.delete('connect');
-  history.replaceState(history.state, '', `${url.pathname}${url.search}${url.hash}`);
+let connectAsked: boolean | null = null;
+
+/**
+ * Read at the first render, not when this module loads: the first-visit
+ * rule (main.tsx, `chooseFirstView`) must still see `?connect`, or it
+ * would take the cleaned address for a first visit to the front page.
+ */
+function opensStepsOnce(): boolean {
+  if (connectAsked !== null) return connectAsked;
+  connectAsked = !isPlaygroundPage() && typeof location !== 'undefined' && new URLSearchParams(location.search).has('connect');
+  if (connectAsked) {
+    const url = new URL(location.href);
+    url.searchParams.delete('connect');
+    history.replaceState(history.state, '', `${url.pathname}${url.search}${url.hash}`);
+  }
+  return connectAsked;
 }
 
 export function App() {
@@ -160,7 +171,7 @@ export function App() {
         error={connectError}
         onChoose={(kind) => choose(kind)}
         onReconnect={(o) => choose(o.kind, { reconnect: true })}
-        opensSteps={opensSteps}
+        opensSteps={opensStepsOnce()}
         showsPlayground={isPlaygroundAvailable() && !isReceivePage(location.search)}
       />
       <Toasts />
