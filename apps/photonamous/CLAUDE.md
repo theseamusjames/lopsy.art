@@ -551,7 +551,12 @@ histogram's luminance bins.
   does there (`FEATURES.md`, "Playground"). The set is made by
   `scripts/playground-set.mjs` (`pnpm run playground:photos`), which
   reports personal metadata before anything is published; the dev server
-  serves its git-ignored output at `/playground-files/`.
+  serves its git-ignored output at `/playground-files/`, and production
+  reads `https://files.photonamous.com/playground/manifest.json`
+  (`VITE_PLAYGROUND_MANIFEST_URL`; the R2 bucket `photonamous-playground`,
+  `docs/photonamous-setup.md`). `e2e/playground.spec.ts` tests it on a set
+  of its own served through `page.route` (`e2e/playground.ts`), never the
+  checkout's `playground-files/`.
 - **The Privacy Policy is kept true.** `privacy.html` (served at
   `/privacy`) says what the app asks Google for, what it stores on the
   device and in Drive, and every party the page talks to. A change to any

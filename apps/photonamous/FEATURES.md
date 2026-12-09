@@ -140,8 +140,11 @@ is `docs/photonamous-spec.md`; running and setup are in
   `?photo=<id>` names; the filmstrip shows the set in the order it was
   chosen, and **Library** goes to the playground's own grid (ordered by
   "Date added", which is that order), where Single, Compare, filters,
-  ratings and everything else work as in any library. The path works on a
-  reload and as a shared link. A production build has a playground only
+  ratings and everything else work as in any library. The sidebar has no
+  Recent imports and no Imports list: the visitor imported nothing. The
+  path works on a reload and as a shared link; a reload opens the set's
+  first photo again (the app keeps no open photo across a reload, in any
+  library). A production build has a playground only
   when it is told where the set's manifest is
   (`VITE_PLAYGROUND_MANIFEST_URL`); without one the page says the
   playground is not set up. A development build serves a stand-in set from
@@ -158,8 +161,10 @@ is `docs/photonamous-spec.md`; running and setup are in
   file system and a database of its own (`photonamous:playground:sample`),
   so a reload keeps them; nothing is uploaded. A browser that cannot keep
   them (some private windows) keeps them for the tab, and the header says
-  "Kept in this tab". A new set keeps the visitor's changes to the photos
-  still in it. The playground never reads, lists or changes another
+  "Kept in this tab". A new set reaches a browser that holds the old one
+  at its next visit, with no Start over: photos it adds come in, in their
+  place in its order, photos it drops leave, and the visitor's changes to
+  the photos still in it stay. The playground never reads, lists or changes another
   library in the same browser, and never changes which library the start
   screen offers to reopen.
 - **The header** says "Playground: sample photos" beside the wordmark,
@@ -403,7 +408,8 @@ is `docs/photonamous-spec.md`; running and setup are in
   once something else has changed, the delete is no longer in ⌘Z's reach.
 - **Details panel** (I): rating, label, Drop, title, caption,
   keywords and the albums the photo is in, plus file and camera facts
-  (camera, lens, exposure, capture time, size). With several photos
+  (camera, lens, exposure, size; Taken as the camera's clock read, Added
+  in this computer's time zone). With several photos
   selected, changes apply to all of them. Beside the Single view it leaves
   out rating, label and Drop, which the bars around the photo have.
 

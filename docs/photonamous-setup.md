@@ -377,12 +377,19 @@ build (Pages refuses a file over 25 MiB, and a RAW is 20 to 85 MB): they
 sit in R2 behind a public domain, as Lopsy's tutorial projects do, and the
 build is told where their manifest is.
 
+| What | Value |
+|---|---|
+| Bucket | `photonamous-playground` |
+| Its public address | `https://files.photonamous.com` |
+| Prefix | `playground/` |
+| Manifest | `https://files.photonamous.com/playground/manifest.json` |
+
 1. **Make the set.** Put the originals in a folder. Their order is the
    order of `order.txt` in the folder (one file name a line), else their
    names'; the first opens first, so make it a JPEG or a small RAW. Then:
 
    ```bash
-   pnpm run playground:photos -- ~/Pictures/playground --bucket <bucket> --prefix playground
+   pnpm run playground:photos -- ~/Pictures/playground --bucket photonamous-playground --prefix playground
    ```
 
    It writes `apps/photonamous/playground-files/` (git-ignored): the
@@ -394,8 +401,9 @@ build is told where their manifest is.
    carry any; a JPEG original is written without them; **a RAW original is
    never rewritten**, so a RAW it lists still carries them: take it out, or
    strip it with a tool you trust, and run the command again.
-2. **The bucket.** An R2 bucket (or Lopsy's, under its own prefix) with a
-   public custom domain, and a CORS policy that lets the page read it:
+2. **The bucket** (once). `photonamous-playground`, with the custom
+   domain `files.photonamous.com`, and a CORS policy that lets the page
+   read it:
 
    ```json
    [{ "AllowedOrigins": ["https://photonamous.com"], "AllowedMethods": ["GET", "HEAD"],
@@ -405,17 +413,29 @@ build is told where their manifest is.
    with your own wrangler login). Each file's name holds its checksum, so
    it is uploaded with `Cache-Control: public, max-age=31536000, immutable`
    and the browser keeps it; the manifest goes last, with five minutes.
-4. **Point the build at it.** The repository variable
-   `PHOTONAMOUS_PLAYGROUND_MANIFEST_URL` = `https://<domain>/playground/manifest.json`,
-   and, in the same change, the domain added to `connect-src` in
+4. **Point the build at it** (once). The repository variable
+   `PHOTONAMOUS_PLAYGROUND_MANIFEST_URL` =
+   `https://files.photonamous.com/playground/manifest.json`, and, in the
+   same change, `https://files.photonamous.com` added to `connect-src` in
    `apps/photonamous/public/_headers` and to the Privacy Policy (a new
-   host is a new party the page talks to). Without the variable a
-   production build's `/playground` says it is not set up; without the
-   CSP entry the browser refuses the fetch.
+   host is a new party the page talks to). The page reads every file of
+   the set with `fetch` (the previews become `blob:` URLs, which `img-src`
+   allows already), so `connect-src` is the only directive that needs it.
+   Without the variable a production build's `/playground` says it is not
+   set up; without the CSP entry the browser refuses the fetch and the
+   page says the photos could not be reached.
 
-A new set is the same steps: the manifest's URL stays, and visitors get
-the new set within five minutes. A visitor's changes to a photo that stays
-in the set are kept; photos that left it leave their playground.
+A new set is steps 1 and 3: the manifest's URL stays, and visitors get
+the new set within five minutes, with no Start over. Photos it adds take
+their place in its order in a browser that held the old set; photos that
+left it leave that browser's playground; a visitor's changes to a photo
+that stays are kept. Files of the old set can be deleted from the bucket
+once the new manifest is up (a visitor's open page may still ask for one
+for a few minutes).
+
+`e2e/playground.spec.ts` covers the playground in the browser on a set of
+its own, served through `page.route` (`e2e/playground.ts`): never the set
+in `playground-files/`.
 
 ## 5. Tests
 
