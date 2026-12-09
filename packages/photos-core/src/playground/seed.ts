@@ -62,11 +62,13 @@ export interface SeedResult {
 /**
  * Brings the library in step with `manifest`. "Date added" is the
  * manifest's order, newest first, so the library ordered by it shows the
- * photos in the order they were chosen.
+ * photos in the order they were chosen; a photo a new set adds to a
+ * browser that holds the old one is placed a millisecond after the photo
+ * before it in the set, so it takes its place in that order too.
  */
 export function seedPlayground(session: LibrarySession, manifest: PlaygroundManifest, now: number = Date.now()): SeedResult {
   const view = session.getView();
-  const byFile = new Map<string, { readonly id: AssetId; readonly deleted: boolean }>();
+  const byFile = new Map<string, { readonly id: AssetId; readonly deleted: boolean; readonly importedAt: string }>();
   for (const asset of view.assets.values()) byFile.set(asset.fileId, asset);
   const listed = new Set(manifest.photos.map((photo) => playgroundFileIds(photo).original as string));
   // The previews stand in for the photo as it opens, as an import's do (pipeline.ts `storeImportPreview`).
@@ -75,10 +77,19 @@ export function seedPlayground(session: LibrarySession, manifest: PlaygroundMani
   let added = 0;
   const gone: AssetId[] = [];
   session.withoutLibraryHistory(() => {
+    // The time of the photo before this one in the set, to place a photo new to a browser's set just after it.
+    let before: number | null = null;
     manifest.photos.forEach((photo, index) => {
       const ids = playgroundFileIds(photo);
-      if (byFile.has(ids.original)) return;
-      const importedAt = new Date(now - index * 1000).toISOString();
+      const kept = byFile.get(ids.original);
+      if (kept) {
+        before = Date.parse(kept.importedAt);
+        return;
+      }
+      const time: number = before === null ? now - index * 1000 : before - 1;
+      // A run of new photos after a kept one follows it a millisecond apart; a set new to this browser keeps its seconds.
+      if (before !== null) before = time;
+      const importedAt = new Date(time).toISOString();
       const { versionId } = addOriginal(session, {
         assetId: newId(now),
         fileId: ids.original,

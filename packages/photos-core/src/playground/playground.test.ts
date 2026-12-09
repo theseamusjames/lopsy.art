@@ -172,6 +172,18 @@ describe('seedPlayground', () => {
     await session.close();
   });
 
+  it('puts a photo a new set adds in its place in the set’s order', async () => {
+    const { session } = await openPlayground(manifestOf(['a', 'c']));
+    seedPlayground(session, manifestOf(['a', 'c']), 1_800_000_000_000);
+    seedPlayground(session, manifestOf(['a', 'b', 'c', 'd'], 'set-2'), 1_800_000_900_000);
+    const order = [...session.getView().assets.values()]
+      .filter((asset) => !asset.deleted)
+      .sort((x, y) => y.importedAt.localeCompare(x.importedAt))
+      .map((asset) => asset.fileName);
+    expect(order).toEqual(['a.jpg', 'b.jpg', 'c.jpg', 'd.jpg']);
+    await session.close();
+  });
+
   it('keeps the library’s own files in the inner storage, never on the site', async () => {
     const manifest = manifestOf(['a']);
     const { impl, asked } = fakeFetch();
