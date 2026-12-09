@@ -48,7 +48,7 @@ function usage(message) {
 }
 
 function parseArgs(argv) {
-  const args = { folder: null, out: DEV_OUT, bucket: '<bucket>', prefix: 'playground' };
+  const args = { folder: null, out: DEV_OUT, bucket: 'photonamous-playground', prefix: 'playground' };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (arg === '--') continue;
@@ -310,12 +310,12 @@ async function main() {
   console.log(`\nWritten to ${shown}/ (manifest.json, previews/, originals/, upload.sh).`);
   if (args.out === DEV_OUT) console.log('The dev server serves it now: open /playground.');
   console.log(`\nTo publish it (nothing has been uploaded):
-  1. Read ${shown}/upload.sh, then run it: sh ${shown}/upload.sh${args.bucket === '<bucket>' ? '   (run this tool again with --bucket <name> first)' : ''}
-  2. The bucket needs a public custom domain and this CORS rule (R2 > the bucket > Settings > CORS policy):
+  1. Read ${shown}/upload.sh, then run it: sh ${shown}/upload.sh
+  2. Once: the bucket's public domain files.photonamous.com, and this CORS rule (R2 > the bucket > Settings > CORS policy):
      [{ "AllowedOrigins": ["https://photonamous.com"], "AllowedMethods": ["GET", "HEAD"], "AllowedHeaders": ["Range"],
         "ExposeHeaders": ["Content-Length", "Content-Range"], "MaxAgeSeconds": 86400 }]
-  3. Set the repository variable PHOTONAMOUS_PLAYGROUND_MANIFEST_URL to https://<that domain>/${args.prefix ? `${args.prefix}/` : ''}manifest.json
-  4. Add that domain to connect-src in apps/photonamous/public/_headers, and to the Privacy Policy, in the same change.
+  3. Once: the repository variable PHOTONAMOUS_PLAYGROUND_MANIFEST_URL to https://files.photonamous.com/${args.prefix ? `${args.prefix}/` : ''}manifest.json
+  4. Once: add https://files.photonamous.com to connect-src in apps/photonamous/public/_headers, and to the Privacy Policy, in the same change.
 Done in ${Math.round((Date.now() - started) / 1000)} s.`);
 }
 
