@@ -76,6 +76,44 @@ describe('the shortcut dispatcher', () => {
     expect(run).toHaveBeenCalledWith('back', expect.anything());
   });
 
+  it('runs a held key’s repeats only for a command that repeats (#2010)', () => {
+    const run = vi.fn();
+    unbind.push(bindShortcuts(() => 'edit', run));
+
+    press('m');
+    const repeat = press('m', document.body, { repeat: true });
+    press('m', document.body, { repeat: true });
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(run).toHaveBeenCalledWith('linear-mask', expect.anything());
+    // The repeat is still the shortcut's key: nothing else acts on it.
+    expect(repeat.defaultPrevented).toBe(true);
+
+    run.mockClear();
+    press('z', document.body, { metaKey: true });
+    press('z', document.body, { metaKey: true, repeat: true });
+    press(']');
+    press(']', document.body, { repeat: true });
+    expect(run.mock.calls.map(([command]) => command)).toEqual(['undo', 'undo', 'brush-larger', 'brush-larger']);
+
+    // An arrow opens one photo a press in the Edit view.
+    run.mockClear();
+    press('ArrowRight');
+    press('ArrowRight', document.body, { repeat: true });
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+
+  it('lets a held arrow move on through the library, and not flip a mark', () => {
+    const run = vi.fn();
+    unbind.push(bindShortcuts(() => 'grid', run));
+    press('ArrowRight');
+    press('ArrowRight', document.body, { repeat: true });
+    press('ArrowDown', document.body, { repeat: true });
+    press('x');
+    press('x', document.body, { repeat: true });
+    press('r', document.body, { repeat: true });
+    expect(run.mock.calls.map(([command]) => command)).toEqual(['move-right', 'move-right', 'move-down', 'set-aside']);
+  });
+
   it('listens only while a view is bound', () => {
     const run = vi.fn();
     const off = bindShortcuts(() => 'grid', run);

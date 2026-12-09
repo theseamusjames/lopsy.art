@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { blocksShortcut } from './character-keys';
-import { formatChord, isLibraryCommand, LIBRARY_CONTEXTS, matchShortcut, SHORTCUTS, shortcutGroups, type KeyInput } from './registry';
+import { formatChord, isLibraryCommand, LIBRARY_CONTEXTS, matchShortcut, repeatsIn, SHORTCUTS, shortcutGroups, type KeyInput } from './registry';
 
 function key(k: string, mods: Partial<KeyInput> = {}): KeyInput {
   return { key: k, metaKey: false, ctrlKey: false, shiftKey: false, altKey: false, ...mods };
@@ -33,6 +33,28 @@ describe('shortcut registry', () => {
     expect(matchShortcut(key('z', { metaKey: true }), 'grid')).toBe('undo-library');
     expect(matchShortcut(key('Z', { metaKey: true, shiftKey: true }), 'grid')).toBe('redo-library');
     expect(matchShortcut(key('X', { shiftKey: true }), 'grid')).toBeNull();
+  });
+
+  it('lets only undo, redo, the brush size and moving through the library repeat (#2010)', () => {
+    const repeating = SHORTCUTS.flatMap((s) => s.contexts.filter((c) => repeatsIn(s.id, c)).map((c) => `${s.id}@${c}`));
+    expect(repeating.sort()).toEqual(
+      [
+        'undo@edit',
+        'redo@edit',
+        'brush-smaller@edit',
+        'brush-larger@edit',
+        ...LIBRARY_CONTEXTS.flatMap((c) => [`undo-library@${c}`, `redo-library@${c}`]),
+        ...['grid', 'single', 'cull'].flatMap((c) => [`move-left@${c}`, `move-right@${c}`]),
+        'move-up@grid',
+        'move-down@grid',
+        'extend-left@grid',
+        'extend-right@grid',
+      ].sort(),
+    );
+    // Each command that may repeat in a context is one of its own.
+    for (const s of SHORTCUTS) {
+      if (Array.isArray(s.repeats)) for (const c of s.repeats) expect(s.contexts).toContain(c);
+    }
   });
 
   it('respects the context', () => {

@@ -2533,6 +2533,10 @@ best-practice rules at each step; the `a11y-*.spec.ts` and
   presses. Shortcuts with Ctrl or ⌘, the arrow keys, Space, Enter and
   Escape keep working, and text fields get every key. The choice is kept
   on this device.
+- **A held key runs its shortcut once.** Only undo and redo, the brush
+  size (`[` and `]`) and the arrows in the library's views go on while a
+  key is held; every other shortcut (a mask, Crop, a mark, a label, the
+  next photo in the Edit view) acts once a press.
 - **The library by keyboard.** The header, the Library navigation and the
   photos are landmarks with headings, which screen readers jump between,
   and the page title names the view ("All photos – Photonamous"). Enter,

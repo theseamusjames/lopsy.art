@@ -14,12 +14,17 @@
  *   modal is open no shortcut runs.
  *
  * So Escape reaches a view's `back` only when nothing over it took it.
+ *
+ * A held key's auto-repeats run only the commands the registry marks
+ * `repeats` (undo, redo, the brush size, moving through the library);
+ * any other command's repeat is dropped, its default still prevented, as
+ * the first press's was (#2010).
  */
 
 import { useEffect, useRef } from 'react';
 import { isControlKey, isTypingTarget } from '@lopsy/ui/a11y/control-keys';
 import { hasOpenModal } from '@lopsy/ui/a11y/layers';
-import { matchShortcut, type CommandId, type ShortcutContext } from './registry';
+import { matchShortcut, repeatsIn, type CommandId, type ShortcutContext } from './registry';
 
 /** Runs a command. False: it did not take the key, which then goes on as if no shortcut matched. */
 export type CommandRunner = (command: CommandId, e: KeyboardEvent) => boolean | void;
@@ -40,7 +45,9 @@ export function dispatchKey(e: KeyboardEvent): void {
     const context = binding?.context() ?? null;
     if (binding === undefined || context === null) continue;
     const command = matchShortcut(e, context);
-    if (command !== null && binding.run(command, e) !== false) e.preventDefault();
+    if (command === null) return;
+    if (e.repeat && !repeatsIn(command, context)) e.preventDefault();
+    else if (binding.run(command, e) !== false) e.preventDefault();
     return;
   }
 }
