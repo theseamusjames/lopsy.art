@@ -536,7 +536,27 @@ histogram's luminance bins.
   (This browser, A folder) are offered by development builds, and by a
   production build made with `VITE_LOCAL_LIBRARIES=true` for the site
   tests (`storageEnv` in `src/app/backend.ts`). Don't build a feature that
-  needs one of them in production.
+  needs one of them in production. The one exception is the playground
+  (below), which is not a library anyone chooses.
+- **The playground** (`/playground`, `src/app/playground/`): a third
+  backend, chosen by the path, that opens the real backend
+  (`RealBackend.openWith`) on photos-core's `PlaygroundAdapter`: the
+  manifest's originals and previews are read-only files fetched by URL
+  (the HTTP cache keeps them), and the library's own files go to the OPFS
+  folder `photonamous-playground` with the IndexedDB database
+  `photonamous:playground:sample` (memory where the browser has neither).
+  It never signs in, imports, or remembers itself as the last library.
+  The UI asks `isPlaygroundConnection` (store) or `useIsPlayground`; a new
+  action that would write to Drive, import or sign out decides what it
+  does there (`FEATURES.md`, "Playground"). The set is made by
+  `scripts/playground-set.mjs` (`pnpm run playground:photos`), which
+  reports personal metadata before anything is published; the dev server
+  serves its git-ignored output at `/playground-files/`, and production
+  reads `https://files.photonamous.com/playground/manifest.json`
+  (`VITE_PLAYGROUND_MANIFEST_URL`; the R2 bucket `photonamous-playground`,
+  `docs/photonamous-setup.md`). `e2e/playground.spec.ts` tests it on a set
+  of its own served through `page.route` (`e2e/playground.ts`), never the
+  checkout's `playground-files/`.
 - **The Privacy Policy is kept true.** `privacy.html` (served at
   `/privacy`) says what the app asks Google for, what it stores on the
   device and in Drive, and every party the page talks to. A change to any

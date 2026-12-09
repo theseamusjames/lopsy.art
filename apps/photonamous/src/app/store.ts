@@ -18,6 +18,7 @@ import type { GroupBy, GroupsAs } from '../library/grouping';
 import type { CopiedEdits } from '../library/recipe-copy';
 
 import type { CompareSize } from '../library/compare';
+import type { OwnPhotosFrom } from './playground/playground-events';
 
 /** `cull` is the view users know as Full screen: one photo filling the screen, where marking moves on. */
 export type ViewMode = 'grid' | 'single' | 'compare' | 'cull';
@@ -36,10 +37,14 @@ export type Dialog =
   | { readonly kind: 'export' }
   | { readonly kind: 'settings' }
   | { readonly kind: 'copy-edits' }
-  | { readonly kind: 'new-version' };
+  | { readonly kind: 'new-version' }
+  /** The playground's "Use your own photos": importing needs Google Drive (components/OwnPhotosDialog). */
+  | { readonly kind: 'own-photos'; readonly from: OwnPhotosFrom }
+  /** The playground's Start over, to confirm. */
+  | { readonly kind: 'start-over' };
 export type DialogKind = Dialog['kind'];
 /** The dialogs opened with nothing but their name. */
-export type PlainDialogKind = Exclude<DialogKind, 'import' | 'delete'>;
+export type PlainDialogKind = Exclude<DialogKind, 'import' | 'delete' | 'own-photos'>;
 /** A popover beside the work, not covering it: the shortcut list or the saving panel. A dialog closes it. */
 export type PopoverName = 'help' | 'sync';
 
@@ -136,8 +141,10 @@ export interface UiState {
   setMobilePanel(panel: MobilePanel): void;
   openDialog(kind: PlainDialogKind): void;
   closeDialog(): void;
-  /** The import sheet for these files (none: nothing opens). */
+  /** The import sheet for these files (none: nothing opens); in the playground, "Use your own photos". */
   askImport(files: readonly File[]): void;
+  /** The playground's "Use your own photos", saying what opened it. */
+  askOwnPhotos(from: OwnPhotosFrom): void;
   /** The delete confirmation for these photos (none: nothing opens). */
   askDelete(ids: readonly AssetId[]): void;
   setPopover(popover: PopoverName | null): void;
@@ -163,7 +170,12 @@ export interface EditSizes {
 
 export const THUMB_SIZE = { min: 96, max: 360, initial: 180 } as const;
 
-export const useUi = create<UiState>()((set) => ({
+/** Whether `connection` is the playground's (app/playground): its photos are the site's, and nothing is imported into it. */
+export function isPlaygroundConnection(connection: Connection | null): boolean {
+  return connection?.session.adapter.kind === 'playground';
+}
+
+export const useUi = create<UiState>()((set, get) => ({
   connection: null,
   connecting: null,
   connectError: null,
@@ -251,7 +263,13 @@ export const useUi = create<UiState>()((set) => ({
   setMobilePanel: (mobilePanel) => set({ mobilePanel }),
   openDialog: (kind) => set({ dialog: { kind }, popover: null }),
   closeDialog: () => set({ dialog: null }),
-  askImport: (files) => set(files.length > 0 ? { dialog: { kind: 'import', files }, popover: null } : {}),
+  askImport: (files) => {
+    if (files.length === 0) return;
+    // The playground imports nothing: photos dropped on it, or chosen, get the way to use your own.
+    if (isPlaygroundConnection(get().connection)) return get().askOwnPhotos('drop');
+    set({ dialog: { kind: 'import', files }, popover: null });
+  },
+  askOwnPhotos: (from) => set({ dialog: { kind: 'own-photos', from }, popover: null }),
   askDelete: (ids) => set(ids.length > 0 ? { dialog: { kind: 'delete', ids }, popover: null } : {}),
   setPopover: (popover) => set({ popover }),
   setEditSizes: (editSizes) => set({ editSizes }),

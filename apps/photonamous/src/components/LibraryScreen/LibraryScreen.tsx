@@ -34,6 +34,9 @@ import { Sidebar } from '../Sidebar/Sidebar';
 import { SingleView } from '../SingleView/SingleView';
 import { ViewBar } from '../ViewBar/ViewBar';
 import { lazyNamed } from '../../app/lazy';
+import { OwnPhotosDialog } from '../OwnPhotosDialog/OwnPhotosDialog';
+import { StartOverDialog } from '../StartOverDialog/StartOverDialog';
+import { connectFromPlayground, startPlaygroundOver } from '../../app/playground/use-playground';
 import styles from './LibraryScreen.module.css';
 
 // The large dialogs come with their own code, when first opened.
@@ -261,6 +264,10 @@ export function LibraryScreen() {
           onClose={() => useUi.getState().closeDialog()}
         />
       )}
+      {dialog?.kind === 'own-photos' && (
+        <OwnPhotosDialog from={dialog.from} onClose={() => useUi.getState().closeDialog()} onConnect={() => void connectFromPlayground()} />
+      )}
+      {dialog?.kind === 'start-over' && <StartOverDialog onClose={() => useUi.getState().closeDialog()} onStartOver={startPlaygroundOver} />}
       <DropZone />
     </div>
   );

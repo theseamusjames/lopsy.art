@@ -53,7 +53,7 @@ import { ExportWatermarkOptions } from '../ExportWatermarkOptions/ExportWatermar
 import { SettingsSection } from '../SettingsSection/SettingsSection';
 import form from '../SettingsSection/settings-form.module.css';
 import { SplitButton, type SplitButtonOption } from '../SplitButton/SplitButton';
-import { useUi } from '../../app/store';
+import { isPlaygroundConnection, useUi } from '../../app/store';
 import { useTabs } from '@lopsy/ui/use-tabs';
 import { exportVersions } from '../../app/commands';
 import { plural } from '../../import/import-summary';
@@ -80,6 +80,7 @@ const TAB_IDS = TABS.map((t) => t.id);
 const GROUP_NAMES: Readonly<Record<ProblemGroup, string>> = { file: 'File', size: 'Size', border: 'Border', watermark: 'Watermark' };
 
 const DESTINATIONS: readonly ExportDestinationChoice[] = ['library', 'both', 'download'];
+const DOWNLOAD_ONLY: readonly ExportDestinationChoice[] = ['download'];
 
 function defaultName(): string {
   const d = new Date();
@@ -120,7 +121,9 @@ export function ExportDialog() {
   const hdrUnavailable = hdrUnavailableReason(engineStatus.isEightBit);
   // Null until the browser has said whether it writes WebP: nothing is said of WebP until then.
   const canWebp = useSyncExternalStore(onWebpSupport, webpSupport);
-  const [destination, setDestination] = useState<ExportDestinationChoice>(rememberedDestination);
+  // The playground's exports go to this computer's downloads: it has no library folder of its own to save into.
+  const downloadsOnly = useUi((s) => isPlaygroundConnection(s.connection));
+  const [destination, setDestination] = useState<ExportDestinationChoice>(() => (downloadsOnly ? 'download' : rememberedDestination()));
   const [name, setName] = useState(defaultName);
   const [shownIndex, setShownIndex] = useState(0);
   // What the preview shows, never a choice of the export: not remembered, not in a preset, off each time the dialog opens.
@@ -259,7 +262,7 @@ export function ExportDialog() {
 
   const where = useMemo(() => (session.adapter.kind === 'google-drive' ? 'Google Drive' : 'your library'), [session]);
   const words = destinationWords(where);
-  const options: SplitButtonOption<ExportDestinationChoice>[] = DESTINATIONS.map((kind) => ({ id: kind, ...words[kind] }));
+  const options: SplitButtonOption<ExportDestinationChoice>[] = (downloadsOnly ? DOWNLOAD_ONLY : DESTINATIONS).map((kind) => ({ id: kind, ...words[kind] }));
   const savesToLibrary = destination !== 'download';
   const downloads = destination !== 'library';
   const zips = downloads && versionIds.length > 1 && zipsDownload(settings);
@@ -333,7 +336,8 @@ export function ExportDialog() {
       }
       if (zipTarget === null) return;
     }
-    rememberDestination(destination);
+    // The playground's choice is not the one a real library opens on.
+    if (!downloadsOnly) rememberDestination(destination);
     rememberSettings(settings);
     setExportJob(
       library.exports.start({

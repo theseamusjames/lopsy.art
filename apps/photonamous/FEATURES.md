@@ -132,6 +132,69 @@ is `docs/photonamous-spec.md`; running and setup are in
   `Library data/` (the journal, snapshots, previews and device records).
   Originals are never modified or permanently deleted.
 
+## Playground
+
+- **`/playground`** opens a set of sample photos, chosen by the site's
+  owner, straight into the Edit view, with no account, no sign-in and no
+  Google script loaded. It opens on the set's first photo, or on the one
+  `?photo=<id>` names; the filmstrip shows the set in the order it was
+  chosen, and **Library** goes to the playground's own grid (ordered by
+  "Date added", which is that order), where Single, Compare, filters,
+  ratings and everything else work as in any library. The sidebar has no
+  Recent imports and no Imports list: the visitor imported nothing. The
+  path works on a reload and as a shared link; a reload opens the set's
+  first photo again (the app keeps no open photo across a reload, in any
+  library). A production build has a playground only
+  when it is told where the set's manifest is
+  (`VITE_PLAYGROUND_MANIFEST_URL`); without one the page says the
+  playground is not set up. A development build serves a stand-in set from
+  the git-ignored `playground-files/` (`pnpm run playground:photos`).
+- **The photos** are read-only files on the site: a 512-pixel thumbnail
+  and a 2048-pixel preview of each come with the set, and the original is
+  downloaded only when the photo is opened, through the browser's HTTP
+  cache (never into the browser's storage). While it downloads the Edit
+  view shows the preview and "Getting the original: 12 MB of 51 MB" with
+  its bar.
+- **The visitor's changes** (edits, ratings, labels, keywords, titles,
+  versions, history, albums, saved searches, presets, export presets) are
+  kept in this browser, in a folder of its own in the browser's private
+  file system and a database of its own (`photonamous:playground:sample`),
+  so a reload keeps them; nothing is uploaded. A browser that cannot keep
+  them (some private windows) keeps them for the tab, and the header says
+  "Kept in this tab". A new set reaches a browser that holds the old one
+  at its next visit, with no Start over: photos it adds come in, in their
+  place in its order, photos it drops leave, and the visitor's changes to
+  the photos still in it stay. The playground never reads, lists or changes another
+  library in the same browser, and never changes which library the start
+  screen offers to reopen.
+- **The header** says "Playground: sample photos" beside the wordmark,
+  with **Use your own photos**; in place of the saving state, **Kept in
+  this browser** opens a panel saying what the playground is, with **Use
+  your own photos** and **Start over**. There is no Close this library. On
+  a phone the button says "Playground", and the menu has **Import
+  photos…** and **Start over…** in place of the import choices and Close
+  this library.
+- **Import photos**, **Use your own photos** and photos dropped on the
+  window open one dialog, **Use your own photos**: the playground has
+  sample photos only, and importing your own needs Google Drive.
+  **Connect Google Drive** goes to the start screen with its steps and
+  Continue with Google open (`/?connect`); **Not now** closes it.
+- **Start over** (the header's panel, the phone's menu, Settings > Data)
+  asks first, then deletes the playground's folder and database from this
+  browser, and nothing else, and opens the playground as new.
+- **Export** downloads to this computer (the dialog offers no library
+  folder) and does not change where a real library's exports go.
+  **Delete** takes a photo out of the playground in this browser; Undo
+  and Start over bring it back. **Edit in Lopsy** and XMP sidecars work as
+  in any library. Settings > Data has Start over in place of Library
+  health. A thumbnail whose photo is edited outside the Edit view (a
+  paste, a preset) is brought up to date in the background only when its
+  original is under 25 MB; a larger one's tile says to open the photo.
+- **Usage statistics**: one event, `playground`, when it opens, at a
+  photo's first edit in a page load, when the Use your own photos dialog
+  opens (and from where) and when Connect Google Drive is pressed. Never a
+  photo's name or id.
+
 ## The library
 
 ### Grid
@@ -345,7 +408,8 @@ is `docs/photonamous-spec.md`; running and setup are in
   once something else has changed, the delete is no longer in ⌘Z's reach.
 - **Details panel** (I): rating, label, Drop, title, caption,
   keywords and the albums the photo is in, plus file and camera facts
-  (camera, lens, exposure, capture time, size). With several photos
+  (camera, lens, exposure, size; Taken as the camera's clock read, Added
+  in this computer's time zone). With several photos
   selected, changes apply to all of them. Beside the Single view it leaves
   out rating, label and Drop, which the bars around the photo have.
 

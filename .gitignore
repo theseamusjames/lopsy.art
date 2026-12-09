@@ -39,3 +39,7 @@ apps/lopsy-web/public/test-sample.raf
 # Composition-run outputs (the run log, compositions/LAST_RUN.md, stays tracked)
 apps/lopsy-web/compositions/*.lopsy
 apps/lopsy-web/compositions/*.png
+
+# The playground's set as scripts/playground-set.mjs writes it (originals, RAW files among them, and previews):
+# served by the dev server, uploaded to R2 by hand, never committed or built.
+apps/photonamous/playground-files/

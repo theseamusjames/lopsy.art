@@ -68,6 +68,8 @@ jobs:
           VITE_GOOGLE_CLIENT_ID: ${{ vars.PHOTONAMOUS_GOOGLE_CLIENT_ID }}
           VITE_GOOGLE_API_KEY: ${{ vars.PHOTONAMOUS_GOOGLE_API_KEY }}
           VITE_GOOGLE_APP_ID: ${{ vars.PHOTONAMOUS_GOOGLE_APP_ID }}
+          # The playground's set in R2 (docs/photonamous-setup.md, "The playground's photos"); without it /playground says it is not set up.
+          VITE_PLAYGROUND_MANIFEST_URL: ${{ vars.PHOTONAMOUS_PLAYGROUND_MANIFEST_URL }}
 
       - name: Deploy Photonamous to Cloudflare Pages
         if: vars.DEPLOY_PHOTONAMOUS == 'true'

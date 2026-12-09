@@ -7,6 +7,7 @@ import { newMask } from './masks';
 import { exportTab } from './export-dialog';
 import { railButton, showGroup, type PanelGroupName } from './edit-panel';
 import { SYNTHETIC_PRINT_PROFILE } from './print-profiles';
+import { fixtureJpegs, openPlayground, servePlayground } from './playground';
 
 /**
  * Accessibility (WCAG 2.2 AA): axe-core's rules run on every view of the
@@ -684,6 +685,42 @@ test('the gallery grouped: its menus, sections, tabs, and a phone’s drawer and
       await expect(drawer.getByRole('radiogroup', { name: `${tab} by` })).toBeVisible({ timeout: 15_000 });
     });
   }
+  await page.keyboard.press('Escape');
+
+  expect(found.slice(before)).toEqual([]);
+});
+
+test('the playground: its header, its panel, its dialogs, its grid and a phone’s menu', async ({ page }) => {
+  test.setTimeout(180_000);
+  const before = found.length;
+  await servePlayground(page, ['first', 'second'], await fixtureJpegs(page));
+  await openPlayground(page, 'first');
+  await scan(page, 'playground: the Edit view under its header');
+
+  await step(page, 'playground: its panel', async () => {
+    await page.getByRole('button', { name: 'Kept in this browser' }).click();
+    await expect(page.getByRole('button', { name: 'Start over' })).toBeVisible({ timeout: 15_000 });
+  });
+  await step(page, 'playground: Start over, to confirm', async () => {
+    await page.getByRole('button', { name: 'Start over' }).click();
+    await expect(page.getByRole('dialog', { name: 'Start over?' })).toBeVisible({ timeout: 15_000 });
+  });
+  await page.keyboard.press('Escape');
+  await step(page, 'playground: Use your own photos', async () => {
+    await page.getByRole('button', { name: 'Import photos' }).click();
+    await expect(page.getByRole('dialog', { name: 'Use your own photos' })).toBeVisible({ timeout: 15_000 });
+  });
+  await page.keyboard.press('Escape');
+  await step(page, 'playground: the grid', async () => {
+    await page.getByRole('button', { name: 'Back to the library' }).click();
+    await expect(tiles(page)).toHaveCount(2, { timeout: 15_000 });
+  });
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await step(page, 'playground: a phone’s menu', async () => {
+    await page.getByRole('button', { name: 'Menu', exact: true }).click();
+    await expect(page.getByRole('menuitem', { name: /Start over/ })).toBeVisible({ timeout: 15_000 });
+  });
   await page.keyboard.press('Escape');
 
   expect(found.slice(before)).toEqual([]);

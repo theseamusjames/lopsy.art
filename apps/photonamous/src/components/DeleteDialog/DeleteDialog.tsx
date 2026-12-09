@@ -33,6 +33,9 @@ export function DeleteDialog({ ids }: { readonly ids: readonly AssetId[] }) {
     if (pair && !pair.deleted && !idSet.has(pair.id)) bytes += pair.byteSize;
   }
   const where = session.adapter.kind === 'google-drive' ? 'Google Drive’s trash' : 'the trash';
+  // The playground's photos are the site's: deleting one takes it out of the playground in this browser.
+  const isPlayground = session.adapter.kind === 'playground';
+  const n = plural(ids.length, 'photo');
 
   const confirm = async () => {
     setBusy(true);
@@ -49,7 +52,8 @@ export function DeleteDialog({ ids }: { readonly ids: readonly AssetId[] }) {
       close();
       selectAfterRemoval(ordered, removed);
       rememberDelete(removed);
-      showToast(`Moved ${plural(ids.length, 'photo')} to ${where}. ${isMac ? '⌘' : 'Ctrl+'}Z brings ${ids.length === 1 ? 'it' : 'them'} back.`, 10_000, {
+      const done = isPlayground ? `Removed ${n} from the playground.` : `Moved ${n} to ${where}.`;
+      showToast(`${done} ${isMac ? '⌘' : 'Ctrl+'}Z brings ${ids.length === 1 ? 'it' : 'them'} back.`, 10_000, {
         label: 'Undo',
         run: () => void undoDelete(removed),
       });
@@ -61,7 +65,7 @@ export function DeleteDialog({ ids }: { readonly ids: readonly AssetId[] }) {
 
   return (
     <Modal
-      title={`Move ${plural(ids.length, 'photo')} to the trash?`}
+      title={isPlayground ? `Remove ${n} from the playground?` : `Move ${n} to the trash?`}
       width="sm"
       onClose={close}
       footer={
@@ -70,15 +74,21 @@ export function DeleteDialog({ ids }: { readonly ids: readonly AssetId[] }) {
             {ids.length === 1 ? 'Keep it' : 'Keep them'}
           </Button>
           <Button variant="danger" aria-disabled={busy || undefined} onClick={() => void confirm()}>
-            Move to the trash
+            {isPlayground ? 'Remove from the playground' : 'Move to the trash'}
           </Button>
         </>
       }
     >
-      <p>
-        {plural(ids.length, 'photo')} ({formatBytes(bytes)}) will leave the library and go to {where}, where{' '}
-        {ids.length === 1 ? 'it' : 'they'} can still be recovered for a while.
-      </p>
+      {isPlayground ? (
+        <p>
+          {n} will leave the playground in this browser. Start over brings {ids.length === 1 ? 'it' : 'them'} back.
+        </p>
+      ) : (
+        <p>
+          {n} ({formatBytes(bytes)}) will leave the library and go to {where}, where{' '}
+          {ids.length === 1 ? 'it' : 'they'} can still be recovered for a while.
+        </p>
+      )}
       {error && (
         <p className={styles.error} role="alert">
           {error}

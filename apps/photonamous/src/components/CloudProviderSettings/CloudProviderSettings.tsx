@@ -13,6 +13,10 @@ const WHERE: Record<StorageKind, { readonly provider: string | null; readonly wh
   'local-folder': { provider: null, where: 'This library is in a folder on this computer.' },
   browser: { provider: null, where: 'This library is stored in this browser.' },
   memory: { provider: null, where: 'This library is kept in memory, for this visit only.' },
+  playground: {
+    provider: null,
+    where: 'This is the playground: sample photos, opened from photonamous.com. Your changes to them are kept in this browser only.',
+  },
 };
 
 /**
