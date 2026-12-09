@@ -36,5 +36,10 @@ export function playgroundManifestUrl(env: { readonly DEV: boolean; readonly VIT
   return env.DEV ? new URL(`${DEV_PLAYGROUND_PATH}manifest.json`, origin).href : null;
 }
 
+/** Whether this build has a playground (its manifest's address, or development's stand-in set). */
+export function isPlaygroundAvailable(): boolean {
+  return typeof location !== 'undefined' && playgroundManifestUrl(import.meta.env, location.origin) !== null;
+}
+
 /** Where "Connect Google Drive" goes: the start screen, with its steps open (StartScreen, `?connect`). */
 export const CONNECT_PATH = '/?connect';

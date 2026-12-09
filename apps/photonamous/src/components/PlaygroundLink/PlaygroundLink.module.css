@@ -1,0 +1,25 @@
+/*
+ * The start screen's secondary text, a step up to the body size and underlined so it reads as a
+ * link without its colour; room above it, apart from the button, and a tall hit area for a thumb.
+ */
+.link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  margin-top: var(--space-1);
+  padding: var(--space-3) var(--space-2);
+  font-size: var(--font-size-md);
+  color: var(--ph-text-muted);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.link:hover {
+  color: var(--color-text-primary);
+}
+
+.link:focus-visible {
+  outline: 2px solid var(--ph-focus-ring);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
+}

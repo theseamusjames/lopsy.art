@@ -2,6 +2,7 @@ import { LoaderCircle } from 'lucide-react';
 import { GoogleG } from '../../icons/GoogleG';
 import { Modal } from '../Modal/Modal';
 import { StepArt, type Step } from '../StepArt/StepArt';
+import { PlaygroundLink } from '../PlaygroundLink/PlaygroundLink';
 import styles from './GetStarted.module.css';
 
 interface StepWords {
@@ -34,6 +35,8 @@ interface GetStartedProps {
   /** Why the last try failed, said under the button. */
   readonly error: string | null;
   readonly onSignIn: () => void;
+  /** Offer "Or try it in the playground" under the sign-in. */
+  readonly showsPlayground?: boolean;
   readonly onClose: () => void;
 }
 
@@ -42,7 +45,7 @@ interface GetStartedProps {
  * to an edited photo, each with a drawing, and under them the way in,
  * Continue with Google.
  */
-export function GetStarted({ connecting, error, onSignIn, onClose }: GetStartedProps) {
+export function GetStarted({ connecting, error, onSignIn, onClose, showsPlayground = false }: GetStartedProps) {
   return (
     <Modal title="How it works" width="xl" onClose={onClose}>
       <ol className={styles.steps}>
@@ -77,6 +80,7 @@ export function GetStarted({ connecting, error, onSignIn, onClose }: GetStartedP
           <br />
           No email or name required.
         </p>
+        {showsPlayground && <PlaygroundLink />}
       </div>
     </Modal>
   );
