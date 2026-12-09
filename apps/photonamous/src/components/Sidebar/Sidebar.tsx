@@ -15,6 +15,7 @@ import { albumCounts, isHiddenPairHalf, sameCollection, sidebarCounts, type Coll
 import { isLongList, shortList } from '../../library/short-list';
 import { InlineNameField } from '@lopsy/ui/InlineNameField';
 import { IconButton } from '@lopsy/ui/IconButton';
+import { useIsPlayground } from '../../app/playground/is-playground';
 import styles from './Sidebar.module.css';
 
 /** The lists that can run long: each shows its first rows until it is opened out. */
@@ -35,6 +36,7 @@ export function Sidebar() {
     [view.assets],
   );
   const imports = useMemo(() => importBatches(view), [view.assets]); // eslint-disable-line react-hooks/exhaustive-deps
+  const isPlayground = useIsPlayground();
   const importNames = useMemo(() => importLabels(imports), [imports]);
   const [openDates, setOpenDates] = useState<ReadonlySet<string>>(new Set());
   const [renamingSearch, setRenamingSearch] = useState<string | null>(null);
@@ -132,7 +134,7 @@ export function Sidebar() {
     <nav className={styles.sidebar} aria-label="Library">
       <div className={styles.section}>
         {item({ kind: 'all' }, <Images size={16} />, 'All photos', counts.all)}
-        {item({ kind: 'recent' }, <Clock size={16} />, 'Recent imports', counts.recent)}
+        {!isPlayground && item({ kind: 'recent' }, <Clock size={16} />, 'Recent imports', counts.recent)}
         {item({ kind: 'set-aside' }, <ImageX size={16} />, 'Dropped', counts.setAside)}
       </div>
 
@@ -287,24 +289,27 @@ export function Sidebar() {
         {more('dates', dates.length, 'years')}
       </div>
 
-      <div className={styles.section}>
-        <div className={styles.sectionHeader}>
-          <h2 className={styles.sectionTitle}>Imports</h2>
-        </div>
-        <div className={styles.list} data-all={isAll('imports') || undefined}>
-        {shortList(imports, isAll('imports'), (batch) => collection.kind === 'import' && collection.importId === batch.importId).map((batch) => (
-          <div key={batch.importId}>
-            {item(
-              { kind: 'import', importId: batch.importId },
-              <Upload size={14} />,
-              importNames.get(batch.importId) ?? importLabel(batch.importedAt),
-              batch.count,
-            )}
+      {/* The playground's photos were put there for the visitor, not imported by them: no Imports to list. */}
+      {!isPlayground && (
+        <div className={styles.section}>
+          <div className={styles.sectionHeader}>
+            <h2 className={styles.sectionTitle}>Imports</h2>
           </div>
-        ))}
+          <div className={styles.list} data-all={isAll('imports') || undefined}>
+          {shortList(imports, isAll('imports'), (batch) => collection.kind === 'import' && collection.importId === batch.importId).map((batch) => (
+            <div key={batch.importId}>
+              {item(
+                { kind: 'import', importId: batch.importId },
+                <Upload size={14} />,
+                importNames.get(batch.importId) ?? importLabel(batch.importedAt),
+                batch.count,
+              )}
+            </div>
+          ))}
+          </div>
+          {more('imports', imports.length, 'imports')}
         </div>
-        {more('imports', imports.length, 'imports')}
-      </div>
+      )}
 
       <div className={styles.section}>
         <div className={styles.sectionHeader}>
