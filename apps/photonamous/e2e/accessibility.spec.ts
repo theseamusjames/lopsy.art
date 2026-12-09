@@ -695,6 +695,10 @@ test('the playground: its header, its panel, its dialogs, its grid and a phoneâ€
   const before = found.length;
   await servePlayground(page, ['first', 'second'], await fixtureJpegs(page));
   await openPlayground(page, 'first');
+  await step(page, 'playground: its welcome, the first time', async () => {
+    await expect(page.getByRole('dialog', { name: 'Welcome to the playground!' })).toBeVisible({ timeout: 15_000 });
+  });
+  await page.getByRole('button', { name: "Let's go!" }).click();
   await scan(page, 'playground: the Edit view under its header');
 
   await step(page, 'playground: its panel', async () => {
