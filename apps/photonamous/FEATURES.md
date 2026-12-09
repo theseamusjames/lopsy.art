@@ -175,10 +175,44 @@ is `docs/photonamous-spec.md`; running and setup are in
   photos…** and **Start over…** in place of the import choices and Close
   this library.
 - **Import photos**, **Use your own photos** and photos dropped on the
-  window open one dialog, **Use your own photos**: the playground has
-  sample photos only, and importing your own needs Google Drive.
-  **Connect Google Drive** goes to the start screen with its steps and
-  Continue with Google open (`/?connect`); **Not now** closes it.
+  window open one dialog, **Use your own photos**: "To import your own
+  photos, connect your Google Drive. Photonamous will create a folder to
+  store your photos and edits on there, and that's the only folder it can
+  access. That way they're available from anywhere." **Connect Google
+  Drive** goes to the start screen with its steps and Continue with Google
+  open (`/?connect`); **Not now** closes it.
+- **The welcome.** The first time a browser opens the playground (from
+  the front page, `/playground` or a link to one photo), **Welcome to the
+  playground!** opens over the Edit view once it is on screen: "This is a
+  set of raw photos you can use to try out the tool. Get started with
+  some cropping, edits, color grading and more. All of these photos are
+  served from Photonamous, but when you're ready, you can connect your
+  Google Drive to edit your own photos." Its one button, **Let's go!**,
+  has focus; it, the close control and Escape close it, and focus goes
+  back to the Edit view. The photo and its original go on loading under
+  it, and it is never shown over the opening or error screen. Once
+  closed it is not shown again in this browser (`photonamous.playground.welcomed`
+  in localStorage) until **Start over**, which shows it again. Use your
+  own photos waits until it is closed: the two never open together. The
+  playground's three dialogs (the welcome, Use your own photos and Start
+  over) share one roomier layout: a reading width, a larger title and
+  room on every side.
+- **The first visit.** A browser's first visit to the site's front page
+  (`/`, with no query and no fragment) opens the playground in its place,
+  the address replaced so Back leaves the site; every later visit shows
+  the start screen. A visit is the app's own flag (`photonamous.visited`,
+  set on every page load), or any sign of earlier use: any of the app's
+  settings in localStorage (the last library among them) or any of its
+  databases, so everyone who used the app before this was built counts as
+  having visited. A browser that cannot keep the flag, one asking to save
+  data, and a build without a playground always get the start screen, as
+  do `/?connect`, a Google or Lopsy return, and every other address.
+- **Or try it in the playground**, a text link under the start screen's
+  Google button (Try it now, or Open your Google Drive library and Use a
+  different Google account) and under Continue with Google in the steps,
+  goes to `/playground`. Not shown while Lopsy waits to save into the
+  library, nor where the build has no playground; a development build
+  without Google sign-in shows it under its buttons.
 - **Start over** (the header's panel, the phone's menu, Settings > Data)
   asks first, then deletes the playground's folder and database from this
   browser, and nothing else, and opens the playground as new.
