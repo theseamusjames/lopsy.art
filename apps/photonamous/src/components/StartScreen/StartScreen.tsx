@@ -6,6 +6,7 @@ import { GitHubMark } from '../../icons/GitHubMark';
 import { Button } from '@lopsy/ui/Button';
 import { DemoReel } from '../DemoReel/DemoReel';
 import { GetStarted } from '../GetStarted/GetStarted';
+import { PlaygroundLink } from '../PlaygroundLink/PlaygroundLink';
 import { Wordmark } from '../Wordmark/Wordmark';
 import styles from './StartScreen.module.css';
 
@@ -49,6 +50,8 @@ interface StartScreenProps {
   onTakeOver: (kind: StorageChoice) => void;
   /** Open on the steps and Continue with Google: the page the playground's Connect Google Drive goes to (`/?connect`). */
   opensSteps?: boolean;
+  /** Offer "Or try it in the playground" under the Google button (and in its steps): where this build has a playground. */
+  showsPlayground?: boolean;
 }
 
 function reopenWords(offer: ReconnectOffer): string {
@@ -75,7 +78,7 @@ function reopenIcon(kind: StorageChoice): ReactNode {
  * been here before gets their library back in one press. On a narrow
  * window the two stack.
  */
-export function StartScreen({ choices, offer, connecting, error, onChoose, onReconnect, busyKind, onTakeOver, receiving, offerKnown = true, opensSteps = false }: StartScreenProps) {
+export function StartScreen({ choices, offer, connecting, error, onChoose, onReconnect, busyKind, onTakeOver, receiving, offerKnown = true, opensSteps = false, showsPlayground = false }: StartScreenProps) {
   const hasDrive = choices.includes('google-drive');
   const local = choices.filter((kind) => kind !== 'google-drive');
   const isBusy = connecting !== null;
@@ -135,6 +138,13 @@ export function StartScreen({ choices, offer, connecting, error, onChoose, onRec
               </Button>
             )}
 
+            {/* The way in without an account, under the Google button. */}
+            {showsPlayground && (
+              <div className={styles.another}>
+                <PlaygroundLink />
+              </div>
+            )}
+
             {!hasDrive && local.length === 0 && (
               <p className={styles.fine} role="status">
                 Google sign-in is not set up in this build, so there is no library to open.
@@ -190,6 +200,7 @@ export function StartScreen({ choices, offer, connecting, error, onChoose, onRec
           error={error}
           onSignIn={() => onChoose('google-drive')}
           onClose={() => setIsStarting(false)}
+          showsPlayground={showsPlayground}
         />
       )}
     </main>

@@ -9,12 +9,15 @@
 import type { VersionId } from '@lopsy/photos-core/library/types';
 import { track } from '../track';
 
-export type PlaygroundAction = 'opened' | 'photo_edited' | 'own_photos_shown' | 'connect_pressed';
+export type PlaygroundAction = 'opened' | 'photo_edited' | 'own_photos_shown' | 'connect_pressed' | 'welcome_shown';
 
 /** What opened "Use your own photos": Import photos, the playground's note, or photos dropped on the window. */
 export type OwnPhotosFrom = 'import' | 'note' | 'drop';
 
-export function trackPlayground(action: PlaygroundAction, from?: OwnPhotosFrom): void {
+/** How the visitor arrived, with `opened`: sent from the front page on a first visit, or a link to the playground. */
+export type ArrivedBy = 'first_visit' | 'link';
+
+export function trackPlayground(action: PlaygroundAction, from?: OwnPhotosFrom | ArrivedBy): void {
   track.event('playground', { action, from });
 }
 

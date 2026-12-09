@@ -18,15 +18,16 @@ export function StartOverDialog({ onClose, onStartOver }: StartOverDialogProps) 
   return (
     <Modal
       title="Start over?"
-      width="sm"
+      width="roomy"
       onClose={onClose}
       footer={
         <>
-          <Button onClick={onClose} data-autofocus>
+          <Button size="lg" onClick={onClose} data-autofocus>
             Cancel
           </Button>
           <Button
             variant="danger"
+            size="lg"
             aria-disabled={busy || undefined}
             onClick={() => {
               if (busy) return;

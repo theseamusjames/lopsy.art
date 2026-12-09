@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import type { Route } from '@playwright/test';
 import type { Page } from './test';
 import { generatedJpeg } from './library';
+import { VISITED } from './visited';
 
 /**
  * A playground set for tests, served through `page.route` at the address
@@ -126,3 +127,8 @@ export async function savedInThisBrowser(page: Page, text: string): Promise<bool
 
 /** Hosts of Google's sign-in, Picker and Drive: the playground asks none of them for anything. */
 export const GOOGLE_HOST = /(^|\.)(google|googleapis|gstatic|googleusercontent)\.com$/;
+
+/** A browser that has been to the site and through the playground's welcome (`src/app/playground/welcome.ts`). */
+export function welcomedBrowser(origin: string) {
+  return { cookies: [], origins: [{ origin, localStorage: [VISITED, { name: 'photonamous.playground.welcomed', value: '1' }] }] };
+}

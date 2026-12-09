@@ -459,7 +459,7 @@ export const rules = [
     name: 'Photonamous component',
     paths: ['apps/photonamous/src/components/:component/**'],
     // The playground's own components: its rule below names its spec.
-    exclude: ['apps/photonamous/src/components/{OwnPhotosDialog,StartOverDialog,PlaygroundPanel,PlaygroundEntry}/**'],
+    exclude: ['apps/photonamous/src/components/{OwnPhotosDialog,StartOverDialog,PlaygroundPanel,PlaygroundEntry,PlaygroundWelcome,PlaygroundLink}/**'],
     photonamous: ['*:component*.spec.ts'],
     fallback: { photonamous: ['@smoke'] },
   },
@@ -482,12 +482,12 @@ export const rules = [
     name: 'Photonamous playground',
     paths: [
       'apps/photonamous/src/app/playground/**',
-      'apps/photonamous/src/components/{OwnPhotosDialog,StartOverDialog,PlaygroundPanel,PlaygroundEntry}/**',
+      'apps/photonamous/src/components/{OwnPhotosDialog,StartOverDialog,PlaygroundPanel,PlaygroundEntry,PlaygroundWelcome,PlaygroundLink}/**',
       'apps/photonamous/scripts/vite-plugin-playground-files.ts',
       'packages/photos-core/src/playground/**',
       'packages/photos-core/src/storage/playground-adapter.ts',
     ],
-    photonamous: ['playground.spec.ts', 'accessibility.spec.ts'],
+    photonamous: ['playground.spec.ts', 'playground-entry.drive.spec.ts', 'accessibility.spec.ts', 'accessibility.drive.spec.ts'],
   },
   {
     name: 'Photonamous previews',

@@ -18,6 +18,13 @@ pnpm run dev:photonamous     # http://localhost:5174 (pnpm run dev starts Lopsy 
 The engine build needs Rust and `wasm-pack` (root `CLAUDE.md`). It is
 needed once, and again after engine changes.
 
+A browser's first visit to the front page opens the playground instead
+of the start screen (`FEATURES.md`, "Playground"); every later visit, and
+any browser that has used the app before, gets the start screen. To see
+the first visit again, use a private window or clear the site's data. The
+e2e configs seed every browser as having visited (`e2e/visited.ts`), so
+only the specs of the first visit start truly empty.
+
 The dev server's start screen offers, under "Development builds only",
 two kinds of storage on this computer. A production build offers neither:
 it is Google Drive or nothing, unless it is built with

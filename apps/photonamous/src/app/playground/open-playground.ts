@@ -11,6 +11,8 @@ import { getPlaygroundBackend } from '../backend-registry';
 import { useUi, type EditTarget } from '../store';
 import { playgroundPhotoParam } from './route';
 import { trackPlayground } from './playground-events';
+import { wasSentOnFirstVisit } from './first-visit';
+import { armWelcome, showWelcomeIfDue } from './welcome';
 
 /** The photo to open: the one asked for, else the first of the set the visitor has not deleted; null when none is left. */
 export function playgroundStart(session: Pick<LibrarySession, 'getView'>, manifest: PlaygroundManifest, wanted: string | null): EditTarget | null {
@@ -35,6 +37,9 @@ export async function openPlayground(options: { readonly takeOver?: boolean } = 
   // "Date added" is the set's order (photos-core playground/seed.ts): the grid and the filmstrip show it as chosen.
   ui.setSort({ key: 'imported', descending: true });
   const start = info ? playgroundStart(connection.session, info.manifest, playgroundPhotoParam(location.search)) : null;
+  armWelcome();
+  // Over the Edit view once it is on screen (EditSlot); at once over the grid when no photo is left to open.
   if (start) ui.setEditing(start);
-  trackPlayground('opened');
+  else showWelcomeIfDue();
+  trackPlayground('opened', wasSentOnFirstVisit() ? 'first_visit' : 'link');
 }

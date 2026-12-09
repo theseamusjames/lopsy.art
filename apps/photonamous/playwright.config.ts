@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { VISITED } from './e2e/visited';
 import { firefoxUserPrefs, gpuArgs, hardwareGpuArgs, isHardwareGpu, rendererEnv, suiteBrowser } from './e2e/gpu-args';
 
 /**
@@ -82,9 +83,10 @@ export function openTools(ids: readonly string[]): Record<string, boolean> {
 export function withEditSectionsOpen(...origins: string[]) {
   return {
     cookies: [],
-    origins: origins.map((origin) => ({ origin, localStorage: [{ name: 'photonamous.edit-tools-open', value: JSON.stringify(openTools(EDIT_SECTIONS)) }] })),
+    origins: origins.map((origin) => ({ origin, localStorage: [VISITED, { name: 'photonamous.edit-tools-open', value: JSON.stringify(openTools(EDIT_SECTIONS)) }] })),
   };
 }
+
 
 /**
  * The suite in Chromium (the default): the app's specs, and the Drive

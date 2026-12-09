@@ -49,6 +49,34 @@
   padding: var(--space-3) var(--space-8) var(--space-8);
 }
 
+/*
+ * A dialog that welcomes rather than asks (the playground's welcome): a
+ * measure of about 60 characters, a larger title, and room on every side,
+ * with no rule above its one button.
+ */
+.roomy {
+  max-width: 520px;
+}
+
+.roomy .header {
+  padding: var(--space-8) var(--space-6) var(--space-3) var(--space-8);
+}
+
+.roomy .title {
+  font-size: var(--font-size-xl);
+}
+
+.roomy .body {
+  padding: var(--space-2) var(--space-8) var(--space-6);
+  font-size: var(--font-size-lg);
+  line-height: 1.6;
+}
+
+.roomy .footer {
+  padding: 0 var(--space-8) var(--space-8);
+  border-top: none;
+}
+
 .header {
   display: flex;
   align-items: center;
@@ -93,5 +121,17 @@
 
   .xl .body {
     padding: var(--space-2) var(--space-4) var(--space-4);
+  }
+
+  .roomy .header {
+    padding: var(--space-6) var(--space-4) var(--space-2) var(--space-5);
+  }
+
+  .roomy .body {
+    padding: var(--space-2) var(--space-5) var(--space-5);
+  }
+
+  .roomy .footer {
+    padding: 0 var(--space-5) var(--space-5);
   }
 }

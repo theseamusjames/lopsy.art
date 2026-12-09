@@ -41,7 +41,9 @@ export type Dialog =
   /** The playground's "Use your own photos": importing needs Google Drive (components/OwnPhotosDialog). */
   | { readonly kind: 'own-photos'; readonly from: OwnPhotosFrom }
   /** The playground's Start over, to confirm. */
-  | { readonly kind: 'start-over' };
+  | { readonly kind: 'start-over' }
+  /** The playground's welcome, the first time this browser opens it (app/playground/welcome.ts). */
+  | { readonly kind: 'welcome' };
 export type DialogKind = Dialog['kind'];
 /** The dialogs opened with nothing but their name. */
 export type PlainDialogKind = Exclude<DialogKind, 'import' | 'delete' | 'own-photos'>;
@@ -269,7 +271,8 @@ export const useUi = create<UiState>()((set, get) => ({
     if (isPlaygroundConnection(get().connection)) return get().askOwnPhotos('drop');
     set({ dialog: { kind: 'import', files }, popover: null });
   },
-  askOwnPhotos: (from) => set({ dialog: { kind: 'own-photos', from }, popover: null }),
+  // The welcome comes first: the two never stack.
+  askOwnPhotos: (from) => set(get().dialog?.kind === 'welcome' ? {} : { dialog: { kind: 'own-photos', from }, popover: null }),
   askDelete: (ids) => set(ids.length > 0 ? { dialog: { kind: 'delete', ids }, popover: null } : {}),
   setPopover: (popover) => set({ popover }),
   setEditSizes: (editSizes) => set({ editSizes }),

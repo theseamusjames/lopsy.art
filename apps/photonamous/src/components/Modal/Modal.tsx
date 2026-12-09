@@ -13,8 +13,11 @@ interface ModalProps {
   children: ReactNode;
   /** Buttons along the bottom. */
   footer?: ReactNode;
-  /** `xl` is for a dialog that lays its content out in columns: wider, with a larger title and more padding. */
-  width?: 'sm' | 'md' | 'lg' | 'xl';
+  /**
+   * `xl` is for a dialog that lays its content out in columns: wider, with a larger title and more padding.
+   * `roomy` is for one that welcomes rather than asks: a reading measure, a larger title and room on every side.
+   */
+  width?: 'sm' | 'md' | 'lg' | 'xl' | 'roomy';
 }
 
 /** The first thing to focus: a `data-autofocus` element, else the first control in the body or footer, else the dialog. */

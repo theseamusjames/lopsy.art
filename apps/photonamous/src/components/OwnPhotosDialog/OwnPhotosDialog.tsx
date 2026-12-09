@@ -25,13 +25,16 @@ export function OwnPhotosDialog({ from, onClose, onConnect }: OwnPhotosDialogPro
   return (
     <Modal
       title="Use your own photos"
-      width="sm"
+      width="roomy"
       onClose={onClose}
       footer={
         <>
-          <Button onClick={onClose}>Not now</Button>
+          <Button size="lg" onClick={onClose}>
+            Not now
+          </Button>
           <Button
             variant="primary"
+            size="lg"
             data-autofocus
             aria-disabled={leaving || undefined}
             onClick={() => {
@@ -45,10 +48,11 @@ export function OwnPhotosDialog({ from, onClose, onConnect }: OwnPhotosDialogPro
         </>
       }
     >
-      <div className={styles.body}>
-        <p>This playground has sample photos only. To import your own, connect your Google Drive: Photonamous keeps your photos and edits there, in a folder of its own.</p>
-        <p className={styles.note}>Your changes to the sample photos stay in this browser.</p>
-      </div>
+      {/* Seamus's words. */}
+      <p className={styles.body}>
+        To import your own photos, connect your Google Drive. Photonamous will create a folder to store your photos and edits on there, and
+        that's the only folder it can access. That way they're available from anywhere.
+      </p>
     </Modal>
   );
 }

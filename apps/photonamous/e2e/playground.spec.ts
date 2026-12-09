@@ -1,7 +1,7 @@
 import { expect, test, type Page } from './test';
 import { openControl } from './edit-panel';
 import { tiles } from './library';
-import { fileNameOf, fixtureJpegs, GOOGLE_HOST, openPlayground, savedInThisBrowser, servePlayground } from './playground';
+import { fileNameOf, fixtureJpegs, GOOGLE_HOST, openPlayground, savedInThisBrowser, servePlayground, welcomedBrowser } from './playground';
 
 /**
  * /playground: the sample set opens in the Edit view with no account,
@@ -10,7 +10,8 @@ import { fileNameOf, fixtureJpegs, GOOGLE_HOST, openPlayground, savedInThisBrows
  * fixture served by `page.route` (playground.ts), never the checkout's own.
  */
 
-test.use({ actionTimeout: 15_000 });
+// A browser that has been to the site and through the welcome: the tests of a first visit start empty (below).
+test.use({ actionTimeout: 15_000, storageState: async ({ baseURL }, use) => use(welcomedBrowser(baseURL ?? '')) });
 
 /** Every host the page asked for something. */
 function watchHosts(page: Page): Set<string> {
@@ -46,6 +47,51 @@ async function editTile(page: Page, id: string): Promise<void> {
 
 const history = (page: Page) => page.getByTestId('history-list');
 const ownPhotos = (page: Page) => page.getByRole('dialog', { name: 'Use your own photos' });
+const welcome = (page: Page) => page.getByRole('dialog', { name: 'Welcome to the playground!' });
+
+test.describe('a browser new to the site', () => {
+  test.use({ storageState: { cookies: [], origins: [] } });
+
+  test('the first open welcomes the visitor over the editor, once', async ({ page }) => {
+    const jpegs = await fixtureJpegs(page);
+    await servePlayground(page, ['first', 'second'], jpegs);
+    await openPlayground(page, 'first');
+    await expect(welcome(page)).toBeVisible();
+    await expect(welcome(page)).toContainText('This is a set of raw photos you can use to try out the tool.');
+    await expect(welcome(page).getByRole('button', { name: "Let's go!" })).toBeFocused();
+    await welcome(page).getByRole('button', { name: "Let's go!" }).click();
+    await expect(welcome(page)).toHaveCount(0);
+    // Focus goes back to the Edit view, not to the page's body.
+    expect(await page.evaluate(() => document.activeElement !== document.body && document.activeElement !== null)).toBe(true);
+
+    await page.reload();
+    await page.waitForFunction((name) => document.title.startsWith(`${name} – Edit`), fileNameOf('first'));
+    await expect(history(page)).toBeVisible({ timeout: 30_000 });
+    await expect(welcome(page)).toHaveCount(0);
+  });
+
+  test('the front page opens the playground the first time, the start screen after, and its link goes back', async ({ page }) => {
+    const jpegs = await fixtureJpegs(page);
+    await servePlayground(page, ['first', 'second'], jpegs);
+    await page.goto('/');
+    await page.waitForFunction((name) => document.title.startsWith(`${name} – Edit`), fileNameOf('first'), { timeout: 30_000 });
+    expect(new URL(page.url()).pathname).toBe('/playground');
+    await expect(welcome(page)).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(welcome(page)).toHaveCount(0);
+    // Replaced, not pushed: Back leaves the site (the blank page the test began on), never to the front page and back here.
+    await page.goBack();
+    expect(page.url()).toBe('about:blank');
+
+    // The second visit: the start screen, with the way back in.
+    await page.goto('/');
+    await expect(page.getByRole('heading', { name: 'Photonamous' })).toBeVisible({ timeout: 15_000 });
+    expect(new URL(page.url()).pathname).toBe('/');
+    await page.getByRole('link', { name: 'Or try it in the playground' }).click();
+    await page.waitForFunction((name) => document.title.startsWith(`${name} – Edit`), fileNameOf('first'), { timeout: 30_000 });
+    await expect(welcome(page)).toHaveCount(0);
+  });
+});
 
 test('opens the set’s first photo in the Edit view, with no account and no Google host', async ({ page }) => {
   const hosts = watchHosts(page);
@@ -109,6 +155,9 @@ test('an edit survives a reload, and Start over clears it', async ({ page }) => 
   await expect(confirm.getByRole('button', { name: 'Cancel' })).toBeFocused();
   await confirm.getByRole('button', { name: 'Delete my changes' }).click();
   await page.waitForFunction((name) => document.title.startsWith(`${name} – Edit`), fileNameOf('first'), { timeout: 30_000 });
+  // As a new visitor finds it: the welcome again, and the photo as it came.
+  await expect(welcome(page)).toBeVisible({ timeout: 30_000 });
+  await welcome(page).getByRole('button', { name: "Let's go!" }).click();
   await expect(history(page).getByRole('button')).toHaveText(['Original'], { timeout: 30_000 });
 });
 
