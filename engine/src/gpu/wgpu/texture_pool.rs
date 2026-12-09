@@ -293,6 +293,23 @@ impl TexturePool {
         self.entries.get(handle.index()).and_then(|e| e.as_ref())
     }
 
+    /// Whether `handle` names a live texture. Unlike [`Self::get`] it never
+    /// makes a pending clear, so an existence check costs nothing on the
+    /// GPU: the pass that then writes the texture makes the clear, or skips
+    /// it when it writes every texel (#2009).
+    pub fn contains(&self, handle: TextureHandle) -> bool {
+        let Some(entry) = self.entry(handle) else { return false };
+        if !entry.in_use {
+            self.misuse("read after release", handle);
+        }
+        true
+    }
+
+    /// [`Self::contains`] as an `Option`, for `?` and `ok_or`.
+    pub fn live(&self, handle: TextureHandle) -> Option<()> {
+        self.contains(handle).then_some(())
+    }
+
     /// The texture, cleared first if a clear is pending: what is read,
     /// copied or uploaded through it sees the texture as `acquire` promised.
     pub fn get(&self, handle: TextureHandle) -> Option<&wgpu::Texture> {

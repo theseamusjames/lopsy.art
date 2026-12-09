@@ -1,5 +1,8 @@
-use wasm_bindgen::JsCast;
+use std::rc::Rc;
+
 use web_sys::{WebGl2RenderingContext, WebGlTexture};
+
+use super::state::GlState;
 
 use crate::gpu::pool_policy::{self, FreeTexture};
 use crate::gpu::Channels;
@@ -86,10 +89,13 @@ pub struct TexturePool {
     /// rejects it up front (#934).
     max_size: u32,
     gl: WebGl2RenderingContext,
+    /// What the backend has bound and set, restored after a pending clear
+    /// without asking the driver (`state.rs`, #2009).
+    state: Rc<GlState>,
 }
 
 impl TexturePool {
-    pub(in crate::gpu) fn new(gl: &WebGl2RenderingContext, use_float: bool, max_size: u32) -> Self {
+    pub(in crate::gpu) fn new(gl: &WebGl2RenderingContext, use_float: bool, max_size: u32, state: Rc<GlState>) -> Self {
         let has_small_float = use_float
             && [WebGl2RenderingContext::R16F, WebGl2RenderingContext::RG16F].into_iter().all(|format| Self::is_renderable(gl, format));
         Self {
@@ -102,6 +108,7 @@ impl TexturePool {
             has_small_float,
             max_size,
             gl: gl.clone(),
+            state,
         }
     }
 
@@ -397,6 +404,23 @@ impl TexturePool {
         }
     }
 
+    /// Whether `handle` names a live texture. Unlike [`Self::get`] it never
+    /// makes a pending clear, so an existence check costs nothing on the
+    /// GPU: the pass that then writes the texture makes the clear, or skips
+    /// it when it writes every texel (#2009).
+    pub fn contains(&self, handle: TextureHandle) -> bool {
+        let Some(entry) = self.entry(handle) else { return false };
+        if !entry.in_use {
+            self.misuse("read after release", handle);
+        }
+        true
+    }
+
+    /// [`Self::contains`] as an `Option`, for `?` and `ok_or`.
+    pub fn live(&self, handle: TextureHandle) -> Option<()> {
+        self.contains(handle).then_some(())
+    }
+
     /// The texture, cleared first if a clear is pending: what reads,
     /// copies, uploads or samples it sees it as `acquire` promised.
     pub fn get(&self, handle: TextureHandle) -> Option<&WebGlTexture> {
@@ -420,21 +444,23 @@ impl TexturePool {
     }
 
     /// `entry`'s pending clear, made now through a framebuffer of the
-    /// pool's own. Whatever draw and read framebuffers, viewport, scissor
-    /// test, write mask and clear colour were set are set again afterwards,
-    /// so a clear made in the middle of other work changes nothing else.
+    /// pool's own. The draw and read framebuffers, scissor test and write
+    /// mask are set again afterwards from what the backend recorded
+    /// (`state.rs`), so a clear made in the middle of other work changes
+    /// nothing else. It asks the driver nothing: a state query waits for
+    /// the GPU to catch up with everything queued (#2009). The clear
+    /// colour is left at zero, as every clear sets its own; the viewport
+    /// is not touched.
     fn flush(&self, entry: &TextureEntry) {
         if !entry.clear_pending.replace(false) {
             return;
         }
         let gl = &self.gl;
         let Some(fbo) = self.clear_fbo.get_or_init(|| gl.create_framebuffer()).as_ref() else { return };
-        let bound = |which| gl.get_parameter(which).ok().and_then(|v| v.dyn_into::<web_sys::WebGlFramebuffer>().ok());
-        let (draw, read) = (bound(WebGl2RenderingContext::DRAW_FRAMEBUFFER_BINDING), bound(WebGl2RenderingContext::READ_FRAMEBUFFER_BINDING));
-        let viewport = gl.get_parameter(WebGl2RenderingContext::VIEWPORT).ok().and_then(|v| v.dyn_into::<js_sys::Int32Array>().ok());
-        let is_scissored = gl.is_enabled(WebGl2RenderingContext::SCISSOR_TEST);
-        let mask = gl.get_parameter(WebGl2RenderingContext::COLOR_WRITEMASK).ok().map(|v| js_sys::Array::from(&v));
-        let clear_color = gl.get_parameter(WebGl2RenderingContext::COLOR_CLEAR_VALUE).ok().and_then(|v| v.dyn_into::<js_sys::Float32Array>().ok());
+        let state = &self.state;
+        let (draw, read) = state.framebuffers();
+        let is_scissored = state.is_scissored();
+        let mask = state.write_mask();
 
         gl.bind_framebuffer(WebGl2RenderingContext::FRAMEBUFFER, Some(fbo));
         gl.framebuffer_texture_2d(
@@ -447,7 +473,9 @@ impl TexturePool {
         if is_scissored {
             gl.disable(WebGl2RenderingContext::SCISSOR_TEST);
         }
-        gl.color_mask(true, true, true, true);
+        if mask != [true; 4] {
+            gl.color_mask(true, true, true, true);
+        }
         gl.clear_color(0.0, 0.0, 0.0, 0.0);
         gl.clear(WebGl2RenderingContext::COLOR_BUFFER_BIT);
         // Detached, so the pool's framebuffer never keeps a texture alive.
@@ -455,18 +483,11 @@ impl TexturePool {
 
         gl.bind_framebuffer(WebGl2RenderingContext::DRAW_FRAMEBUFFER, draw.as_ref());
         gl.bind_framebuffer(WebGl2RenderingContext::READ_FRAMEBUFFER, read.as_ref());
-        if let Some(v) = viewport.filter(|v| v.length() == 4) {
-            gl.viewport(v.get_index(0), v.get_index(1), v.get_index(2), v.get_index(3));
-        }
         if is_scissored {
             gl.enable(WebGl2RenderingContext::SCISSOR_TEST);
         }
-        if let Some(m) = mask.filter(|m| m.length() == 4) {
-            let on = |i| m.get(i).as_bool().unwrap_or(true);
-            gl.color_mask(on(0), on(1), on(2), on(3));
-        }
-        if let Some(c) = clear_color.filter(|c| c.length() == 4) {
-            gl.clear_color(c.get_index(0), c.get_index(1), c.get_index(2), c.get_index(3));
+        if mask != [true; 4] {
+            gl.color_mask(mask[0], mask[1], mask[2], mask[3]);
         }
     }
 

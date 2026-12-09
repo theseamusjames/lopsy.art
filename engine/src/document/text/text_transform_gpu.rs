@@ -42,7 +42,7 @@ pub fn render_text_raster_transformed(
         engine.texture_pool.delete(src);
         return Err(e);
     }
-    if engine.texture_pool.get(src).is_none() {
+    if !engine.texture_pool.contains(src) {
         engine.texture_pool.delete(src);
         return Err("Text raster texture missing".to_string());
     }

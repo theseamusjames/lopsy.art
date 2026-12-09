@@ -147,6 +147,7 @@ engine/
         context.rs      # WebGL2 context wrapper, extension detection
         texture_pool.rs # Texture allocation, RGBA8/RGBA16F (R16F/RG16F for `Channels`), upload/read
         framebuffer.rs  # FBO pool for render-to-texture
+        state.rs        # The bound framebuffers, scissor and write mask as set, so a pending clear restores them unasked
         program.rs      # Shader compilation, linking, uniform upload
         pass.rs         # What a pass does to the WebGL context
       read.rs         # `Read<T>`: a readback the backend completes when it can

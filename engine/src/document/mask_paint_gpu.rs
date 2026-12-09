@@ -70,10 +70,10 @@ pub(crate) fn paint_mask_dabs_scissored(
     dab: MaskDab,
 ) {
     let Some((w, h)) = engine.texture_pool.get_size(tex_handle) else { return };
-    if engine.texture_pool.get(tex_handle).is_none() { return; }
+    if !engine.texture_pool.contains(tex_handle) { return; }
     // The copy-back samples scratch by v_uv, so scratch must match the mask exactly.
     if engine.ensure_scratch_size(w, h).is_err() { return; }
-    if engine.texture_pool.get(engine.scratch_texture_a).is_none() { return; }
+    if !engine.texture_pool.contains(engine.scratch_texture_a) { return; }
     let (ox, oy) = origin;
 
     for chunk in points.chunks_exact(2) {
@@ -117,7 +117,7 @@ pub(crate) fn draw_pencil_blocks_gpu(
 ) {
     if size <= 0.0 { return; }
     let (w, h) = engine.texture_pool.get_size(tex_handle).unwrap_or((1, 1));
-    if engine.texture_pool.get(tex_handle).is_none() { return; }
+    if !engine.texture_pool.contains(tex_handle) { return; }
 
     let points = lopsy_core::brush::interpolate_points(x0, y0, x1, y1, 1.0);
     if points.len() < 2 { return; }
@@ -276,7 +276,7 @@ pub fn render_mask_linear_gradient(
 
     let Some(&tex_handle) = engine.layer_masks.get(layer_id) else { return };
     let (w, h) = engine.texture_pool.get_size(tex_handle).unwrap_or((1, 1));
-    if engine.texture_pool.get(tex_handle).is_none() {
+    if !engine.texture_pool.contains(tex_handle) {
         return;
     }
 
@@ -318,7 +318,7 @@ pub fn render_mask_radial_gradient(
 
     let Some(&tex_handle) = engine.layer_masks.get(layer_id) else { return };
     let (w, h) = engine.texture_pool.get_size(tex_handle).unwrap_or((1, 1));
-    if engine.texture_pool.get(tex_handle).is_none() {
+    if !engine.texture_pool.contains(tex_handle) {
         return;
     }
 
@@ -349,7 +349,7 @@ pub fn read_mask_texture(engine: &mut EngineInner, layer_id: &str) -> Read<Optio
     let none = || Read::ready(Ok(None));
     let Some(&handle) = engine.layer_masks.get(layer_id) else { return none() };
     let Some((w, h)) = engine.texture_pool.get_size(handle) else { return none() };
-    if engine.texture_pool.get(handle).is_none() {
+    if !engine.texture_pool.contains(handle) {
         return none();
     }
 

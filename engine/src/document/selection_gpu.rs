@@ -38,7 +38,7 @@ pub fn feather_selection_mask(engine: &mut EngineInner, radius: u32) {
         None => return,
     };
     let (w, h) = engine.texture_pool.get_size(mask_handle).unwrap_or((1, 1));
-    if engine.texture_pool.get(mask_handle).is_none() {
+    if !engine.texture_pool.contains(mask_handle) {
         return;
     }
 
@@ -83,7 +83,7 @@ pub fn read_selection_mask(engine: &EngineInner) -> Read<(u32, u32, Vec<u8>)> {
     };
     let (w, h) = engine.texture_pool.get_size(mask_handle).unwrap_or((0, 0));
     if w == 0 || h == 0 { return none(); }
-    if engine.texture_pool.get(mask_handle).is_none() {
+    if !engine.texture_pool.contains(mask_handle) {
         return none();
     }
 

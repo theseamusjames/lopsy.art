@@ -841,7 +841,7 @@ pub fn read_layer_thumbnail(engine: &EngineInner, layer_id: &str, max_size: u32)
         Some(&t) => t,
         None => return Read::ready(Ok(Vec::new())),
     };
-    if engine.texture_pool.get(tex_handle).is_none() {
+    if !engine.texture_pool.contains(tex_handle) {
         return Read::ready(Ok(Vec::new()));
     }
     let (w, h) = engine.texture_pool.get_size(tex_handle).unwrap_or((0, 0));
@@ -860,7 +860,7 @@ pub fn read_layer_thumbnail(engine: &EngineInner, layer_id: &str, max_size: u32)
 /// Returns 8-byte header [width_u32_le, height_u32_le] + RGBA pixels.
 pub fn read_composite_thumbnail(engine: &EngineInner, max_size: u32) -> Read<Vec<u8>> {
     let composite = engine.composite_texture;
-    if engine.texture_pool.get(composite).is_none() {
+    if !engine.texture_pool.contains(composite) {
         return Read::ready(Ok(Vec::new()));
     }
     let (w, h) = (engine.doc_width, engine.doc_height);

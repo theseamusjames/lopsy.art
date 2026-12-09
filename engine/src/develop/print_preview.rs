@@ -38,7 +38,7 @@ pub fn params(size: i32, warn: bool) -> PrintPreviewParams {
 pub fn upload(engine: &mut EngineInner, existing: Option<TextureHandle>, table: &PreviewTable) -> Result<TextureHandle, String> {
     let (w, h) = (table.width(), table.height());
     let reusable = existing.filter(|&t| engine.texture_pool.get_size(t) == Some((w, h)));
-    if let Some(old) = existing.filter(|&t| Some(t) != reusable && engine.texture_pool.get(t).is_some()) {
+    if let Some(old) = existing.filter(|&t| Some(t) != reusable && engine.texture_pool.contains(t)) {
         engine.texture_pool.release(old);
     }
     let texture = match reusable {

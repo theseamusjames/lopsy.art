@@ -775,7 +775,7 @@ impl EngineInner {
         // A GPU blit keeps the growth off the CPU: a readback here was a
         // synchronous full-texture FLOAT read plus a lossy 8-bit re-upload
         // on the first stroke after every Move (#1380).
-        let new_tex = if self.texture_pool.get(layer_tex).is_some() && lw > 0 && lh > 0 {
+        let new_tex = if self.texture_pool.contains(layer_tex) && lw > 0 && lh > 0 {
             crate::document::layer_manager::copy_into_larger_texture(
                 self, layer_tex, lw, lh, new_w, new_h, layer_x - min_x, layer_y - min_y,
             )?
@@ -1046,7 +1046,7 @@ impl EngineInner {
         };
 
         let dst = self.texture_pool.acquire(w, h)?;
-        if self.texture_pool.get(dst).is_none() {
+        if !self.texture_pool.contains(dst) {
             self.texture_pool.release(dst);
             return Err("Mask texture not found".into());
         }

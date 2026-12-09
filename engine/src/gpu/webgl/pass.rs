@@ -54,7 +54,7 @@ impl<'a> GpuRef<'a> {
 
     /// Whether `texture` still names a live texture.
     pub fn has_texture(self, texture: TextureHandle) -> bool {
-        self.textures.get(texture).is_some()
+        self.textures.contains(texture)
     }
 
     /// Unbind the textures on units `0..count`, leaving unit 0 active. A
@@ -187,11 +187,11 @@ impl<'a> GpuRef<'a> {
         self.fbos.attach_texture(self.render_fbo, tex);
         self.fbos.bind(self.render_fbo);
         gl.viewport(0, 0, w as i32, h as i32);
-        gl.enable(GL::SCISSOR_TEST);
+        self.fbos.state().set_scissor_test(true);
         gl.scissor(rect.x, rect.y, rect.width as i32, rect.height as i32);
         gl.clear_color(color[0], color[1], color[2], color[3]);
         gl.clear(GL::COLOR_BUFFER_BIT);
-        gl.disable(GL::SCISSOR_TEST);
+        self.fbos.state().set_scissor_test(false);
         self.fbos.unbind();
         true
     }
@@ -369,7 +369,7 @@ impl<'a> RawPass<'a> {
 
         // The pack buffer copy is queued ahead of these deletes, so the
         // staging objects can go now either way.
-        gl.bind_framebuffer(GL::FRAMEBUFFER, None);
+        self.gpu.fbos.state().bind_framebuffer(GL::FRAMEBUFFER, None);
         gl.delete_framebuffer(Some(&fbo));
         gl.delete_texture(Some(&staging));
 
@@ -404,7 +404,7 @@ impl<'a> RawPass<'a> {
             gl.delete_texture(Some(&staging));
             return None;
         };
-        gl.bind_framebuffer(GL::FRAMEBUFFER, Some(&fbo));
+        self.gpu.fbos.state().bind_framebuffer(GL::FRAMEBUFFER, Some(&fbo));
         gl.framebuffer_texture_2d(GL::FRAMEBUFFER, GL::COLOR_ATTACHMENT0, GL::TEXTURE_2D, Some(&staging), 0);
         gl.viewport(0, 0, w as i32, h as i32);
         gl.draw_arrays(GL::TRIANGLES, 0, 3);
@@ -461,7 +461,7 @@ impl<'a> RawPass<'a> {
         match self.scissor {
             Scissor::Off => {}
             Scissor::Rect(rect) => {
-                gl.enable(GL::SCISSOR_TEST);
+                fbos.state().set_scissor_test(true);
                 gl.scissor(rect.x, rect.y, rect.width as i32, rect.height as i32);
                 is_scissor_enabled = true;
             }
@@ -493,7 +493,7 @@ impl<'a> RawPass<'a> {
         // The mask limits the clear below as well as the draws.
         let m = self.write_mask;
         if m != ColorMask::ALL {
-            gl.color_mask(m.r, m.g, m.b, m.a);
+            fbos.state().color_mask(m.r, m.g, m.b, m.a);
         }
 
         if let Some([r, g, b, a]) = self.clear {
@@ -544,7 +544,7 @@ impl RawActivePass<'_> {
     pub(in crate::gpu) fn draw_in(&mut self, rect: Rect) {
         let gl = self.gpu.gl;
         if !self.is_scissor_enabled {
-            gl.enable(GL::SCISSOR_TEST);
+            self.gpu.fbos.state().set_scissor_test(true);
             self.is_scissor_enabled = true;
         }
         gl.scissor(rect.x, rect.y, rect.width as i32, rect.height as i32);
@@ -563,10 +563,10 @@ impl Drop for RawActivePass<'_> {
             gl.blend_func(GL::ONE, GL::ZERO);
         }
         if self.is_scissor_enabled {
-            gl.disable(GL::SCISSOR_TEST);
+            self.gpu.fbos.state().set_scissor_test(false);
         }
         if self.write_mask != ColorMask::ALL {
-            gl.color_mask(true, true, true, true);
+            self.gpu.fbos.state().color_mask(true, true, true, true);
         }
         if matches!(self.target, Target::Texture(_)) {
             self.gpu.fbos.unbind();

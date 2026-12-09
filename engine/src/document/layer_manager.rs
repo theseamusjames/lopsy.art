@@ -278,8 +278,8 @@ pub fn duplicate_texture(
     // The dst texture at the source's size; marked whatever happens once it
     // may have been replaced.
     let result = sized_layer_texture(engine, dst_id, sw, sh).and_then(|dst_handle| {
-        engine.texture_pool.get(dst_handle).ok_or("Dst texture not found")?;
-        engine.texture_pool.get(src_handle).ok_or("Src texture not found")?;
+        engine.texture_pool.live(dst_handle).ok_or("Dst texture not found")?;
+        engine.texture_pool.live(src_handle).ok_or("Src texture not found")?;
         copy_texture_exact(engine, src_handle, dst_handle, sw, sh);
         Ok(())
     });
@@ -318,8 +318,8 @@ pub fn merge_layers(
     let bottom_desc = engine.layer_stack.iter().find(|l| l.id == bottom_id).cloned()
         .ok_or_else(|| format!("Bottom layer desc {bottom_id} not found"))?;
 
-    engine.texture_pool.get(top_handle).ok_or("Top texture not found")?;
-    engine.texture_pool.get(bottom_handle).ok_or("Bottom texture not found")?;
+    engine.texture_pool.live(top_handle).ok_or("Top texture not found")?;
+    engine.texture_pool.live(bottom_handle).ok_or("Bottom texture not found")?;
 
     // Merging bakes the top layer's mask into the composited alpha (its
     // mask disappears along with the layer) but must NOT bake the bottom
@@ -329,7 +329,7 @@ pub fn merge_layers(
         let enabled = top_desc.mask.as_ref().is_some_and(|m| m.enabled);
         if !enabled { return None; }
         let (mw, mh) = engine.texture_pool.get_size(mask_handle)?;
-        engine.texture_pool.get(mask_handle)?;
+        engine.texture_pool.live(mask_handle)?;
         Some((mask_handle, mw, mh))
     });
 
@@ -351,7 +351,7 @@ pub fn merge_layers(
     // Step 1: clear scratch_b, then blend bottom onto it in doc space
     // (src = bottom, dst = scratch_b cleared → scratch_a).
     engine.gpu().clear(engine.scratch_texture_b, [0.0, 0.0, 0.0, 0.0]);
-    engine.texture_pool.get(engine.scratch_texture_b).ok_or("scratch_b not found")?;
+    engine.texture_pool.live(engine.scratch_texture_b).ok_or("scratch_b not found")?;
     let bottom_opacity = if bake_bottom_opacity { bottom_desc.opacity } else { 1.0 };
     let doc_size = [doc_w as f32, doc_h as f32];
     let bottom_params = BlendParams::plain(
@@ -369,7 +369,7 @@ pub fn merge_layers(
 
     // Step 2: blend top onto scratch_a → scratch_b. Scratch B is the
     // target now, so it must not stay bound as step 1's destination input.
-    engine.texture_pool.get(engine.scratch_texture_a).ok_or("scratch_a not found")?;
+    engine.texture_pool.live(engine.scratch_texture_a).ok_or("scratch_a not found")?;
     {
         let shader = engine.shaders.blend_for_mode(top_desc.blend_mode as i32)?;
         let plain = BlendParams::plain(
@@ -405,8 +405,8 @@ pub fn merge_layers(
 
     // Step 3: replace bottom texture with doc-sized result from scratch_b
     let new_tex = engine.texture_pool.acquire(doc_w, doc_h)?;
-    engine.texture_pool.get(new_tex).ok_or("new texture not found")?;
-    engine.texture_pool.get(engine.scratch_texture_b).ok_or("scratch_b not found")?;
+    engine.texture_pool.live(new_tex).ok_or("new texture not found")?;
+    engine.texture_pool.live(engine.scratch_texture_b).ok_or("scratch_b not found")?;
     let _ = engine.pass(&engine.shaders.blit, ())
         .texture("u_tex", engine.scratch_texture_b)
         .draw(Target::Texture(new_tex));
@@ -456,7 +456,7 @@ pub fn rotate_texture_90(
     let tex_handle = *engine.layer_textures.get(layer_id)
         .ok_or_else(|| format!("Layer {layer_id} not found"))?;
     let (w, h) = engine.texture_pool.get_size(tex_handle).unwrap_or((1, 1));
-    engine.texture_pool.get(tex_handle).ok_or("Texture not found")?;
+    engine.texture_pool.live(tex_handle).ok_or("Texture not found")?;
 
     // Rotated dimensions are swapped
     let new_w = h;
@@ -464,7 +464,7 @@ pub fn rotate_texture_90(
 
     // Allocate a new texture with swapped dimensions
     let new_tex = engine.texture_pool.acquire(new_w, new_h)?;
-    engine.texture_pool.get(new_tex).ok_or("New texture not found")?;
+    engine.texture_pool.live(new_tex).ok_or("New texture not found")?;
 
     // Render rotated into new texture
     let _ = engine.pass(&engine.shaders.rotate90, Rotate90Params { clockwise: i32::from(clockwise) })
@@ -489,11 +489,11 @@ pub fn scale_texture(
 ) -> Result<(), String> {
     let tex_handle = *engine.layer_textures.get(layer_id)
         .ok_or_else(|| format!("Layer {layer_id} not found"))?;
-    engine.texture_pool.get(tex_handle).ok_or("Texture not found")?;
+    engine.texture_pool.live(tex_handle).ok_or("Texture not found")?;
 
     // Allocate new texture at target size
     let new_tex = engine.texture_pool.acquire(new_w, new_h)?;
-    engine.texture_pool.get(new_tex).ok_or("New texture not found")?;
+    engine.texture_pool.live(new_tex).ok_or("New texture not found")?;
 
     // Bilinear resample in premultiplied space (see include/premul_sample.wgsl).
     let _ = engine.pass(&engine.shaders.blit_resample, ())
@@ -524,10 +524,10 @@ pub fn resample_texture_region(
 ) -> Result<(), String> {
     let tex_handle = *engine.layer_textures.get(layer_id)
         .ok_or_else(|| format!("Layer {layer_id} not found"))?;
-    engine.texture_pool.get(tex_handle).ok_or("Texture not found")?;
+    engine.texture_pool.live(tex_handle).ok_or("Texture not found")?;
 
     let new_tex = engine.texture_pool.acquire(new_w, new_h)?;
-    engine.texture_pool.get(new_tex).ok_or("New texture not found")?;
+    engine.texture_pool.live(new_tex).ok_or("New texture not found")?;
 
     let _ = engine.pass(&engine.shaders.blit_resample_region, BlitRegionParams { scale, offset })
         .texture("u_tex", tex_handle)
@@ -556,10 +556,10 @@ pub fn resize_canvas_texture(
 ) -> Result<(), String> {
     let tex_handle = *engine.layer_textures.get(layer_id)
         .ok_or_else(|| format!("Layer {layer_id} not found"))?;
-    engine.texture_pool.get(tex_handle).ok_or("Texture not found")?;
+    engine.texture_pool.live(tex_handle).ok_or("Texture not found")?;
 
     let new_tex = engine.texture_pool.acquire(new_w, new_h)?;
-    engine.texture_pool.get(new_tex).ok_or("New texture not found")?;
+    engine.texture_pool.live(new_tex).ok_or("New texture not found")?;
 
     // Map output UV to source UV:
     // The layer was at (old_layer_x, old_layer_y) in old doc space.
@@ -598,10 +598,10 @@ pub fn crop_texture(
     let tex_handle = *engine.layer_textures.get(layer_id)
         .ok_or_else(|| format!("Layer {layer_id} not found"))?;
     let (old_w, old_h) = engine.texture_pool.get_size(tex_handle).unwrap_or((1, 1));
-    engine.texture_pool.get(tex_handle).ok_or("Texture not found")?;
+    engine.texture_pool.live(tex_handle).ok_or("Texture not found")?;
 
     let new_tex = engine.texture_pool.acquire(crop_w, crop_h)?;
-    engine.texture_pool.get(new_tex).ok_or("New texture not found")?;
+    engine.texture_pool.live(new_tex).ok_or("New texture not found")?;
 
     // Map output UV [0,1] over crop region to source UV [0,1] over old texture.
     // output pixel = crop_offset + v_uv * crop_size (in doc space)
@@ -634,7 +634,7 @@ pub fn flip_texture(
     let tex_handle = *engine.layer_textures.get(layer_id)
         .ok_or_else(|| format!("Layer {layer_id} not found"))?;
     let (w, h) = engine.texture_pool.get_size(tex_handle).unwrap_or((1, 1));
-    engine.texture_pool.get(tex_handle).ok_or("Texture not found")?;
+    engine.texture_pool.live(tex_handle).ok_or("Texture not found")?;
 
     // The copy back is a full-quad blit, so scratch must match the layer
     // exactly; the last composite left it doc-sized (see ensure_scratch_size).
@@ -647,7 +647,7 @@ pub fn flip_texture(
         .draw(Target::Framebuffer(engine.scratch_fbo_a));
 
     // Copy scratch_a → layer texture
-    engine.texture_pool.get(engine.scratch_texture_a).ok_or("scratch_a not found")?;
+    engine.texture_pool.live(engine.scratch_texture_a).ok_or("scratch_a not found")?;
     let _ = engine.pass(&engine.shaders.blit, ())
         .texture("u_tex", engine.scratch_texture_a)
         .viewport(0, 0, w as i32, h as i32)
@@ -671,10 +671,10 @@ pub fn remap_layer_mask(
 ) -> Result<(), String> {
     let Some(&mask_handle) = engine.layer_masks.get(layer_id) else { return Ok(()) };
     let (src_w, src_h) = engine.texture_pool.get_size(mask_handle).unwrap_or((1, 1));
-    engine.texture_pool.get(mask_handle).ok_or("Mask texture not found")?;
+    engine.texture_pool.live(mask_handle).ok_or("Mask texture not found")?;
 
     let new_mask = engine.texture_pool.acquire(dst_w, dst_h)?;
-    engine.texture_pool.get(new_mask).ok_or("New mask texture not found")?;
+    engine.texture_pool.live(new_mask).ok_or("New mask texture not found")?;
 
     let [a, b, c, d, e, f] = inverse;
     let _ = engine.pass(&engine.shaders.mask_remap, MaskRemapParams {
@@ -752,10 +752,10 @@ pub(crate) fn copy_texture_to_clipboard(
     // Allocate clipboard texture
     let clip_tex = engine.texture_pool.acquire(out_w, out_h)?;
 
-    engine.texture_pool.get(source_texture).ok_or("Layer texture not found")?;
-    engine.texture_pool.get(clip_tex).ok_or("Clipboard texture not found")?;
+    engine.texture_pool.live(source_texture).ok_or("Layer texture not found")?;
+    engine.texture_pool.live(clip_tex).ok_or("Clipboard texture not found")?;
     let mask = if has_selection {
-        engine.selection_mask_texture.filter(|&m| engine.texture_pool.get(m).is_some())
+        engine.selection_mask_texture.filter(|&m| engine.texture_pool.contains(m))
     } else {
         None
     };
@@ -801,17 +801,17 @@ pub fn clipboard_clear_selected(
     let layer_x = layer_desc.x as f32;
     let layer_y = layer_desc.y as f32;
 
-    engine.texture_pool.get(layer_tex_handle).ok_or("Layer texture not found")?;
+    engine.texture_pool.live(layer_tex_handle).ok_or("Layer texture not found")?;
 
     let has_mask = has_selection && engine.selection_mask_texture.is_some();
     let mask = if has_mask {
-        engine.selection_mask_texture.filter(|&m| engine.texture_pool.get(m).is_some())
+        engine.selection_mask_texture.filter(|&m| engine.texture_pool.contains(m))
     } else {
         None
     };
 
     let tmp_tex_h = engine.texture_pool.acquire(lw, lh)?;
-    engine.texture_pool.get(tmp_tex_h).ok_or("Temp texture not found")?;
+    engine.texture_pool.live(tmp_tex_h).ok_or("Temp texture not found")?;
 
     let pass = engine.pass(&engine.shaders.clipboard_clear, ClipboardClearParams {
         has_mask: i32::from(has_mask),
@@ -849,12 +849,12 @@ pub fn clipboard_paste(
     let clip_w = engine.clipboard.width;
     let clip_h = engine.clipboard.height;
 
-    engine.texture_pool.get(clip_tex_handle).ok_or("Clipboard texture not found")?;
+    engine.texture_pool.live(clip_tex_handle).ok_or("Clipboard texture not found")?;
 
     // The dst layer's texture at the clipboard's size; marked whatever
     // happens once it may have been replaced.
     let result = sized_layer_texture(engine, dst_layer_id, clip_w, clip_h).and_then(|dst_handle| {
-        engine.texture_pool.get(dst_handle).ok_or("Dst texture not found")?;
+        engine.texture_pool.live(dst_handle).ok_or("Dst texture not found")?;
         // Blit clipboard → dst
         let _ = engine.pass(&engine.shaders.blit, ())
             .texture("u_tex", clip_tex_handle)
@@ -897,10 +897,10 @@ pub fn expand_layer_to_doc_size(
         return Ok([min_x, min_y, new_w as i32, new_h as i32]);
     }
 
-    engine.texture_pool.get(tex_handle).ok_or("Layer texture not found")?;
+    engine.texture_pool.live(tex_handle).ok_or("Layer texture not found")?;
 
     let new_tex = engine.texture_pool.acquire(new_w, new_h)?;
-    engine.texture_pool.get(new_tex).ok_or("New texture not found")?;
+    engine.texture_pool.live(new_tex).ok_or("New texture not found")?;
 
     let _ = engine.pass(&engine.shaders.clipboard_copy, ClipboardCopyParams {
         has_mask: 0,
@@ -1075,10 +1075,10 @@ pub fn float_selection(
     let new_x = layer_x - pad_x as i32;
     let new_y = layer_y - pad_y as i32;
 
-    engine.texture_pool.get(layer_tex_handle).ok_or("Layer texture not found")?;
+    engine.texture_pool.live(layer_tex_handle).ok_or("Layer texture not found")?;
 
     let has_mask = engine.selection_mask_texture.is_some();
-    let mask = engine.selection_mask_texture.filter(|&m| engine.texture_pool.get(m).is_some());
+    let mask = engine.selection_mask_texture.filter(|&m| engine.texture_pool.contains(m));
 
     // A selection reaching a canvas edge carries on past it here (both
     // passes set `u_extendPastCanvas`), so a shape hanging off that edge is
@@ -1088,7 +1088,7 @@ pub fn float_selection(
     // For expanded text layers, boundsOffset/boundsSize cover the full fw×fh region;
     // clipboard_copy clips to the original layer area, leaving transparent padding.
     let float_tex = engine.texture_pool.acquire(fw, fh)?;
-    engine.texture_pool.get(float_tex).ok_or("Float texture not found")?;
+    engine.texture_pool.live(float_tex).ok_or("Float texture not found")?;
     {
         let pass = engine.pass(&engine.shaders.clipboard_copy, ClipboardCopyParams {
             has_mask: i32::from(has_mask),
@@ -1115,7 +1115,7 @@ pub fn float_selection(
     // clipboard_clear result rendered into the center [pad_x, pad_y, lw, lh] sub-region
     // via viewport override so v_uv covers the original lw×lh layer texture correctly.
     let base_tex = engine.texture_pool.acquire(fw, fh)?;
-    engine.texture_pool.get(base_tex).ok_or("Base texture not found")?;
+    engine.texture_pool.live(base_tex).ok_or("Base texture not found")?;
     {
         let pass = engine.pass(&engine.shaders.clipboard_clear, ClipboardClearParams {
             has_mask: i32::from(has_mask),
@@ -1145,7 +1145,7 @@ pub fn float_selection(
         let old_handle = engine.layer_textures.remove(layer_id).unwrap_or(layer_tex_handle);
         engine.texture_pool.release(old_handle);
         let new_layer_handle = engine.texture_pool.acquire(fw, fh)?;
-        engine.texture_pool.get(new_layer_handle).ok_or("New layer texture not found")?;
+        engine.texture_pool.live(new_layer_handle).ok_or("New layer texture not found")?;
         engine.gpu().clear(new_layer_handle, [0.0, 0.0, 0.0, 0.0]);
         engine.layer_textures.insert(layer_id.to_string(), new_layer_handle);
 
@@ -1183,8 +1183,8 @@ pub fn restore_float_base(
         .ok_or("No float base")?;
     let src_handle = *engine.layer_textures.get(src_id)
         .ok_or_else(|| format!("Source {src_id} not found"))?;
-    engine.texture_pool.get(src_handle).ok_or("Source texture not found")?;
-    engine.texture_pool.get(base_handle).ok_or("Base texture not found")?;
+    engine.texture_pool.live(src_handle).ok_or("Source texture not found")?;
+    engine.texture_pool.live(base_handle).ok_or("Base texture not found")?;
     let (bw, bh) = engine.texture_pool.get_size(base_handle).unwrap_or((1, 1));
 
     let _ = engine.pass(&engine.shaders.blit, ())
@@ -1214,9 +1214,9 @@ pub fn composite_float(
     let fw = engine.float.width;
     let fh = engine.float.height;
 
-    engine.texture_pool.get(base_handle).ok_or("Base texture not found")?;
-    engine.texture_pool.get(float_handle).ok_or("Float texture not found")?;
-    engine.texture_pool.get(layer_tex_handle).ok_or("Layer texture not found")?;
+    engine.texture_pool.live(base_handle).ok_or("Base texture not found")?;
+    engine.texture_pool.live(float_handle).ok_or("Float texture not found")?;
+    engine.texture_pool.live(layer_tex_handle).ok_or("Layer texture not found")?;
 
     // Blend float (src, at offset dx/dy) onto base (dst) directly into the layer
     // texture in one pass. base_tex and float_tex are both fw×fh, so v_uv maps
@@ -1263,9 +1263,9 @@ pub(crate) fn copy_into_larger_texture(
     off_x: i32,
     off_y: i32,
 ) -> Result<TextureHandle, String> {
-    engine.texture_pool.get(src_handle).ok_or("Source texture not found")?;
+    engine.texture_pool.live(src_handle).ok_or("Source texture not found")?;
     let dst_handle = engine.texture_pool.acquire(dst_w, dst_h)?;
-    engine.texture_pool.get(dst_handle).ok_or("Destination texture not found")?;
+    engine.texture_pool.live(dst_handle).ok_or("Destination texture not found")?;
     let _ = engine.pass(&engine.shaders.blit, ())
         .texture("u_tex", src_handle)
         .blend(Blend::Off)
@@ -1348,7 +1348,7 @@ pub fn flip_float(
     let fw = engine.float.width;
     let fh = engine.float.height;
 
-    engine.texture_pool.get(float_handle).ok_or("Float texture not found")?;
+    engine.texture_pool.live(float_handle).ok_or("Float texture not found")?;
 
     // Render into scratch_a
     // Full-quad blit back below: scratch must match the float exactly.
@@ -1360,7 +1360,7 @@ pub fn flip_float(
         .draw(Target::Framebuffer(engine.scratch_fbo_a));
 
     // Copy scratch_a back to float texture
-    engine.texture_pool.get(engine.scratch_texture_a).ok_or("scratch_a not found")?;
+    engine.texture_pool.live(engine.scratch_texture_a).ok_or("scratch_a not found")?;
     let _ = engine.pass(&engine.shaders.blit, ())
         .texture("u_tex", engine.scratch_texture_a)
         .viewport(0, 0, fw as i32, fh as i32)
@@ -1380,7 +1380,7 @@ pub fn rotate_float_90(
     let fw = engine.float.width;
     let fh = engine.float.height;
 
-    engine.texture_pool.get(float_handle).ok_or("Float texture not found")?;
+    engine.texture_pool.live(float_handle).ok_or("Float texture not found")?;
 
     // Render into scratch_a
     // Full-quad blit back below: scratch must match the float exactly.
@@ -1392,7 +1392,7 @@ pub fn rotate_float_90(
         .draw(Target::Framebuffer(engine.scratch_fbo_a));
 
     // Copy scratch_a back to float texture
-    engine.texture_pool.get(engine.scratch_texture_a).ok_or("scratch_a not found")?;
+    engine.texture_pool.live(engine.scratch_texture_a).ok_or("scratch_a not found")?;
     let _ = engine.pass(&engine.shaders.blit, ())
         .texture("u_tex", engine.scratch_texture_a)
         .viewport(0, 0, fw as i32, fh as i32)
@@ -1468,9 +1468,9 @@ fn composite_float_transformed(
     let lx = engine.float.layer_x as f32;
     let ly = engine.float.layer_y as f32;
 
-    engine.texture_pool.get(base_handle).ok_or("Base texture not found")?;
-    engine.texture_pool.get(float_handle).ok_or("Float texture not found")?;
-    engine.texture_pool.get(layer_tex_handle).ok_or("Layer texture not found")?;
+    engine.texture_pool.live(base_handle).ok_or("Base texture not found")?;
+    engine.texture_pool.live(float_handle).ok_or("Float texture not found")?;
+    engine.texture_pool.live(layer_tex_handle).ok_or("Layer texture not found")?;
 
     // Allocate a fw×fh temp texture for the transformed float result. Using
     // doc-sized scratch textures here causes a UV-scale mismatch: the scratch
@@ -1478,7 +1478,7 @@ fn composite_float_transformed(
     // so reading it back with v_uv=[0,1] samples the wrong region and leaks
     // stale compositor content into the layer texture.
     let tmp = engine.texture_pool.acquire(fw, fh)?;
-    engine.texture_pool.get(tmp).ok_or("Tmp texture not found")?;
+    engine.texture_pool.live(tmp).ok_or("Tmp texture not found")?;
     let src_rect = engine.float.transform_src_rect;
     let params = if engine.float.transform_mode == 1 {
         TransformParams::Affine {
@@ -1578,7 +1578,7 @@ pub fn fill_layer_frame(
         .map(|l| (l.x, l.y))
         .ok_or_else(|| format!("Layer desc {layer_id} not found"))?;
     let (tw, th) = engine.texture_pool.get_size(layer_tex_handle).unwrap_or((1, 1));
-    engine.texture_pool.get(layer_tex_handle).ok_or("Layer texture not found")?;
+    engine.texture_pool.live(layer_tex_handle).ok_or("Layer texture not found")?;
 
     let outer_radius = clamp_corner_radius(outer_radius, engine.doc_width, engine.doc_height);
     let inner_radius = hole.map_or(0.0, |r| clamp_corner_radius(inner_radius, r.width, r.height));
@@ -1650,14 +1650,14 @@ fn fill_texture_in_selection(
     color: [f32; 4],
 ) -> Result<(), String> {
     let (tw, th) = engine.texture_pool.get_size(target_handle).unwrap_or((1, 1));
-    engine.texture_pool.get(target_handle).ok_or("Target texture not found")?;
+    engine.texture_pool.live(target_handle).ok_or("Target texture not found")?;
 
     // The copy back below is a full-quad blit, so scratch must match the
     // target exactly (see ensure_scratch_size).
     engine.ensure_scratch_size(tw, th)?;
 
     let has_mask = engine.selection_mask_texture.is_some();
-    let mask = engine.selection_mask_texture.filter(|&m| engine.texture_pool.get(m).is_some());
+    let mask = engine.selection_mask_texture.filter(|&m| engine.texture_pool.contains(m));
 
     // Render filled result into scratch_a
     let [r, g, b, a] = color;
@@ -1678,7 +1678,7 @@ fn fill_texture_in_selection(
         .draw(Target::Framebuffer(engine.scratch_fbo_a));
 
     // Copy scratch_a → target texture
-    engine.texture_pool.get(engine.scratch_texture_a).ok_or("scratch_a not found")?;
+    engine.texture_pool.live(engine.scratch_texture_a).ok_or("scratch_a not found")?;
     let _ = engine.pass(&engine.shaders.blit, ())
         .texture("u_tex", engine.scratch_texture_a)
         .viewport(0, 0, tw as i32, th as i32)
@@ -1694,7 +1694,7 @@ pub fn read_pixels_u16(
         return Read::failed(format!("Layer {layer_id} not found"));
     };
     let (w, h) = engine.texture_pool.get_size(tex_handle).unwrap_or((0, 0));
-    if engine.texture_pool.get(tex_handle).is_none() {
+    if !engine.texture_pool.contains(tex_handle) {
         return Read::failed("Texture not found");
     }
 
@@ -1721,7 +1721,7 @@ pub fn read_pixels(
         return Read::failed(format!("Layer {layer_id} not found"));
     };
     let (w, h) = engine.texture_pool.get_size(tex_handle).unwrap_or((0, 0));
-    if engine.texture_pool.get(tex_handle).is_none() {
+    if !engine.texture_pool.contains(tex_handle) {
         return Read::failed("Texture not found");
     }
 
@@ -1754,7 +1754,7 @@ pub fn read_clipboard_pixels(engine: &EngineInner) -> Read<Vec<u8>> {
         return Read::failed("No clipboard texture");
     };
     let (w, h) = engine.texture_pool.get_size(tex_handle).unwrap_or((0, 0));
-    if engine.texture_pool.get(tex_handle).is_none() {
+    if !engine.texture_pool.contains(tex_handle) {
         return Read::failed("Clipboard texture not found");
     }
 
@@ -1790,7 +1790,7 @@ pub fn snapshot_texture(engine: &mut EngineInner, src_handle: TextureHandle) -> 
         Ok(h) => h,
         Err(_) => return EMPTY_SNAPSHOT,
     };
-    if engine.texture_pool.get(dst_handle).is_none() || engine.texture_pool.get(src_handle).is_none() {
+    if !engine.texture_pool.contains(dst_handle) || !engine.texture_pool.contains(src_handle) {
         engine.texture_pool.release(dst_handle);
         return EMPTY_SNAPSHOT;
     }
@@ -1822,7 +1822,7 @@ fn restore_snapshot_into(
         .and_then(|s| s.as_ref())
         .ok_or(RestoreError::Untouched("Invalid snapshot handle".to_string()))?;
     let (sw, sh, snap_handle) = (snap.width, snap.height, snap.handle);
-    engine.texture_pool.get(snap_handle).ok_or(RestoreError::Untouched("Snapshot texture not found".to_string()))?;
+    engine.texture_pool.live(snap_handle).ok_or(RestoreError::Untouched("Snapshot texture not found".to_string()))?;
 
     let (dst_handle, is_released) = match existing {
         Some(h) if engine.texture_pool.get_size(h) == Some((sw, sh)) => (h, false),
@@ -1833,7 +1833,7 @@ fn restore_snapshot_into(
         None => (engine.texture_pool.acquire(sw, sh).map_err(RestoreError::Untouched)?, false),
     };
 
-    if engine.texture_pool.get(dst_handle).is_none() {
+    if !engine.texture_pool.contains(dst_handle) {
         let e = "Dst texture not found".to_string();
         return Err(if is_released { RestoreError::Released(e) } else { RestoreError::Untouched(e) });
     }

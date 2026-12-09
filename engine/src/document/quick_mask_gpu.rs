@@ -22,7 +22,7 @@ pub async fn fill_quick_mask(
     let Some((tex_handle, w, h, read)) = cx.with(|engine| {
         let tex_handle = engine.quick_mask_texture?;
         let (w, h) = engine.texture_pool.get_size(tex_handle).unwrap_or((1, 1));
-        engine.texture_pool.get(tex_handle)?;
+        engine.texture_pool.live(tex_handle)?;
         // Read mask texture as RGBA
         Some((tex_handle, w, h, engine.gpu().read_rgba(tex_handle, 0, 0, w, h)))
     }) else {
@@ -123,11 +123,11 @@ pub fn enter_quick_mask_mode(engine: &mut EngineInner) {
     engine.texture_pool.set_nearest_filter(tex);
 
     // GPU-to-GPU copy: blit selection mask to quick mask texture
-    if engine.texture_pool.get(sel_handle).is_none() {
+    if !engine.texture_pool.contains(sel_handle) {
         engine.texture_pool.release(tex);
         return;
     }
-    if engine.texture_pool.get(tex).is_none() {
+    if !engine.texture_pool.contains(tex) {
         return;
     }
 
@@ -149,7 +149,7 @@ pub fn exit_quick_mask_mode(engine: &mut EngineInner) -> Read<Option<Vec<u8>>> {
     let Some((w, h)) = engine.texture_pool.get_size(handle) else { return none() };
 
     // Read RGBA from the texture
-    if engine.texture_pool.get(handle).is_none() {
+    if !engine.texture_pool.contains(handle) {
         return none();
     }
     let rgba = engine.gpu().read_rgba(handle, 0, 0, w, h);
@@ -174,7 +174,7 @@ pub fn read_quick_mask_pixels(engine: &EngineInner) -> Read<(u32, u32, Vec<u8>)>
     let none = || Read::ready(Ok((0, 0, Vec::new())));
     let Some(handle) = engine.quick_mask_texture else { return none() };
     let Some((w, h)) = engine.texture_pool.get_size(handle) else { return none() };
-    if engine.texture_pool.get(handle).is_none() { return none(); }
+    if !engine.texture_pool.contains(handle) { return none(); }
 
     // R8 staging: 1 byte per pixel back over the bridge instead of 4,
     // and no CPU-side strided extract (#745).
@@ -197,7 +197,7 @@ pub fn upload_quick_mask_pixels(
         None => return,
     };
     if tex_w != w || tex_h != h { return; }
-    if engine.texture_pool.get(tex_handle).is_none() { return; }
+    if !engine.texture_pool.contains(tex_handle) { return; }
     if let Err(e) = engine.expand_mask_bytes_into(tex_handle, data, w, h) {
         crate::host::log(crate::host::LogLevel::Warn, &format!("upload_quick_mask_pixels: {e}"));
         return;
@@ -207,9 +207,9 @@ pub fn upload_quick_mask_pixels(
 
 fn copy_texture(engine: &mut EngineInner, src: TextureHandle) -> Option<TextureHandle> {
     let (w, h) = engine.texture_pool.get_size(src)?;
-    engine.texture_pool.get(src)?;
+    engine.texture_pool.live(src)?;
     let dst = engine.texture_pool.acquire(w, h).ok()?;
-    if engine.texture_pool.get(dst).is_none() {
+    if !engine.texture_pool.contains(dst) {
         engine.texture_pool.release(dst);
         return None;
     }
@@ -253,9 +253,9 @@ pub fn translate_quick_mask(engine: &mut EngineInner, dx: i32, dy: i32) {
     };
     let Some((w, h)) = engine.texture_pool.get_size(quick) else { return };
     if engine.texture_pool.get_size(base) != Some((w, h)) { return; }
-    if engine.texture_pool.get(quick).is_none()
-        || engine.texture_pool.get(base).is_none()
-        || engine.texture_pool.get(marquee).is_none()
+    if !engine.texture_pool.contains(quick)
+        || !engine.texture_pool.contains(base)
+        || !engine.texture_pool.contains(marquee)
     {
         return;
     }
@@ -349,7 +349,7 @@ pub fn render_quick_mask_linear_gradient(
 
     let Some(tex_handle) = engine.quick_mask_texture else { return };
     let (w, h) = engine.texture_pool.get_size(tex_handle).unwrap_or((1, 1));
-    if engine.texture_pool.get(tex_handle).is_none() {
+    if !engine.texture_pool.contains(tex_handle) {
         return;
     }
 
@@ -388,7 +388,7 @@ pub fn render_quick_mask_radial_gradient(
 
     let Some(tex_handle) = engine.quick_mask_texture else { return };
     let (w, h) = engine.texture_pool.get_size(tex_handle).unwrap_or((1, 1));
-    if engine.texture_pool.get(tex_handle).is_none() {
+    if !engine.texture_pool.contains(tex_handle) {
         return;
     }
 

@@ -294,7 +294,7 @@ pub(crate) fn stage_one_key(engine: &EngineInner) -> Option<StageOneKey> {
         handle.map(|&handle| TextureState {
             handle,
             size: engine.texture_pool.get_size(handle),
-            is_live: engine.texture_pool.get(handle).is_some(),
+            is_live: engine.texture_pool.contains(handle),
         })
     };
     let stage_one = StageOne {

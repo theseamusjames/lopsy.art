@@ -74,7 +74,7 @@ pub fn set_raw_develop_with_controls(
     // rebuilt and nothing uploaded. The Amount is in the texels (green).
     let same_curve = previous
         .as_ref()
-        .filter(|p| p.curve_texture.is_some_and(|t| engine.texture_pool.get(t).is_some()))
+        .filter(|p| p.curve_texture.is_some_and(|t| engine.texture_pool.contains(t)))
         .is_some_and(|p| {
             curve.is_some()
                 && p.settings.base_curve.as_deref().filter(|c| !c.is_empty()) == curve
@@ -85,7 +85,7 @@ pub fn set_raw_develop_with_controls(
         curve_size = previous.as_ref().map_or(0, |p| p.curve_size);
     } else if let Some(c) = curve {
         let (texels, rows) = curve_texels(c, controls.profile_amount);
-        let reusable = old_texture.filter(|&t| old_rows == Some(rows) && engine.texture_pool.get(t).is_some());
+        let reusable = old_texture.filter(|&t| old_rows == Some(rows) && engine.texture_pool.contains(t));
         let texture = match reusable {
             Some(t) => {
                 old_texture = None;
@@ -896,7 +896,7 @@ pub fn read_develop_histogram(engine: &mut EngineInner) -> Read<Vec<u32>> {
         compositor::render(engine);
     }
     let composite = compositor::statistics_image(engine, None).unwrap_or(engine.composite_texture);
-    if engine.texture_pool.get(composite).is_none() {
+    if !engine.texture_pool.contains(composite) {
         return Read::ready(Ok(vec![0; develop_stats::HISTOGRAM_LEN]));
     }
     let (w, h) = (engine.doc_width, engine.doc_height);
@@ -1191,7 +1191,7 @@ fn upload_curves(
     key: Option<u64>,
 ) -> Result<Option<crate::develop::look::CurvesState>, String> {
     use crate::develop::look::{curve_ends, curve_texels, CurvesState, CURVE_TEXTURE_ROWS};
-    let reusable = existing.map(|c| c.texture).filter(|&t| engine.texture_pool.get(t).is_some());
+    let reusable = existing.map(|c| c.texture).filter(|&t| engine.texture_pool.contains(t));
     if !on.iter().any(|&o| o) {
         if let Some(old) = reusable {
             engine.texture_pool.release(old);

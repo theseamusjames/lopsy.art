@@ -74,7 +74,7 @@ fn reduce_axis(
                 return Read::failed(e);
             }
         };
-        if engine.texture_pool.get(out).is_none() {
+        if !engine.texture_pool.contains(out) {
             engine.texture_pool.release(out);
             if let Some(prev) = owned { engine.texture_pool.release(prev); }
             return Read::failed("reduction texture missing");
