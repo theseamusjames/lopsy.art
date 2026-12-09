@@ -27,6 +27,7 @@ import { isDevelopable } from '../../library/develop-source';
 import { waitOriginalDelay } from '../original-delay';
 import { useWriteRefusal } from '../use-write-refusal';
 import { trackPlaygroundEdit } from '../playground/playground-events';
+import { showWelcomeIfDue } from '../playground/welcome';
 
 const NO_VERSIONS: readonly Version[] = [];
 
@@ -78,6 +79,11 @@ export function EditSlot({ assetId, versionId, onClose }: EditSlotProps) {
   }, [library, pinned?.sha256]);
 
   useEffect(() => () => abort.current?.abort(), []);
+
+  // The playground's welcome, the first time: after the Edit view has put focus on itself, so the dialog returns it there.
+  useEffect(() => {
+    if (session.adapter.kind === 'playground') showWelcomeIfDue();
+  }, [session]);
 
   const loadOriginal = useCallback(
     async (a: Asset): Promise<Blob> => {

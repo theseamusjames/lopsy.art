@@ -36,6 +36,8 @@ import { ViewBar } from '../ViewBar/ViewBar';
 import { lazyNamed } from '../../app/lazy';
 import { OwnPhotosDialog } from '../OwnPhotosDialog/OwnPhotosDialog';
 import { StartOverDialog } from '../StartOverDialog/StartOverDialog';
+import { PlaygroundWelcome } from '../PlaygroundWelcome/PlaygroundWelcome';
+import { markWelcomed } from '../../app/playground/welcome';
 import { connectFromPlayground, startPlaygroundOver } from '../../app/playground/use-playground';
 import styles from './LibraryScreen.module.css';
 
@@ -268,6 +270,14 @@ export function LibraryScreen() {
         <OwnPhotosDialog from={dialog.from} onClose={() => useUi.getState().closeDialog()} onConnect={() => void connectFromPlayground()} />
       )}
       {dialog?.kind === 'start-over' && <StartOverDialog onClose={() => useUi.getState().closeDialog()} onStartOver={startPlaygroundOver} />}
+      {dialog?.kind === 'welcome' && (
+        <PlaygroundWelcome
+          onClose={() => {
+            markWelcomed();
+            useUi.getState().closeDialog();
+          }}
+        />
+      )}
       <DropZone />
     </div>
   );

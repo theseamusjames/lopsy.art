@@ -14,6 +14,7 @@ import { LocalFolderAdapter } from '@lopsy/photos-core/storage/local-folder-adap
 import { MemoryAdapter } from '@lopsy/photos-core/storage/memory-adapter';
 import type { StorageAdapter } from '@lopsy/photos-core/storage/types';
 import { libraryStoreName } from '../real/connection-memory';
+import { forgetWelcome } from './welcome';
 
 /** The playground's folder in the browser's private file system. */
 export const PLAYGROUND_FOLDER = 'photonamous-playground';
@@ -67,6 +68,8 @@ export async function openPlaygroundStorage(host: PlaygroundStorageHost = browse
 
 /** Start over: deletes the playground's folder and database, and nothing else. Call with its library closed. */
 export async function clearPlaygroundStorage(host: PlaygroundStorageHost = browserStorageHost()): Promise<void> {
+  // The welcome too: the playground opens as a new visitor finds it.
+  forgetWelcome();
   const root = await host.opfsRoot().catch(() => null);
   await root?.removeEntry(PLAYGROUND_FOLDER, { recursive: true }).catch(() => undefined);
   if (host.hasIndexedDb) await host.deleteDatabase(PLAYGROUND_STORE);
