@@ -135,19 +135,23 @@ function projectKeys(): Array<{ slug: string; key: string }> {
 /** Tries before a project counts as not served, and the pause before the first retry (doubled each time). */
 const CHECK_ATTEMPTS = 4;
 const CHECK_RETRY_MS = 1000;
+/** Answers tried again as well as a 5xx: seen from R2 and the network for a file that is there. */
+const RETRIED_STATUSES: ReadonlySet<number> = new Set([408, 409, 429]);
 
 /**
  * The project's HEAD response, or null when the network failed. A dropped
- * connection, a 429 or a 5xx is tried again: one request in a few hundred
- * from a CI runner drops (several deploys and PR runs failed on one file
- * that was there). A 404 or any other answer is final at once.
+ * connection, a 408, a 409, a 429 or a 5xx is tried again: one request in
+ * a few hundred from a CI runner drops or is answered with one of these
+ * for a file that is there (several deploys and PR runs failed on one
+ * such file; R2 answered 409 for one and 200 a minute later). A 404 or any
+ * other answer is final at once.
  */
 async function headProject(url: string): Promise<Response | null> {
   let response: Response | null = null;
   for (let attempt = 0; attempt < CHECK_ATTEMPTS; attempt++) {
     if (attempt > 0) await new Promise((done) => setTimeout(done, CHECK_RETRY_MS * 2 ** (attempt - 1)));
     response = await fetch(url, { method: 'HEAD' }).catch(() => null);
-    if (response && response.status !== 429 && response.status < 500) return response;
+    if (response && !RETRIED_STATUSES.has(response.status) && response.status < 500) return response;
   }
   return response;
 }
