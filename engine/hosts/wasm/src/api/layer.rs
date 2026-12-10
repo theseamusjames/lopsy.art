@@ -227,6 +227,11 @@ pub fn remap_layer_mask(
     lopsy_engine::commands::layer::remap_layer_mask(&mut engine.inner, layer_id, dst_w, dst_h, a, b, c, d, e, f).map_err(|e| JsError::new(&e))
 }
 
+#[wasm_bindgen(js_name = "translateLayerMask")]
+pub fn translate_layer_mask(engine: &mut Engine, layer_id: &str, dx: f32, dy: f32) -> Result<(), JsError> {
+    lopsy_engine::commands::layer::translate_layer_mask(&mut engine.inner, layer_id, dx, dy).map_err(|e| JsError::new(&e))
+}
+
 #[wasm_bindgen(js_name = "resizeCanvasTexture")]
 pub fn resize_canvas_texture(
     engine: &mut Engine,

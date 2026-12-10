@@ -30,6 +30,7 @@ uniforms! {
         pub src_size: [f32; 2],
         pub linear: Mat2,
         pub offset: [f32; 2],
+        pub extend_edges: i32,
     }
 }
 
