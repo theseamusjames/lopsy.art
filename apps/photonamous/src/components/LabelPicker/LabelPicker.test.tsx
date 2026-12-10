@@ -56,4 +56,20 @@ describe('LabelPicker', () => {
     expect(picked).toEqual(['yellow', null, 'red']);
     expect(document.activeElement?.getAttribute('aria-label')).toBe('Red label');
   });
+  it('gives focus back to its view after a swatch is clicked', () => {
+    const picked: (ColorLabel | null)[] = [];
+    const host = mount(
+      <div tabIndex={-1} data-testid="view">
+        <LabelPicker value={null} onChange={(l) => picked.push(l)} />
+      </div>,
+    );
+    const green = host.querySelector<HTMLElement>('[aria-label="Green label"]') as HTMLElement;
+    act(() => {
+      green.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+      green.focus();
+      green.click();
+    });
+    expect(picked).toEqual(['green']);
+    expect(document.activeElement?.getAttribute('data-testid')).toBe('view');
+  });
 });

@@ -2583,7 +2583,10 @@ best-practice rules at each step; the `a11y-*.spec.ts` and
   Escape closes with focus back on the button, and Tab closes and moves on.
 - **Rating stars and colour labels** are one Tab stop each; the arrow
   keys choose, Space on the chosen star clears the rating, and every
-  label is named in words ("Red label").
+  label is named in words ("Red label"). A star or label clicked (and
+  the Groups as switch) does not keep focus: it goes back to the view
+  (Single, full screen, the Compare photo) or off the control, so the
+  arrow keys go on moving through photos.
 - **Toasts.** They sit at the bottom right, clear of the panels that float
   over the photo. Errors are announced at once and other messages politely. A
   toast stays while it is hovered or focused, Escape dismisses it, and

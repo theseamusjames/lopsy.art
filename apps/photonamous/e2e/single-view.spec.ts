@@ -336,3 +336,46 @@ test('a Lopsy document has Open in Lopsy, which sends its .lopsy, and Edit, for 
   await documentView.getByRole('button', { name: 'Open in Lopsy' }).click();
   await expect(lopsy).toHaveTitle('Received lopsy', { timeout: 60_000 });
 });
+
+test('a star or label clicked leaves the arrows stepping through photos; Tab to the stars and the arrows rate', async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.goto('/');
+  await page.getByRole('button', { name: /This browser/ }).click();
+  await expect(page.getByText('Your library is empty')).toBeVisible();
+  await importFiles(page, [
+    { name: 'arrows-a.jpg', buffer: await generatedJpeg(page, 30, 480, 320) },
+    { name: 'arrows-b.jpg', buffer: await generatedJpeg(page, 210, 480, 320) },
+  ]);
+  await page.getByRole('button', { name: /^All photos/ }).click();
+  const tiles = page.locator('[role="gridcell"][data-item-id]');
+  await expect(tiles).toHaveCount(2);
+  const first = (await tiles.nth(0).getAttribute('title')) ?? '';
+  const second = (await tiles.nth(1).getAttribute('title')) ?? '';
+  await tiles.nth(0).dblclick();
+  const firstView = page.getByRole('region', { name: first });
+  const secondView = page.getByRole('region', { name: second });
+  const firstStars = firstView.getByRole('radiogroup', { name: 'Rating' });
+  await expect(firstView.getByRole('button', { name: `Look closer at ${first}` })).toBeVisible({ timeout: 30_000 });
+
+  // Rated with the mouse, Right goes to the next photo and the rating stays three stars.
+  await firstStars.getByRole('radio', { name: '3 stars' }).click();
+  await expect(firstStars.getByRole('radio', { name: '3 stars' })).toHaveAttribute('aria-checked', 'true');
+  await page.keyboard.press('ArrowRight');
+  await expect(secondView).toBeVisible();
+  // So does a colour label: Left comes back to the first photo, its rating as it was.
+  await secondView.getByRole('radio', { name: 'Green label' }).click();
+  await expect(secondView.getByRole('radio', { name: 'Green label' })).toHaveAttribute('aria-checked', 'true');
+  await page.keyboard.press('ArrowLeft');
+  await expect(firstView).toBeVisible();
+  await expect(firstStars.getByRole('radio', { name: '3 stars' })).toHaveAttribute('aria-checked', 'true');
+
+  // From the keyboard the stars are a radio group: Tab reaches the chosen star, with its ring, and Right rates.
+  const three = firstStars.getByRole('radio', { name: '3 stars' });
+  for (let i = 0; i < 10 && !(await three.evaluate((el) => el === document.activeElement)); i++) await page.keyboard.press('Tab');
+  await expect(three).toBeFocused();
+  expect(await three.evaluate((el) => el.matches(':focus-visible'))).toBe(true);
+  await page.keyboard.press('ArrowRight');
+  await expect(firstStars.getByRole('radio', { name: '4 stars' })).toHaveAttribute('aria-checked', 'true');
+  await expect(firstStars.getByRole('radio', { name: '4 stars' })).toBeFocused();
+  await expect(firstView).toBeVisible();
+});
