@@ -1,12 +1,24 @@
 /* Kinds on the left, the picked kind's choices on the right, the foot across both. */
 .panel {
+  --kinds-width: 200px;
+  --kinds-least: 112px;
+  --choices-width: 300px;
+
   display: grid;
-  /* Narrower only where the popover has not the room (a narrow grid column beside the details panel). */
-  grid-template-columns: minmax(0, 200px) minmax(0, 300px);
+  /* Narrower, the kinds give way first, down to their longest name; the choices keep the rest. */
+  grid-template-columns: minmax(var(--kinds-least), 1fr) minmax(0, var(--choices-width));
   grid-template-rows: minmax(0, 1fr) auto;
+  /*
+   * The two panes' width, set here: the popover is placed against its
+   * trigger, so it is only as wide as the trigger unless what is in it
+   * asks for more, and these columns ask for nothing. Narrower only where
+   * the popover has not the room (a narrow grid column beside the details
+   * panel, `--popover-fit`).
+   */
+  width: calc(var(--kinds-width) + var(--choices-width));
+  max-width: 100%;
   /* Within the height under the panel's top (Popover.tsx), less the popover's padding. */
   max-height: min(440px, calc(var(--popover-room, 100vh) - 24px));
-  max-width: 100%;
 }
 
 .kinds {
