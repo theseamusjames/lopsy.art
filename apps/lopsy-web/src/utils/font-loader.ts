@@ -10,10 +10,14 @@ import {
   buildCss2SingleWeightUrl,
   buildCss2PreviewUrl,
   extractFontUrlPreferLatin,
+  nearestCoveredWeight,
+  parseFontFaceWeight,
   previewFontFamily,
   renameCss2FontFamily,
   resolveTtfUrl,
 } from './font-urls';
+import type { WeightRange } from './font-urls';
+import { normalizeFamilyName } from './font-face-readiness';
 
 export { prefetchFontPreviewsBlob } from './font-previews';
 
@@ -178,6 +182,44 @@ async function fetchFontFromCssApi(family: string, weight: number, isItalic: boo
   }
 }
 
+// The italic weight requested for "family:weight": a family's italics can
+// come in fewer weights than its uprights.
+const italicWeightSnaps = new Map<string, number>();
+
+/** Weight ranges of the italic faces the DOM has declared for `family`. */
+function declaredItalicWeights(family: string): WeightRange[] {
+  const fonts = typeof document === 'undefined' ? undefined : document.fonts;
+  if (!fonts || typeof fonts.forEach !== 'function') return [];
+  const wanted = normalizeFamilyName(family);
+  const ranges: WeightRange[] = [];
+  fonts.forEach((face) => {
+    if (face.style !== 'italic' || normalizeFamilyName(face.family) !== wanted) return;
+    const range = parseFontFaceWeight(face.weight);
+    if (range) ranges.push(range);
+  });
+  return ranges;
+}
+
+/**
+ * The weight to request `family`'s italic at. css2 answers a single-face
+ * request for a tuple the family lacks (Libre Caslon Text has no Bold
+ * Italic) with a 400 and no CORS header, a console error on every render.
+ * The family stylesheet asks for every tuple and css2 serves only those that
+ * exist, so its italic faces say which weights there are; snap to the
+ * nearest. Null when there is nothing to go by (not a catalog family, or the
+ * stylesheet failed or declared no italics): the caller asks for `weight`.
+ */
+async function availableItalicWeight(family: string, weight: number): Promise<number | null> {
+  const entry = fontsByFamily.get(family);
+  if (!entry || entry.source !== 'google' || !entry.hasItalic) return null;
+  try {
+    await loadGoogleFont(family, entry.weights, true);
+  } catch {
+    return null;
+  }
+  return nearestCoveredWeight(declaredItalicWeights(family), weight);
+}
+
 /**
  * Load `buf` into `engine` under `family` and confirm the engine now has a
  * face for that family. The engine throws for bytes it cannot parse (a
@@ -216,9 +258,12 @@ function loadIntoEngine(engine: Engine, family: string, buf: ArrayBuffer): boole
  * `isItalic` loads the family's italic face instead of the upright one. The
  * engine reads the face's style from the binary, so both faces register
  * under the same family and text layout picks whichever `fontStyle` asks
- * for (#951).
+ * for (#951). An italic is requested at the nearest weight the family's
+ * italics come in, which can differ from `weight` (#2016).
  */
 export function loadFontBinaryToEngine(family: string, weight: number, isItalic = false): Promise<boolean> {
+  const snapped = italicWeightSnaps.get(`${family}:${weight}`);
+  if (isItalic && snapped !== undefined && snapped !== weight) return loadFontBinaryToEngine(family, snapped, true);
   const cacheKey = `${family}:${weight}${isItalic ? ':italic' : ''}`;
   const cached = binaryCache.get(cacheKey);
   if (cached) {
@@ -233,6 +278,11 @@ export function loadFontBinaryToEngine(family: string, weight: number, isItalic 
 
   return (async () => {
     try {
+      if (isItalic && snapped === undefined) {
+        const available = await availableItalicWeight(family, weight);
+        if (available !== null) italicWeightSnaps.set(`${family}:${weight}`, available);
+        if (available !== null && available !== weight) return await loadFontBinaryToEngine(family, available, true);
+      }
       const buf = await fetchTtfFromGithub(family, weight, isItalic)
         ?? await fetchFontFromCssApi(family, weight, isItalic);
 

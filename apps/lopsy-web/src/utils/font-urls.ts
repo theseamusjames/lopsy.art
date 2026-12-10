@@ -120,3 +120,42 @@ export function extractFontUrlPreferLatin(css: string): string | null {
   return extractFirstFontUrl(css);
 }
 
+
+/** A face's weight range: `[700, 700]` for a static face, `[100, 900]` for a variable one. */
+export type WeightRange = readonly [number, number];
+
+/**
+ * Parse a FontFace `weight` descriptor ("700", "100 900", "bold") into a
+ * range, or null for a value that names no weight.
+ */
+export function parseFontFaceWeight(descriptor: string): WeightRange | null {
+  const trimmed = descriptor.trim();
+  if (trimmed === '') return null;
+  const parts = trimmed
+    .split(/\s+/)
+    .map((p) => (p === 'normal' ? 400 : p === 'bold' ? 700 : Number(p)));
+  const low = parts[0];
+  const high = parts[1] ?? low;
+  if (low === undefined || high === undefined || !Number.isFinite(low) || !Number.isFinite(high)) return null;
+  return [Math.min(low, high), Math.max(low, high)];
+}
+
+/**
+ * The weight nearest `weight` that one of `ranges` covers, or null when
+ * there are none. Ties go to the lighter weight, so a Bold Italic a family
+ * lacks snaps to its Italic rather than to a Black Italic.
+ */
+export function nearestCoveredWeight(ranges: readonly WeightRange[], weight: number): number | null {
+  let best: number | null = null;
+  for (const [low, high] of ranges) {
+    const candidate = Math.min(Math.max(weight, low), high);
+    if (best === null) {
+      best = candidate;
+      continue;
+    }
+    const distance = Math.abs(candidate - weight);
+    const bestDistance = Math.abs(best - weight);
+    if (distance < bestDistance || (distance === bestDistance && candidate < best)) best = candidate;
+  }
+  return best;
+}
