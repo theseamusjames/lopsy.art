@@ -3,6 +3,7 @@
   flex-direction: column;
   gap: var(--space-1);
   min-width: 0;
+  container-type: inline-size;
 }
 
 .find {
@@ -58,6 +59,13 @@
   color: var(--color-text-primary);
   font-size: var(--font-size-md);
   cursor: pointer;
+}
+
+/* A narrow list (the filter panel in a narrow grid column): the bars give way before the names. */
+@container (max-width: 240px) {
+  .option {
+    grid-template-columns: auto minmax(0, 1fr) 24px 40px;
+  }
 }
 
 .option:hover,

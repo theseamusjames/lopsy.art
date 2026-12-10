@@ -218,6 +218,54 @@ test('the Filter button says what is set: one value, N selected, N filters; Clea
   await expect(panel.getByRole('checkbox', { checked: true })).toHaveCount(0);
 });
 
+/**
+ * The filter panel sits against the narrow Filter button, which is all
+ * the width it gets unless it asks for more: it must be as wide as its two
+ * panes, every row of the chosen kind showing its name and its count
+ * inside it, with the details panel beside the grid or not.
+ */
+test('the filter panel shows every row whole, the details panel open and closed', async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await openLibrary(page);
+  const details = page.getByRole('complementary', { name: 'Details' });
+  for (const isOpen of [false, true]) {
+    if ((await details.isVisible()) !== isOpen) await page.getByRole('button', { name: /^Details/ }).click();
+    await expect(details).toBeVisible({ visible: isOpen });
+    const panel = await openFilterPanel(page);
+    // A filter set, as when the panel is opened to change one.
+    await tickFilter(panel, 'Edits', /^Not edited/);
+    for (const kind of ['Rating', 'Edits', 'Camera']) {
+      await panel.getByRole('tab', { name: new RegExp(`^${kind}`) }).click();
+      const rows = panel.getByRole('tabpanel').locator('label');
+      expect(await rows.count()).toBeGreaterThan(1);
+      const problems = await panel.evaluate((el) => {
+        const box = el.getBoundingClientRect();
+        const out: string[] = [];
+        for (const row of el.querySelectorAll('[role="tabpanel"] label')) {
+          const name = row.querySelector('input + span');
+          const count = row.lastElementChild;
+          for (const [what, part] of [['name', name], ['count', count]] as const) {
+            if (!(part instanceof HTMLElement)) {
+              out.push(`${row.textContent}: no ${what}`);
+              continue;
+            }
+            const r = part.getBoundingClientRect();
+            const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+            if (r.width < 1 || r.left < box.left || r.right > box.right) out.push(`${part.textContent}: ${what} outside the panel`);
+            else if (part.scrollWidth > part.clientWidth + 1) out.push(`${part.textContent}: ${what} cut off`);
+            else if (hit === null || !part.contains(hit)) out.push(`${part.textContent}: ${what} covered`);
+          }
+        }
+        return out;
+      });
+      expect(problems, `${kind}, details ${isOpen ? 'open' : 'closed'}`).toEqual([]);
+    }
+    await page.keyboard.press('Escape');
+    await expect(panel).toHaveCount(0);
+  }
+});
+
 test.describe('on a phone', () => {
   test('the bar opens the drawer on its tab, the tabs switch in place, and a pressed chip is marked', async ({ page }) => {
     test.setTimeout(180_000);
