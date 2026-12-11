@@ -12,6 +12,12 @@ import { defineConfig } from '@playwright/test';
  * the analytics are blocked. docs/photonamous-demo-reel.md, "The Reddit
  * ad", is the guide.
  *
+ * - REDDIT_AD_FILM: the film, `oranges` (the default) or `cocktail`; each
+ *   is a module, reddit-ad-oranges.ts and reddit-ad-cocktail.ts.
+ * - REDDIT_AD_ENDING: `hold` (a second on the finished edit) or `split`
+ *   (before and after, then the finished edit); default the film's own,
+ *   hold for the oranges, split for the cocktail. Another ending's files
+ *   are named with it (`oranges-edit-split-4x3.mp4`).
  * - REDDIT_AD_OUT: where the MP4 and its stills go (default
  *   test-results/reddit-ad/out).
  * - REDDIT_AD_URL: another origin to record (a local build), default
@@ -20,7 +26,8 @@ import { defineConfig } from '@playwright/test';
  *   the 86 MB original comes from its HTTP cache. The site's own storage
  *   in it is cleared at the start of every take, so the photo still opens
  *   unedited.
- * - REDDIT_AD_SECONDS: the length of the edit before the hold (default 9).
+ * - REDDIT_AD_SECONDS: the length of the edit before the ending (default
+ *   the film's own: 9 for the oranges, 8 for the cocktail).
  * - REDDIT_AD_KEEP_FRAMES=1 keeps the captured frames.
  *
  * Needs ffmpeg with libx264 and Playwright's full Chromium (`pnpm exec

@@ -272,6 +272,21 @@ It writes `oranges-edit-4x3.mp4`, ten stills in `frames/`, `timeline.txt`
 (where each step falls in the film) and `recipe-readback.json`.
 `REDDIT_AD_PROFILE=<folder>` keeps a profile between takes, so the original
 comes from its HTTP cache (the site's own storage in it is cleared each
-time). To change the session, edit `STEPS` (and `EXPECTED`, if the final
-values change); for the pace, `REDDIT_AD_SECONDS`, `LONGEST_STILL` and the
-glide times in `Director`.
+time). To change the session, edit the film's `STEPS` (and `expected`, if
+the final values change); for the pace, `REDDIT_AD_SECONDS`, `LONGEST_STILL`
+and the glide times in `Director`.
+
+**The films.** Each is a module (`reddit-ad-film.ts` says what one holds):
+`reddit-ad-oranges.ts`, the default, and `reddit-ad-cocktail.ts`, chosen with
+`REDDIT_AD_FILM=cocktail`: the trailer's edit of `DSCF8078.RAF` in 22 moves
+(its 41 History steps, nudges merged, tries kept), ending on that edit's
+recipe exactly, which the cocktail module merges from `demo-reel-edit.json`.
+**The endings**: `REDDIT_AD_ENDING=hold` (the oranges' own) holds the
+finished edit a second; `split` (the cocktail's) plays at the session's own
+pace after the edit: the split view opened with its divider at the photo's
+left edge (set off camera, as the trailer does, so opening it changes
+nothing in the picture), the divider swept to 96 % and to 4 % with a moment
+at each, then to half and half, held a second, the split closed and the
+edit held a second. The frames are read at a frame rate of 90000 in the
+ffconcat list (at the reader's default, 25, a 30 fps film repeats every
+sixth frame), and frames identical to the one before count as no time.
