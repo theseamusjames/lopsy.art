@@ -42,6 +42,7 @@ import type { FakeDrive } from '../../../packages/photos-core/test-support/fake-
 import { REEL_HEIGHT, REEL_WIDTH } from './demo-reel.config';
 import { waitForReady } from './harness';
 import { importStrip, tiles } from './library';
+import { ffmpeg, glide, pointerAway, POINTER_SVG } from './screen-recording';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const photosDir = process.env.REEL_PHOTOS;
@@ -96,7 +97,7 @@ function stageScript(fontUrl: string): string {
     document.documentElement.appendChild(style);
     const pointer = document.createElement('div');
     pointer.id = 'reel-pointer';
-    pointer.innerHTML = '<svg viewBox="0 0 22 22" width="22" height="22"><path d="M3 2l15 8.2-6.4 1.7L8.9 18z" fill="#fff" stroke="#111" stroke-width="1.4" stroke-linejoin="round"/></svg>';
+    pointer.innerHTML = ${JSON.stringify(POINTER_SVG)};
     document.documentElement.appendChild(pointer);
     // pointermove, not mousemove: a control that cancels its pointerdown (the split divider) gets no mousemove.
     document.addEventListener('pointermove', (e) => {
@@ -218,33 +219,6 @@ async function shot(page: Page, id: string, seconds: number, act: () => Promise<
     clip,
   ]);
   return clip;
-}
-
-function ffmpeg(args: readonly string[]): void {
-  execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', ...args], { stdio: 'inherit' });
-}
-
-/** Moves the pointer there the way a hand does: eased, over `ms`. */
-async function glide(page: Page, from: { x: number; y: number }, to: { x: number; y: number }, ms: number): Promise<void> {
-  const steps = Math.max(2, Math.round(ms / 16));
-  for (let i = 1; i <= steps; i++) {
-    const t = i / steps;
-    const eased = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
-    await page.mouse.move(from.x + (to.x - from.x) * eased, from.y + (to.y - from.y) * eased);
-    await page.waitForTimeout(16);
-  }
-}
-
-/**
- * Takes the pointer out of the picture. Moving the mouse out of the window is not enough: the page is
- * told nothing about a mouse outside it, so the drawn pointer would stay where it last was.
- */
-async function pointerAway(page: Page): Promise<void> {
-  await page.mouse.move(-50, -50);
-  await page.evaluate(() => {
-    const pointer = document.getElementById('reel-pointer');
-    if (pointer) pointer.style.transform = 'translate(-100px, -100px)';
-  });
 }
 
 /** Presses a button the camera may have moved out of the window, where the mouse cannot reach it. */

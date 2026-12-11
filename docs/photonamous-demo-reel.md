@@ -219,3 +219,59 @@ that looks odd.
 - Its shape is 6:5, two thirds of a 16:9 window, and it covers its box, so
   on other shapes its edges are cropped. Titles are set in the middle for
   that reason.
+
+## The Reddit ad
+
+A second film made the same way: `apps/photonamous/e2e/reddit-ad.record.ts`
+(with `reddit-ad.config.ts`) records a timelapse of one real edit of
+`DSCF9246.RAF`, oranges and persimmons at a market stall, for a Reddit
+feed ad: 4:3, 1440 × 1080, 30 fps, about ten seconds, silent. The crop is
+dragged, the sliders are swept, the colour grading fields are picked, the
+tools are opened and folded, with a few values set past and brought back
+later, as in a real session; it ends on Starred with its four tools in use.
+`e2e/screen-recording.ts` holds what it shares with the start screen's film
+(the drawn pointer, `glide`, `pointerAway`, the screencast, ffmpeg).
+
+How it differs from the start screen's film:
+
+- **It records production**, `https://photonamous.com/playground?photo=dscf9246-de987786`,
+  in a fresh browser profile, so the photo opens unedited and the picture is
+  the build people see. It never signs in; Zaraz and Cloudflare's beacon are
+  blocked so a take is not counted as a visit. `REDDIT_AD_URL` points it at
+  another origin.
+- **The frame is part of the window**: from the right edge of the folded left
+  column to the window's right edge, from the top of the Edit view's bar to
+  the top of the filmstrip. The app's header, the filmstrip and the status
+  bar are left out. `AD_VIEWPORT` (941 × 826) makes that part 904 × 678, 4:3,
+  with the stage and the right column in the proportions of the screenshot
+  the edit was taken from; the script measures it and stops if it is not 4:3.
+- **The device scale is the browser's** (`--force-device-scale-factor=2`),
+  not Playwright's `deviceScaleFactor`: Chromium's screencast sends an
+  emulated page's frames at its CSS size, which an ad cannot use.
+- **One take, sped up evenly.** Each step waits until the page has drawn
+  nothing new for 450 ms (the render, the histogram), so no frame is half
+  done. Gaps in which nothing changed are shortened to 0.05 s (nothing
+  moves in them, so nothing jumps), the rest is played faster to fit
+  `REDDIT_AD_SECONDS` (default 9; about 5.4x), and the last frame is held
+  for a second. A recorded value that a drag missed is stepped with the
+  arrow keys (Alt and an arrow on a colour field), so the edit ends on the
+  stored values exactly; the script reads the recipe back from the
+  playground's database and lists any that differ.
+- **The panel scrolls with the wheel**, and stops with the column's bottom
+  edge in the gap under a row, so no row shows cut in half at the frame's
+  edge.
+
+Record it (about two minutes; the 86 MB original is downloaded first):
+
+```bash
+cd apps/photonamous
+REDDIT_AD_OUT=<somewhere git-ignored> pnpm exec playwright test -c e2e/reddit-ad.config.ts
+```
+
+It writes `oranges-edit-4x3.mp4`, ten stills in `frames/`, `timeline.txt`
+(where each step falls in the film) and `recipe-readback.json`.
+`REDDIT_AD_PROFILE=<folder>` keeps a profile between takes, so the original
+comes from its HTTP cache (the site's own storage in it is cleared each
+time). To change the session, edit `STEPS` (and `EXPECTED`, if the final
+values change); for the pace, `REDDIT_AD_SECONDS`, `LONGEST_STILL` and the
+glide times in `Director`.
