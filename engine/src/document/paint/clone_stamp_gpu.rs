@@ -36,7 +36,7 @@ pub fn apply_clone_stamp_dab_batch(
         None => return,
     };
     let (w, h) = engine.texture_pool.get_size(tex_handle).unwrap_or((1, 1));
-    if engine.texture_pool.get(tex_handle).is_none() {
+    if !engine.texture_pool.contains(tex_handle) {
         return;
     }
     // Each dab renders at the layer's size and copies scratch back texel for

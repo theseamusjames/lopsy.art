@@ -15,7 +15,7 @@ pub fn save_filter_preview(engine: &mut EngineInner, layer_id: &str) {
         None => return,
     };
     let (w, h) = inner.texture_pool.get_size(tex_handle).unwrap_or((1, 1));
-    if inner.texture_pool.get(tex_handle).is_none() {
+    if !inner.texture_pool.contains(tex_handle) {
         return;
     }
 
@@ -26,7 +26,7 @@ pub fn save_filter_preview(engine: &mut EngineInner, layer_id: &str) {
         Ok(h) => h,
         Err(_) => return,
     };
-    if inner.texture_pool.get(preview_handle).is_none() {
+    if !inner.texture_pool.contains(preview_handle) {
         return;
     }
 
@@ -54,8 +54,8 @@ pub fn restore_filter_preview(engine: &mut EngineInner) {
         None => return,
     };
     let (w, h) = inner.texture_pool.get_size(layer_tex_handle).unwrap_or((1, 1));
-    if inner.texture_pool.get(layer_tex_handle).is_none()
-        || inner.texture_pool.get(preview_handle).is_none()
+    if !inner.texture_pool.contains(layer_tex_handle)
+        || !inner.texture_pool.contains(preview_handle)
     {
         return;
     }

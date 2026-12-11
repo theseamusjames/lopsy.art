@@ -41,7 +41,7 @@ pub fn apply_smudge_dab_batch(
         None => return,
     };
     let (w, h) = engine.texture_pool.get_size(tex_handle).unwrap_or((1, 1));
-    if engine.texture_pool.get(tex_handle).is_none() {
+    if !engine.texture_pool.contains(tex_handle) {
         return;
     }
     if engine.ensure_scratch_size(w, h).is_err() {

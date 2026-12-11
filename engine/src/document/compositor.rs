@@ -421,7 +421,7 @@ pub fn composite(engine: &mut EngineInner) -> Result<(), String> {
             opacity,
             overlay: overlay_desc,
             mask: mask_arg,
-            backdrop: effect_backdrop.filter(|&h| engine.texture_pool.get(h).is_some()),
+            backdrop: effect_backdrop.filter(|&h| engine.texture_pool.contains(h)),
             ..BlendSource::new(src_handle, (layer_x, layer_y), (src_w as f32, src_h as f32))
         };
         blend_layer_rect_onto_target(engine, &source, blend_mode, target)?;
@@ -752,7 +752,7 @@ pub(crate) struct MaskRef {
 fn live_mask(engine: &EngineInner, layer_id: &str, offset_x: f32, offset_y: f32) -> Option<MaskRef> {
     let texture = *engine.layer_masks.get(layer_id)?;
     let (width, height) = engine.texture_pool.get_size(texture)?;
-    engine.texture_pool.get(texture)?;
+    engine.texture_pool.live(texture)?;
     Some(MaskRef { texture, width, height, offset_x, offset_y })
 }
 
@@ -1064,8 +1064,8 @@ fn render_layer_plus_stroke(
     if engine.texture_pool.get_size(stroke_handle).map_or(true, |(w, h)| w != tw || h != th) {
         return None;
     }
-    engine.texture_pool.get(layer_handle)?;
-    engine.texture_pool.get(stroke_handle)?;
+    engine.texture_pool.live(layer_handle)?;
+    engine.texture_pool.live(stroke_handle)?;
     let merged = engine.texture_pool.acquire(tw, th).ok()?;
 
     let is_drawn = engine
@@ -1094,7 +1094,7 @@ fn render_layer_masked_for_effects(
     layer_y: f32,
     mask: MaskRef,
 ) -> Option<TextureHandle> {
-    engine.texture_pool.get(src_handle)?;
+    engine.texture_pool.live(src_handle)?;
     let masked = engine.texture_pool.acquire(tw, th).ok()?;
 
     let is_drawn = engine
@@ -1175,7 +1175,7 @@ fn render_stroke_silhouette(engine: &mut EngineInner, src: EffectSource, stroke:
         lopsy_core::layer::DocRect { x: src.x, y: src.y, width: src.width, height: src.height },
         reach,
     );
-    engine.texture_pool.get(src.handle)?;
+    engine.texture_pool.live(src.handle)?;
     let out = engine.texture_pool.acquire(rect.width, rect.height).ok()?;
     let frame = SilhouetteFrame { src: src.handle, src_w: src.width, src_h: src.height, pad_x: src.x - rect.x, pad_y: src.y - rect.y, w: rect.width, h: rect.height };
 
@@ -1224,7 +1224,7 @@ fn silhouette_by_band(
     out: TextureHandle,
 ) -> Option<TextureHandle> {
     let tmp = engine.texture_pool.acquire(frame.w, frame.h).ok()?;
-    if engine.texture_pool.get(out).is_none() || engine.texture_pool.get(tmp).is_none() {
+    if !engine.texture_pool.contains(out) || !engine.texture_pool.contains(tmp) {
         engine.texture_pool.release(tmp);
         return None;
     }
@@ -1339,7 +1339,7 @@ fn glow_params(engine: &EngineInner, glow: &GlowDesc, mode: i32, tw: u32, th: u3
 /// Render outer or inner glow.
 fn render_glow(engine: &mut EngineInner, tex_handle: TextureHandle, tw: u32, th: u32, glow: &GlowDesc, mode: i32, layer_x: f32, layer_y: f32, out: &mut EffectOut) {
     let blur_radius = glow.size.ceil() as u32;
-    if engine.texture_pool.get(tex_handle).is_none() {
+    if !engine.texture_pool.contains(tex_handle) {
         return;
     }
     let scratch_a = Target::Framebuffer(engine.scratch_fbo_a);
@@ -1389,7 +1389,7 @@ fn render_glow(engine: &mut EngineInner, tex_handle: TextureHandle, tw: u32, th:
 /// Render drop shadow.
 fn render_shadow(engine: &mut EngineInner, tex_handle: TextureHandle, tw: u32, th: u32, shadow: &ShadowDesc, layer_x: f32, layer_y: f32, layer_opacity: f32, out: &mut EffectOut) {
     let blur_radius = shadow.blur.ceil() as u32;
-    if engine.texture_pool.get(tex_handle).is_none() {
+    if !engine.texture_pool.contains(tex_handle) {
         return;
     }
     let scratch_a = Target::Framebuffer(engine.scratch_fbo_a);
@@ -1456,7 +1456,7 @@ fn render_stroke(engine: &mut EngineInner, tex_handle: TextureHandle, tw: u32, t
     let src_rect = Rect::new(layer_x as i32, layer_y as i32, tw, th);
     let half_w = if position == 2 { stroke.width * 0.5 } else { stroke.width };
 
-    if engine.texture_pool.get(tex_handle).is_none() {
+    if !engine.texture_pool.contains(tex_handle) {
         return;
     }
     let layer = StrokeLayer { texture: tex_handle, x: layer_x, y: layer_y, width: tw, height: th, opacity: layer_opacity };
@@ -1727,7 +1727,7 @@ fn composite_layers_for_export_with(engine: &mut EngineInner, finish: ExportFini
             opacity: *opacity,
             overlay: overlay_desc,
             mask: mask_arg,
-            backdrop: effect_backdrop.filter(|&h| engine.texture_pool.get(h).is_some()),
+            backdrop: effect_backdrop.filter(|&h| engine.texture_pool.contains(h)),
             ..BlendSource::new(tex_handle, (*layer_x, *layer_y), (tw as f32, th as f32))
         };
         blend_onto_target(engine, &source, *blend_mode, target, None)?;
@@ -2776,7 +2776,7 @@ pub fn hdr_statistics_image(engine: &EngineInner, peak: f32) -> Option<TextureHa
 /// The last live frame's rendered image through the output step for
 /// `settings`, in scratch A, inside `rect` (the whole document when `None`).
 fn rendered_through(engine: &EngineInner, rect: Option<Rect>, settings: &lopsy_core::output::OutputSettings) -> Option<TextureHandle> {
-    let rendered = engine.develop.working_space?.rendered.filter(|&t| engine.texture_pool.get(t).is_some())?;
+    let rendered = engine.develop.working_space?.rendered.filter(|&t| engine.texture_pool.contains(t))?;
     let program = match engine.shaders.output() {
         Ok(program) => program,
         Err(e) => {
@@ -2866,7 +2866,7 @@ fn apply_gamut_warning(engine: &mut EngineInner) -> Result<(), String> {
 /// after the rendered image is kept, so the statistics never see it.
 fn apply_print_preview(engine: &mut EngineInner) -> Result<(), String> {
     let Some(preview) = engine.print_preview.filter(|p| p.is_shown) else { return Ok(()) };
-    if engine.texture_pool.get(preview.texture).is_none() {
+    if !engine.texture_pool.contains(preview.texture) {
         return Ok(());
     }
     expect_space(engine, CompositeSpace::Rendered, "The print preview");

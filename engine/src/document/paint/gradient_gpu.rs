@@ -28,7 +28,7 @@ pub fn save_gradient_preview(engine: &mut EngineInner, layer_id: &str) {
         None => return,
     };
     let (w, h) = engine.texture_pool.get_size(tex_handle).unwrap_or((1, 1));
-    if engine.texture_pool.get(tex_handle).is_none() {
+    if !engine.texture_pool.contains(tex_handle) {
         return;
     }
 
@@ -39,7 +39,7 @@ pub fn save_gradient_preview(engine: &mut EngineInner, layer_id: &str) {
         Ok(h) => h,
         Err(_) => return,
     };
-    if engine.texture_pool.get(preview_handle).is_none() {
+    if !engine.texture_pool.contains(preview_handle) {
         return;
     }
 
@@ -75,11 +75,11 @@ fn restore_layer_from_preview(engine: &mut EngineInner, layer_id: &str) -> bool 
         None => return false,
     };
     let (w, h) = engine.texture_pool.get_size(tex_handle).unwrap_or((1, 1));
-    if engine.texture_pool.get(tex_handle).is_none() {
+    if !engine.texture_pool.contains(tex_handle) {
         return false;
     }
     let Some(preview) = engine.previews.gradient_texture
-        .filter(|&p| engine.texture_pool.get(p).is_some())
+        .filter(|&p| engine.texture_pool.contains(p))
     else {
         return false;
     };
@@ -117,7 +117,7 @@ pub fn render_linear_gradient(
         None => return,
     };
     let (w, h) = engine.texture_pool.get_size(tex_handle).unwrap_or((1, 1));
-    if engine.texture_pool.get(tex_handle).is_none() {
+    if !engine.texture_pool.contains(tex_handle) {
         return;
     }
 
@@ -129,7 +129,7 @@ pub fn render_linear_gradient(
     copy_to_scratch_a(engine, tex_handle, w, h);
 
     let selection_mask = engine.selection_mask_texture
-        .filter(|&m| engine.texture_pool.get(m).is_some());
+        .filter(|&m| engine.texture_pool.contains(m));
     // The shader measures texture-local pixels and the endpoints arrive
     // in document space: take off the layer origin, which is negative
     // for a layer moved past the top or left edge (#1169).
@@ -171,7 +171,7 @@ pub fn render_radial_gradient(
         None => return,
     };
     let (w, h) = engine.texture_pool.get_size(tex_handle).unwrap_or((1, 1));
-    if engine.texture_pool.get(tex_handle).is_none() {
+    if !engine.texture_pool.contains(tex_handle) {
         return;
     }
 
@@ -183,7 +183,7 @@ pub fn render_radial_gradient(
     copy_to_scratch_a(engine, tex_handle, w, h);
 
     let selection_mask = engine.selection_mask_texture
-        .filter(|&m| engine.texture_pool.get(m).is_some());
+        .filter(|&m| engine.texture_pool.contains(m));
     let shape = GradientShape::Radial {
         center: (center_x as f32 - layer_x, center_y as f32 - layer_y),
         radius: radius as f32,

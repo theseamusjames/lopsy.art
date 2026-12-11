@@ -73,7 +73,7 @@ pub fn bucket_fill_by_color_gpu(
     let sample_u = (sample_lx as f32 + 0.5) / tw as f32;
     let sample_v = (sample_ly as f32 + 0.5) / th as f32;
 
-    if engine.texture_pool.get(tex_handle).is_none() {
+    if !engine.texture_pool.contains(tex_handle) {
         return;
     }
 
@@ -85,7 +85,7 @@ pub fn bucket_fill_by_color_gpu(
     } else {
         None
     };
-    let sel_tex = sel_upload.filter(|&h| engine.texture_pool.get(h).is_some());
+    let sel_tex = sel_upload.filter(|&h| engine.texture_pool.contains(h));
 
     let out_tex_h = match engine.texture_pool.acquire(tw, th) {
         Ok(h) => h,
@@ -94,7 +94,7 @@ pub fn bucket_fill_by_color_gpu(
             return;
         }
     };
-    if engine.texture_pool.get(out_tex_h).is_none() {
+    if !engine.texture_pool.contains(out_tex_h) {
         engine.texture_pool.release(out_tex_h);
         if let Some(h) = sel_tex { engine.texture_pool.release(h); }
         return;
@@ -173,7 +173,7 @@ fn apply_fill_impl(
         .map(|l| (l.x, l.y))
         .unwrap_or((0, 0));
 
-    if engine.texture_pool.get(tex_handle).is_none() {
+    if !engine.texture_pool.contains(tex_handle) {
         return;
     }
 
@@ -189,7 +189,7 @@ fn apply_fill_impl(
             return;
         }
     };
-    if engine.texture_pool.get(out_tex_h).is_none() {
+    if !engine.texture_pool.contains(out_tex_h) {
         engine.texture_pool.release(mask_tex);
         engine.texture_pool.release(out_tex_h);
         return;
@@ -199,7 +199,7 @@ fn apply_fill_impl(
     let pass = eng
         .pass(&eng.shaders.flood_fill_apply, FloodFillApplyParams { fill_color: [fill_r, fill_g, fill_b, fill_a] })
         .texture("u_layerTex", tex_handle);
-    let pass = if eng.texture_pool.get(mask_tex).is_some() {
+    let pass = if eng.texture_pool.contains(mask_tex) {
         pass.texture("u_maskTex", mask_tex)
     } else {
         pass.sampler_unit("u_maskTex", 1)

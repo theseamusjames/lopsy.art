@@ -66,7 +66,7 @@ impl<'a> GpuRef<'a> {
 
     /// Whether `texture` still names a live texture.
     pub fn has_texture(self, texture: TextureHandle) -> bool {
-        self.textures.get(texture).is_some()
+        self.textures.contains(texture)
     }
 
     fn resolve(self, target: Target) -> Option<Resolved> {
@@ -222,7 +222,7 @@ impl<'a> GpuRef<'a> {
         h: u32,
         dst: TextureHandle,
     ) -> Result<(), String> {
-        if self.textures.get(dst).is_none() {
+        if !self.textures.contains(dst) {
             return Err("Destination texture not found".into());
         }
         if w == 0 || h == 0 || bytes.len() < (w * h) as usize {
@@ -386,7 +386,7 @@ impl<'a> RawPass<'a> {
     pub(in crate::gpu) fn texture(&mut self, name: &str, texture: TextureHandle) {
         let unit = self.units.len();
         self.units.push(texture);
-        if self.gpu.textures.get(texture).is_none() {
+        if !self.gpu.textures.contains(texture) {
             self.has_missing_texture = true;
         }
         self.sampler_unit(name, unit as i32);

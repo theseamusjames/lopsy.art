@@ -53,7 +53,7 @@ pub fn apply_healing_dab_batch(
         None => return,
     };
     let (w, h) = engine.texture_pool.get_size(tex_handle).unwrap_or((1, 1));
-    if engine.texture_pool.get(tex_handle).is_none() {
+    if !engine.texture_pool.contains(tex_handle) {
         return;
     }
     // Each dab renders at the layer's size and copies scratch back texel for
@@ -130,7 +130,7 @@ fn ensure_mean_target(engine: &mut EngineInner) -> Option<(TextureHandle, Frameb
         engine.healing_mean_target = Some((tex, fbo));
     }
     let (tex, fbo) = engine.healing_mean_target?;
-    engine.texture_pool.get(tex)?;
+    engine.texture_pool.live(tex)?;
     Some((tex, fbo))
 }
 

@@ -31,7 +31,7 @@ pub fn filter_pattern_fill(
     };
     let _ = engine.texture_pool.upload_rgba(pattern_handle, 0, 0, pattern_width, pattern_height, pattern_data,
     );
-    let is_pattern_live = engine.texture_pool.get(pattern_handle).is_some();
+    let is_pattern_live = engine.texture_pool.contains(pattern_handle);
 
     // #848: expand the layer's texture to the doc union before reading its
     // size. A never-painted layer's texture is still the lazy 1x1
@@ -83,7 +83,7 @@ pub fn filter_color_lut(
     };
     let _ = engine.texture_pool.upload_rgba(lut_handle, 0, 0, strip_w, strip_h, lut_data,
     );
-    let is_lut_live = engine.texture_pool.get(lut_handle).is_some();
+    let is_lut_live = engine.texture_pool.contains(lut_handle);
     // The LUT is sampled with interpolation between its texels and must
     // not wrap across the strip's slices.
     engine.texture_pool.set_linear_filter(lut_handle);

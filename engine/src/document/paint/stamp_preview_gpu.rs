@@ -48,7 +48,7 @@ pub(crate) fn draw(engine: &mut EngineInner, fb_w: i32, fb_h: i32) {
     let Some((tw, th)) = engine.texture_pool.get_size(tex_handle) else {
         return;
     };
-    if engine.texture_pool.get(tex_handle).is_none() {
+    if !engine.texture_pool.contains(tex_handle) {
         return;
     }
     let (lx, ly) = engine

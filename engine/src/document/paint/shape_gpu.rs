@@ -13,7 +13,7 @@ pub fn save_shape_preview(engine: &mut EngineInner, layer_id: &str) {
         None => return,
     };
     let (w, h) = engine.texture_pool.get_size(tex_handle).unwrap_or((1, 1));
-    if engine.texture_pool.get(tex_handle).is_none() {
+    if !engine.texture_pool.contains(tex_handle) {
         return;
     }
 
@@ -25,7 +25,7 @@ pub fn save_shape_preview(engine: &mut EngineInner, layer_id: &str) {
         Ok(h) => h,
         Err(_) => return,
     };
-    if engine.texture_pool.get(preview_handle).is_none() {
+    if !engine.texture_pool.contains(preview_handle) {
         return;
     }
 
@@ -79,7 +79,7 @@ pub fn render_shape(
         .find(|l| l.id == layer_id)
         .map(|l| (l.x, l.y))
         .unwrap_or((0, 0));
-    if engine.texture_pool.get(tex_handle).is_none() {
+    if !engine.texture_pool.contains(tex_handle) {
         return;
     }
 
@@ -91,7 +91,7 @@ pub fn render_shape(
     // preview already is that copy, and sampling it also restores the layer
     // so each mousemove renders cleanly instead of accumulating.
     let preview = if engine.previews.shape_layer_id.as_deref() == Some(layer_id) {
-        engine.previews.shape_texture.filter(|&p| engine.texture_pool.get(p).is_some())
+        engine.previews.shape_texture.filter(|&p| engine.texture_pool.contains(p))
     } else {
         None
     };
@@ -100,7 +100,7 @@ pub fn render_shape(
         Some(p) => p,
         None => {
             let Ok(handle) = engine.texture_pool.acquire(w, h) else { return };
-            if engine.texture_pool.get(handle).is_none() {
+            if !engine.texture_pool.contains(handle) {
                 engine.texture_pool.release(handle);
                 return;
             }

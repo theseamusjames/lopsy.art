@@ -155,9 +155,11 @@ impl GpuContext {
 
     /// The texture and framebuffer pools for this context.
     pub fn create_pools(&self) -> (TexturePool, FramebufferPool) {
+        // One record of the bound framebuffers, scissor and write mask, shared by both pools (`state.rs`).
+        let state = std::rc::Rc::new(super::state::GlState::new(&self.gl));
         (
-            TexturePool::new(&self.gl, self.has_half_float, self.max_texture_size()),
-            FramebufferPool::new(&self.gl),
+            TexturePool::new(&self.gl, self.has_half_float, self.max_texture_size(), state.clone()),
+            FramebufferPool::new(&self.gl, state),
         )
     }
 

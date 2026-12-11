@@ -236,9 +236,9 @@ pub fn begin_layer_transform(engine: &mut EngineInner, layer_id: &str, local: Re
     let content = Rect::new(layer.x + local.x, layer.y + local.y, local.width, local.height);
     let source_rect = Rect::new(content.x - 1, content.y - 1, content.width + 2, content.height + 2);
 
-    engine.texture_pool.get(layer_handle).ok_or("Layer texture not found")?;
+    engine.texture_pool.live(layer_handle).ok_or("Layer texture not found")?;
     let source = engine.texture_pool.acquire(source_rect.width, source_rect.height)?;
-    engine.texture_pool.get(source).ok_or("Source texture not found")?;
+    engine.texture_pool.live(source).ok_or("Source texture not found")?;
     let (off_x, off_y) = (layer.x - source_rect.x, layer.y - source_rect.y);
     let _ = engine.pass(&engine.shaders.blit, ())
         .texture("u_tex", layer_handle)
@@ -278,7 +278,7 @@ pub fn prepare_layer_transform_target(
     // The next render rewrites everything inside the texture, so the grown
     // texture starts empty and the old one is not copied.
     let new_handle = engine.texture_pool.acquire(grown.width, grown.height)?;
-    engine.texture_pool.get(new_handle).ok_or("Grown layer texture not found")?;
+    engine.texture_pool.live(new_handle).ok_or("Grown layer texture not found")?;
     engine.gpu().clear(new_handle, [0.0, 0.0, 0.0, 0.0]);
     // Each growth size is new; pooling the old one would keep it for good (#1019).
     engine.texture_pool.delete(handle);
@@ -305,9 +305,9 @@ pub fn composite_layer_transform(engine: &mut EngineInner, params: &TransformPar
         let slot = &engine.layer_transform[i];
         let layer_id = slot.layer_id.clone();
         let Some((layer_handle, layer)) = layer_rect(engine, &layer_id) else { continue };
-        if engine.texture_pool.get(layer_handle).is_none() { continue; }
+        if !engine.texture_pool.contains(layer_handle) { continue; }
         let source = slot.source;
-        if engine.texture_pool.get(source).is_none() { continue; }
+        if !engine.texture_pool.contains(source) { continue; }
         let source_rect = slot.source_rect;
         let target = slot.target_rect;
         let clear_rect = match slot.written_rect {

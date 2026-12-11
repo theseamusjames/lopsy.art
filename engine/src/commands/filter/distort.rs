@@ -28,7 +28,7 @@ pub fn filter_mesh_warp(
     let _ = engine.texture_pool.upload_rgba(grid_handle, 0, 0, grid_width, grid_height, grid_data,
     );
 
-    let grid = engine.texture_pool.get(grid_handle).is_some().then_some(grid_handle);
+    let grid = engine.texture_pool.contains(grid_handle).then_some(grid_handle);
     filter_gpu::apply_op(engine, layer_id, |im, src| {
         imaging::filters::distort::mesh_warp(
             im,
@@ -76,7 +76,7 @@ pub fn liquify_render(engine: &mut EngineInner, layer_id: &str, max_disp: f32) {
         Some(h) => h,
         None => return,
     };
-    if engine.texture_pool.get(preview_handle).is_none() {
+    if !engine.texture_pool.contains(preview_handle) {
         return;
     }
 
@@ -84,7 +84,7 @@ pub fn liquify_render(engine: &mut EngineInner, layer_id: &str, max_disp: f32) {
         Some(h) => h,
         None => return,
     };
-    if engine.texture_pool.get(disp_handle).is_none() {
+    if !engine.texture_pool.contains(disp_handle) {
         return;
     }
 
@@ -98,7 +98,7 @@ pub fn liquify_render(engine: &mut EngineInner, layer_id: &str, max_disp: f32) {
         .texture_pool
         .get_size(layer_tex_handle)
         .unwrap_or((1, 1));
-    if engine.texture_pool.get(layer_tex_handle).is_none() {
+    if !engine.texture_pool.contains(layer_tex_handle) {
         return;
     }
 
@@ -140,7 +140,7 @@ pub fn liquify_apply_dab_gpu(
     let (w, h) = engine.texture_pool.get_size(disp_handle).unwrap_or((0, 0));
     if w == 0 || h == 0 { return; }
 
-    if engine.texture_pool.get(disp_handle).is_none() {
+    if !engine.texture_pool.contains(disp_handle) {
         return;
     }
 
@@ -148,7 +148,7 @@ pub fn liquify_apply_dab_gpu(
         Ok(s) => s,
         Err(_) => return,
     };
-    if engine.texture_pool.get(scratch).is_none() {
+    if !engine.texture_pool.contains(scratch) {
         engine.texture_pool.release(scratch);
         return;
     }

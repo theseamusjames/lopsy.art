@@ -101,6 +101,13 @@ export interface Shortcut {
    * dispatcher leaves alone: listed in the help, never matched.
    */
   readonly answeredBy?: 'focused-photo';
+  /**
+   * Whether a held key's auto-repeats run it again: true in all its
+   * contexts, or the contexts listed. Unset, only the first keydown of a
+   * held key runs it, so a one-shot command (a mask added, a photo
+   * opened, a label flipped) is not run 20–30 times a second (#2010).
+   */
+  readonly repeats?: true | readonly ShortcutContext[];
 }
 
 const ALL = LIBRARY_CONTEXTS;
@@ -134,12 +141,41 @@ export const SHORTCUTS: readonly Shortcut[] = [
   label('label-green', 'g', 'Green'),
   label('label-blue', 'b', 'Blue'),
   label('label-purple', 'p', 'Purple'),
-  { id: 'move-left', chords: [{ key: 'ArrowLeft' }], description: 'Previous photo', group: 'Moving around', contexts: [...VIEWING, 'edit'] },
-  { id: 'move-right', chords: [{ key: 'ArrowRight' }], description: 'Next photo', group: 'Moving around', contexts: [...VIEWING, 'edit'] },
-  { id: 'move-up', chords: [{ key: 'ArrowUp' }], description: 'Photo above', group: 'Moving around', contexts: ['grid'] },
-  { id: 'move-down', chords: [{ key: 'ArrowDown' }], description: 'Photo below', group: 'Moving around', contexts: ['grid'] },
-  { id: 'extend-left', chords: [{ key: 'ArrowLeft', shift: true }], description: 'Grow the selection left', group: 'Selection', contexts: ['grid'] },
-  { id: 'extend-right', chords: [{ key: 'ArrowRight', shift: true }], description: 'Grow the selection right', group: 'Selection', contexts: ['grid'] },
+  // A held arrow moves on through the library's views, which show previews; in the Edit view each move loads a photo, so it moves once a press.
+  {
+    id: 'move-left',
+    chords: [{ key: 'ArrowLeft' }],
+    description: 'Previous photo',
+    group: 'Moving around',
+    contexts: [...VIEWING, 'edit'],
+    repeats: VIEWING,
+  },
+  {
+    id: 'move-right',
+    chords: [{ key: 'ArrowRight' }],
+    description: 'Next photo',
+    group: 'Moving around',
+    contexts: [...VIEWING, 'edit'],
+    repeats: VIEWING,
+  },
+  { id: 'move-up', chords: [{ key: 'ArrowUp' }], description: 'Photo above', group: 'Moving around', contexts: ['grid'], repeats: true },
+  { id: 'move-down', chords: [{ key: 'ArrowDown' }], description: 'Photo below', group: 'Moving around', contexts: ['grid'], repeats: true },
+  {
+    id: 'extend-left',
+    chords: [{ key: 'ArrowLeft', shift: true }],
+    description: 'Grow the selection left',
+    group: 'Selection',
+    contexts: ['grid'],
+    repeats: true,
+  },
+  {
+    id: 'extend-right',
+    chords: [{ key: 'ArrowRight', shift: true }],
+    description: 'Grow the selection right',
+    group: 'Selection',
+    contexts: ['grid'],
+    repeats: true,
+  },
   { id: 'open-edit', chords: [{ key: 'Enter' }], description: 'Edit the photo', group: 'Views', contexts: ['grid', 'single', 'cull'] },
   { id: 'open-single', chords: [{ key: ' ' }], description: 'Look at one photo large, and back', group: 'Views', contexts: ['grid', 'single'] },
   { id: 'open-compare', chords: [{ key: 'c' }], description: 'Compare the selected photos', group: 'Views', contexts: ['grid', 'single'] },
@@ -155,8 +191,8 @@ export const SHORTCUTS: readonly Shortcut[] = [
     group: 'Selection',
     contexts: ['grid', 'single'],
   },
-  { id: 'undo-library', chords: [{ key: 'z', mod: true }], description: 'Undo the last change to the library', group: 'Marks', contexts: ALL },
-  { id: 'redo-library', chords: [{ key: 'z', mod: true, shift: true }], description: 'Redo', group: 'Marks', contexts: ALL },
+  { id: 'undo-library', chords: [{ key: 'z', mod: true }], description: 'Undo the last change to the library', group: 'Marks', contexts: ALL, repeats: true },
+  { id: 'redo-library', chords: [{ key: 'z', mod: true, shift: true }], description: 'Redo', group: 'Marks', contexts: ALL, repeats: true },
   {
     id: 'copy-edits',
     chords: [{ key: 'c', mod: true, shift: true }],
@@ -181,8 +217,15 @@ export const SHORTCUTS: readonly Shortcut[] = [
   { id: 'help', chords: [{ key: '?' }], description: 'Show these shortcuts', group: 'Views', contexts: [...ALL, 'edit'] },
 
   // The Edit view.
-  { id: 'undo', chords: [{ key: 'z', mod: true }], description: 'Undo', group: 'Edits', contexts: EDIT },
-  { id: 'redo', chords: [{ key: 'z', mod: true, shift: true }, { key: 'y', mod: true }], description: 'Redo', group: 'Edits', contexts: EDIT },
+  { id: 'undo', chords: [{ key: 'z', mod: true }], description: 'Undo', group: 'Edits', contexts: EDIT, repeats: true },
+  {
+    id: 'redo',
+    chords: [{ key: 'z', mod: true, shift: true }, { key: 'y', mod: true }],
+    description: 'Redo',
+    group: 'Edits',
+    contexts: EDIT,
+    repeats: true,
+  },
   { id: 'fit', chords: [{ key: '0', mod: true }], description: 'Fit', group: 'Zoom', contexts: EDIT },
   { id: 'actual-size', chords: [{ key: '1', mod: true }], description: 'Full size (100 %)', group: 'Zoom', contexts: EDIT },
   {
@@ -209,8 +252,8 @@ export const SHORTCUTS: readonly Shortcut[] = [
   { id: 'radial-mask', chords: [{ key: 'm', shift: true }], description: 'Add a radial mask', group: 'Tools', contexts: EDIT },
   { id: 'brush-mask', chords: [{ key: 'b' }], description: 'Add a brush mask', group: 'Tools', contexts: EDIT },
   { id: 'spot-fixes', chords: [{ key: 'h' }], description: 'Spot fixes, and back', group: 'Tools', contexts: EDIT },
-  { id: 'brush-smaller', chords: [{ key: '[' }], description: 'Smaller brush, with a brush mask or Spot fixes open', group: 'Tools', contexts: EDIT },
-  { id: 'brush-larger', chords: [{ key: ']' }], description: 'Larger brush, with a brush mask or Spot fixes open', group: 'Tools', contexts: EDIT },
+  { id: 'brush-smaller', chords: [{ key: '[' }], description: 'Smaller brush, with a brush mask or Spot fixes open', group: 'Tools', contexts: EDIT, repeats: true },
+  { id: 'brush-larger', chords: [{ key: ']' }], description: 'Larger brush, with a brush mask or Spot fixes open', group: 'Tools', contexts: EDIT, repeats: true },
   { id: 'show-mask', chords: [{ key: 'o' }], description: 'Show or hide the selected mask, with Masks open', group: 'Tools', contexts: EDIT },
   { id: 'right-column', chords: [{ key: 'p' }], description: 'Hide or show the right column (the histogram and tools)', group: 'Views', contexts: EDIT },
   {
@@ -251,6 +294,14 @@ export function matchShortcut(input: KeyInput, context: ShortcutContext): Comman
     if (s.chords.some((c) => chordMatches(c, input))) return s.id;
   }
   return null;
+}
+
+const BY_ID: ReadonlyMap<CommandId, Shortcut> = new Map(SHORTCUTS.map((s) => [s.id, s]));
+
+/** Whether a held key's auto-repeats run this command again in this context (`Shortcut.repeats`). */
+export function repeatsIn(id: CommandId, context: ShortcutContext): boolean {
+  const repeats = BY_ID.get(id)?.repeats;
+  return repeats === true || (repeats !== undefined && repeats.includes(context));
 }
 
 /** How a chord is written for people. */

@@ -8,7 +8,7 @@ use crate::gpu::params::composite::CompositeParams;
 
 /// `handle`, if it still names a live texture.
 fn live_texture(engine: &EngineInner, handle: Option<TextureHandle>) -> Option<TextureHandle> {
-    handle.filter(|&h| engine.texture_pool.get(h).is_some())
+    handle.filter(|&h| engine.texture_pool.contains(h))
 }
 
 fn layer_offset(engine: &EngineInner, layer_id: &str) -> (f32, f32) {
@@ -343,7 +343,7 @@ pub fn apply_eraser_dab_batch(
         None => return,
     };
     let (w, h) = engine.texture_pool.get_size(tex_handle).unwrap_or((1, 1));
-    if engine.texture_pool.get(tex_handle).is_none() {
+    if !engine.texture_pool.contains(tex_handle) {
         return;
     }
     // This pass renders at the layer's size and blits the whole scratch
@@ -420,8 +420,8 @@ pub fn end_stroke(engine: &mut EngineInner, layer_id: &str) {
 /// then release it and mark the layer dirty.
 fn merge_stroke_texture(engine: &mut EngineInner, layer_id: &str, stroke_tex: TextureHandle) {
     if let Some(&layer_tex_handle) = engine.layer_textures.get(layer_id) {
-        if engine.texture_pool.get(stroke_tex).is_some()
-            && engine.texture_pool.get(layer_tex_handle).is_some()
+        if engine.texture_pool.contains(stroke_tex)
+            && engine.texture_pool.contains(layer_tex_handle)
         {
             let (w, h) = engine.texture_pool.get_size(layer_tex_handle).unwrap_or((1, 1));
 
@@ -448,7 +448,7 @@ fn merge_stroke_texture(engine: &mut EngineInner, layer_id: &str, stroke_tex: Te
                 engine.scratch_texture_a
             };
 
-            if engine.texture_pool.get(intermediate_tex).is_some() {
+            if engine.texture_pool.contains(intermediate_tex) {
                 // Composite: stroke OVER layer → intermediate
                 let _ = engine.pass(&engine.shaders.composite, CompositeParams { opacity: 1.0 })
                     .texture("u_srcTex", stroke_tex)

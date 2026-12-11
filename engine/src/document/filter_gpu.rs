@@ -19,14 +19,14 @@ fn blend_with_selection_mask(
         None => return,
     };
     let (w, h) = engine.texture_pool.get_size(tex_handle).unwrap_or((1, 1));
-    if engine.texture_pool.get(tex_handle).is_none() {
+    if !engine.texture_pool.contains(tex_handle) {
         return;
     }
     let sel_handle = match engine.selection_mask_texture {
         Some(h) => h,
         None => return,
     };
-    if engine.texture_pool.get(sel_handle).is_none() {
+    if !engine.texture_pool.contains(sel_handle) {
         return;
     }
 
@@ -54,7 +54,7 @@ fn copy_layer_to_scratch(engine: &mut EngineInner, layer_id: &str, scratch_fbo: 
         None => return,
     };
     let (w, h) = engine.texture_pool.get_size(tex_handle).unwrap_or((1, 1));
-    if engine.texture_pool.get(tex_handle).is_none() {
+    if !engine.texture_pool.contains(tex_handle) {
         return;
     }
 
@@ -205,7 +205,7 @@ pub fn apply_staged(
         None => return,
     };
     let (w, h) = engine.texture_pool.get_size(tex_handle).unwrap_or((1, 1));
-    if engine.texture_pool.get(tex_handle).is_none() {
+    if !engine.texture_pool.contains(tex_handle) {
         return;
     }
 
@@ -264,7 +264,7 @@ fn apply_filter_inner<P>(
         None => return,
     };
     let (w, h) = engine.texture_pool.get_size(tex_handle).unwrap_or((1, 1));
-    if engine.texture_pool.get(tex_handle).is_none() {
+    if !engine.texture_pool.contains(tex_handle) {
         return;
     }
 
@@ -301,7 +301,7 @@ pub fn read_channel_thumbnail(
         None => return Read::ready(Ok(Vec::new())),
     };
     let (w, h) = engine.texture_pool.get_size(tex_handle).unwrap_or((0, 0));
-    if engine.texture_pool.get(tex_handle).is_none() {
+    if !engine.texture_pool.contains(tex_handle) {
         return Read::ready(Ok(Vec::new()));
     }
     crate::document::thumbnail_gpu::read_box_thumbnail(engine, tex_handle, w, h, max_size, channel.min(3) as i32)

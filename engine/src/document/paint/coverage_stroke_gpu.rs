@@ -131,7 +131,7 @@ pub(crate) fn accumulate_dabs(
         .texture_pool
         .get_size(coverage_handle)
         .unwrap_or((1, 1));
-    if engine.brush.stroke_fbo.is_none() || engine.texture_pool.get(coverage_handle).is_none() {
+    if engine.brush.stroke_fbo.is_none() || !engine.texture_pool.contains(coverage_handle) {
         return;
     }
 
@@ -139,7 +139,7 @@ pub(crate) fn accumulate_dabs(
     let has_selection = engine.selection_mask_texture.is_some();
     let selection_mask = engine
         .selection_mask_texture
-        .filter(|&mask| engine.texture_pool.get(mask).is_some());
+        .filter(|&mask| engine.texture_pool.contains(mask));
     let (layer_ox, layer_oy) = engine
         .layer_stack
         .iter()
@@ -245,9 +245,9 @@ pub(crate) fn render_preview(
     };
     state.preview_base = base;
 
-    engine.texture_pool.get(layer_handle)?;
-    engine.texture_pool.get(coverage_handle)?;
-    engine.texture_pool.get(preview_handle)?;
+    engine.texture_pool.live(layer_handle)?;
+    engine.texture_pool.live(coverage_handle)?;
+    engine.texture_pool.live(preview_handle)?;
 
     if let Some(rect) = rect {
         let _ = apply_pass(engine, tool, mode, layer_handle, coverage_handle)
@@ -310,8 +310,8 @@ fn bake(
     if engine.texture_pool.get_size(coverage_handle) != Some((w, h)) {
         return;
     }
-    if engine.texture_pool.get(layer_tex_handle).is_none()
-        || engine.texture_pool.get(coverage_handle).is_none()
+    if !engine.texture_pool.contains(layer_tex_handle)
+        || !engine.texture_pool.contains(coverage_handle)
     {
         return;
     }
