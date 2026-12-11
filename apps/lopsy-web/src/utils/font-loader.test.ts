@@ -496,3 +496,75 @@ describe('loadFontBinaryToEngine engine health check', () => {
     expect(fetchCount).toBe(1);
   });
 });
+
+// #2016: Libre Caslon Text ships Italic but no Bold Italic. css2 answers the
+// single-face `ital,wght@1,700` request with a CORS-less 400, so the loader
+// must ask for the italic weights the family stylesheet declared instead.
+describe('loadFontBinaryToEngine italic weights the family lacks (#2016)', () => {
+  const originalFetch = globalThis.fetch;
+  const previousDocument = (globalThis as { document?: unknown }).document;
+  const fetches: string[] = [];
+  let italicFaceWeights: string[];
+
+  beforeEach(() => {
+    fetches.length = 0;
+    italicFaceWeights = ['400'];
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      fetches.push(url);
+      if (url.includes('ital,wght@1,700')) return new Response(null, { status: 400 });
+      if (url.includes('fonts.googleapis.com')) return new Response(CYRILLIC_FIRST_CSS, { status: 200 });
+      return new Response(new Uint8Array([1, 2, 3]).buffer, { status: 200 });
+    }) as typeof fetch;
+    (globalThis as { document?: unknown }).document = {
+      createElement: () => ({ rel: '', href: '', onload: null, onerror: null, remove: () => {} }),
+      head: {
+        appendChild: (node: { onload: (() => void) | null }) => {
+          queueMicrotask(() => node.onload?.());
+          return node;
+        },
+      },
+      fonts: {
+        ready: Promise.resolve(),
+        load: () => Promise.resolve([]),
+        forEach: (cb: (face: { family: string; style: string; weight: string }) => void) => {
+          cb({ family: '"Libre Caslon Text"', style: 'normal', weight: '400' });
+          cb({ family: '"Libre Caslon Text"', style: 'normal', weight: '700' });
+          for (const weight of italicFaceWeights) cb({ family: '"Libre Caslon Text"', style: 'italic', weight });
+        },
+      },
+    };
+    vi.doMock('../engine-wasm/engine-state', () => ({ getEngine: () => null }));
+    vi.doMock('../engine-wasm/wasm-bridge', () => ({ loadFontDataForFamily: vi.fn(), isFontLoaded: vi.fn() }));
+  });
+
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+    if (previousDocument === undefined) delete (globalThis as { document?: unknown }).document;
+    else (globalThis as { document?: unknown }).document = previousDocument;
+    vi.resetModules();
+    vi.doUnmock('../engine-wasm/engine-state');
+    vi.doUnmock('../engine-wasm/wasm-bridge');
+  });
+
+  const css2Requests = () => fetches.filter((u) => u.includes('fonts.googleapis.com/css2'));
+
+  it('requests the Italic, never the missing Bold Italic, however often it renders', async () => {
+    const mod = await import('./font-loader');
+    await mod.loadFontBinaryToEngine('Libre Caslon Text', 700, true);
+    await mod.loadFontBinaryToEngine('Libre Caslon Text', 700, true);
+    await mod.loadFontBinaryToEngine('Libre Caslon Text', 700, true);
+    expect(css2Requests()).toEqual([
+      'https://fonts.googleapis.com/css2?family=Libre%20Caslon%20Text:ital,wght@1,400&display=swap',
+    ]);
+  });
+
+  it('requests the weight asked for when the family has that italic', async () => {
+    italicFaceWeights = ['400', '700'];
+    const mod = await import('./font-loader');
+    await mod.loadFontBinaryToEngine('Libre Caslon Text', 700, true);
+    expect(css2Requests()).toEqual([
+      'https://fonts.googleapis.com/css2?family=Libre%20Caslon%20Text:ital,wght@1,700&display=swap',
+    ]);
+  });
+});

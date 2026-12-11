@@ -661,13 +661,16 @@ pub fn flip_texture(
 /// affine map from destination to source mask pixels:
 /// `src = [a c; b d] * dst + (e, f)`. Canvas operations use it so a mask
 /// follows its layer through crop, canvas size, resize, rotate and flip.
-/// A layer without a mask is left alone.
+/// A layer without a mask is left alone. Area the old mask never covered is
+/// revealed (white), or, with `extend_edges`, takes the mask's nearest edge
+/// texel.
 pub fn remap_layer_mask(
     engine: &mut EngineInner,
     layer_id: &str,
     dst_w: u32,
     dst_h: u32,
     inverse: [f32; 6],
+    extend_edges: bool,
 ) -> Result<(), String> {
     let Some(&mask_handle) = engine.layer_masks.get(layer_id) else { return Ok(()) };
     let (src_w, src_h) = engine.texture_pool.get_size(mask_handle).unwrap_or((1, 1));
@@ -682,6 +685,7 @@ pub fn remap_layer_mask(
         src_size: [src_w as f32, src_h as f32],
         linear: Mat2([a, b, c, d]),
         offset: [e, f],
+        extend_edges: i32::from(extend_edges),
     })
         .texture("u_tex", mask_handle)
         .blend(Blend::Off)

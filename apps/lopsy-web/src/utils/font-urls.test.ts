@@ -5,6 +5,8 @@ import {
   buildCss2PreviewUrl,
   extractFirstFontUrl,
   extractFontUrlPreferLatin,
+  nearestCoveredWeight,
+  parseFontFaceWeight,
   previewFontFamily,
   renameCss2FontFamily,
   resolveTtfUrl,
@@ -185,5 +187,33 @@ describe('previewFontFamily / renameCss2FontFamily', () => {
   it('leaves other families untouched', () => {
     const css = "@font-face { font-family: 'Sunflower Mono'; src: url(a.woff2); }";
     expect(renameCss2FontFamily(css, 'Sunflower', 'X')).toBe(css);
+  });
+});
+
+describe('italic weight snapping (#2016)', () => {
+  it('parses static, variable and keyword weight descriptors', () => {
+    expect(parseFontFaceWeight('700')).toEqual([700, 700]);
+    expect(parseFontFaceWeight('100 900')).toEqual([100, 900]);
+    expect(parseFontFaceWeight('bold')).toEqual([700, 700]);
+    expect(parseFontFaceWeight('normal')).toEqual([400, 400]);
+    expect(parseFontFaceWeight('')).toBeNull();
+  });
+
+  it('snaps a Bold Italic the family lacks to its Italic', () => {
+    expect(nearestCoveredWeight([[400, 400]], 700)).toBe(400);
+  });
+
+  it('keeps a weight a static or variable italic covers', () => {
+    expect(nearestCoveredWeight([[400, 400], [700, 700]], 700)).toBe(700);
+    expect(nearestCoveredWeight([[200, 800]], 650)).toBe(650);
+    expect(nearestCoveredWeight([[300, 600]], 900)).toBe(600);
+  });
+
+  it('breaks a tie toward the lighter weight', () => {
+    expect(nearestCoveredWeight([[400, 400], [800, 800]], 600)).toBe(400);
+  });
+
+  it('is null with no italic faces to go by', () => {
+    expect(nearestCoveredWeight([], 700)).toBeNull();
   });
 });

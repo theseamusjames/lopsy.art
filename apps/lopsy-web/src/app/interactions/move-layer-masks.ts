@@ -3,9 +3,9 @@ import { getEngine } from '../../engine-wasm/engine-state';
 import { uploadLayerMaskIfChanged } from '../../engine-wasm/engine-sync';
 import {
   releaseGpuSnapshot,
-  remapLayerMask,
   restoreMaskFromGpuSnapshot,
   snapshotMaskGpu,
+  translateLayerMask,
   type Engine,
 } from '../../engine-wasm/wasm-bridge';
 import { getMasksMovedWithLayers } from '../../layers/mask-origin';
@@ -18,14 +18,13 @@ import { markMaskDataStale, scheduleMaskDataRefresh } from '../mask-data-sync';
  *
  * A drag snapshots each mask once and redraws it from that snapshot at the
  * drag's total offset, so mask content pushed off the canvas comes back
- * when the drag returns. Area the old mask never covered reads as revealed,
- * the same as outside a mask.
+ * when the drag returns. Area the old mask never covered takes the mask's
+ * nearest edge (#2015): a mask that hides everything outside a selection
+ * keeps hiding the part of a layer that hung past the canvas when it moves on.
  */
 
 interface FollowedMask {
   readonly layerId: string;
-  readonly width: number;
-  readonly height: number;
   readonly snapshot: number;
 }
 
@@ -39,20 +38,17 @@ const EMPTY_SNAPSHOT = 0xFFFFFFFF;
 
 let session: MaskFollowSession | null = null;
 
-function translateMask(engine: Engine, layerId: string, width: number, height: number, dx: number, dy: number): void {
-  remapLayerMask(engine, layerId, width, height, 1, 0, 0, 1, -dx, -dy);
-}
 
 /** Masks of `movedIds`, uploaded so the GPU copy is current before it is written. */
-function prepareMasks(engine: Engine, movedIds: readonly string[]): { id: string; width: number; height: number }[] {
+function prepareMasks(engine: Engine, movedIds: readonly string[]): string[] {
   const layers = useEditorStore.getState().document.layers;
-  const result: { id: string; width: number; height: number }[] = [];
+  const result: string[] = [];
   for (const id of getMasksMovedWithLayers(layers, movedIds)) {
     const mask = layers.find((l) => l.id === id)?.mask;
     if (!mask) continue;
     uploadLayerMaskIfChanged(engine, id, mask.data, mask.width, mask.height);
     markMaskDataStale(id);
-    result.push({ id, width: mask.width, height: mask.height });
+    result.push(id);
   }
   return result;
 }
@@ -63,10 +59,10 @@ export function beginMaskFollow(movedIds: readonly string[]): void {
   const engine = getEngine();
   if (!engine) return;
   const masks: FollowedMask[] = [];
-  for (const { id, width, height } of prepareMasks(engine, movedIds)) {
+  for (const id of prepareMasks(engine, movedIds)) {
     const snapshot = snapshotMaskGpu(engine, id);
     if (snapshot === EMPTY_SNAPSHOT) continue;
-    masks.push({ layerId: id, width, height, snapshot });
+    masks.push({ layerId: id, snapshot });
   }
   session = { engine, masks };
 }
@@ -80,7 +76,7 @@ export function applyMaskFollow(dx: number, dy: number): void {
   if (!session) return;
   for (const m of session.masks) {
     restoreMaskFromGpuSnapshot(session.engine, m.layerId, m.snapshot);
-    if (dx !== 0 || dy !== 0) translateMask(session.engine, m.layerId, m.width, m.height, dx, dy);
+    if (dx !== 0 || dy !== 0) translateLayerMask(session.engine, m.layerId, dx, dy);
   }
 }
 
@@ -122,12 +118,12 @@ function isNudgeSessionCurrent(s: MaskNudgeSession, engine: Engine, movedIds: re
 function beginMaskNudge(engine: Engine, movedIds: readonly string[]): MaskNudgeSession {
   const layers = useEditorStore.getState().document.layers;
   const masks: NudgedMask[] = [];
-  for (const { id, width, height } of prepareMasks(engine, movedIds)) {
+  for (const id of prepareMasks(engine, movedIds)) {
     const source = layers.find((l) => l.id === id)?.mask;
     if (!source) continue;
     const snapshot = snapshotMaskGpu(engine, id);
     if (snapshot === EMPTY_SNAPSHOT) continue;
-    masks.push({ layerId: id, width, height, snapshot, source });
+    masks.push({ layerId: id, snapshot, source });
   }
   return { engine, movedIds: [...movedIds], masks, offsetX: 0, offsetY: 0 };
 }
@@ -153,7 +149,7 @@ export function nudgeMasksWithLayers(movedIds: readonly string[], dx: number, dy
   s.offsetY += dy;
   for (const m of s.masks) {
     restoreMaskFromGpuSnapshot(engine, m.layerId, m.snapshot);
-    if (s.offsetX !== 0 || s.offsetY !== 0) translateMask(engine, m.layerId, m.width, m.height, s.offsetX, s.offsetY);
+    if (s.offsetX !== 0 || s.offsetY !== 0) translateLayerMask(engine, m.layerId, s.offsetX, s.offsetY);
   }
 }
 

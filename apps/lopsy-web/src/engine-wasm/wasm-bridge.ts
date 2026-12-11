@@ -214,6 +214,7 @@ import init, {
   readMaskTexture as rawReadMaskTexture,
   fillMask as rawFillMask,
   remapLayerMask as rawRemapLayerMask,
+  translateLayerMask as rawTranslateLayerMask,
   fillMaskWithValue as rawFillMaskWithValue,
   renderMaskLinearGradient as rawRenderMaskLinearGradient,
   renderMaskRadialGradient as rawRenderMaskRadialGradient,
@@ -733,6 +734,7 @@ export const paintMaskDabBatch = markingMaskDirty(rawPaintMaskDabBatch);
 export const drawMaskPencilLine = markingMaskDirty(rawDrawMaskPencilLine);
 export const fillMask = asyncReadback(markingMaskDirty(rawFillMask));
 export const remapLayerMask = markingMaskDirty(rawRemapLayerMask);
+export const translateLayerMask = markingMaskDirty(rawTranslateLayerMask);
 export const fillMaskWithValue = markingMaskDirty(rawFillMaskWithValue);
 export const renderMaskLinearGradient = markingMaskDirty(rawRenderMaskLinearGradient);
 export const renderMaskRadialGradient = markingMaskDirty(rawRenderMaskRadialGradient);

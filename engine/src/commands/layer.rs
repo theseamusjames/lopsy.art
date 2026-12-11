@@ -333,8 +333,17 @@ pub fn remap_layer_mask(
     engine: &mut EngineInner, layer_id: &str, dst_w: u32, dst_h: u32,
     a: f32, b: f32, c: f32, d: f32, e: f32, f: f32,
 ) -> Result<(), String> {
-    layer_manager::remap_layer_mask(&mut *engine, layer_id, dst_w, dst_h, [a, b, c, d, e, f])
-        
+    layer_manager::remap_layer_mask(&mut *engine, layer_id, dst_w, dst_h, [a, b, c, d, e, f], false)
+}
+
+/// Move a layer's mask by (`dx`, `dy`) mask pixels, keeping its size, for a
+/// whole-layer Move. The strip the move uncovers takes the mask's edge, so a
+/// mask that hides everything outside a selection keeps hiding there; white
+/// would reveal whatever of the layer hangs past the canvas.
+pub fn translate_layer_mask(engine: &mut EngineInner, layer_id: &str, dx: f32, dy: f32) -> Result<(), String> {
+    let Some(&mask) = engine.layer_masks.get(layer_id) else { return Ok(()) };
+    let (w, h) = engine.texture_pool.get_size(mask).unwrap_or((1, 1));
+    layer_manager::remap_layer_mask(&mut *engine, layer_id, w, h, [1.0, 0.0, 0.0, 1.0, -dx, -dy], true)
 }
 
 pub fn resize_canvas_texture(
