@@ -1,6 +1,7 @@
 import { X } from 'lucide-react';
 import type { ColorLabel } from '@lopsy/photos-core/library/types';
 import { handleRadioKeys, radioTabIndex } from '@lopsy/ui/a11y/radio-keys';
+import { useReleaseAfterPointer } from '../../app/release-after-pointer';
 import styles from './LabelPicker.module.css';
 
 export const LABEL_NAMES: Readonly<Record<ColorLabel, string>> = {
@@ -24,15 +25,18 @@ interface LabelPickerProps {
 /**
  * The five colour labels and "none", as a radio group: one Tab stop, the
  * arrow keys choose. Each swatch says its colour in words, as its name
- * and in its tooltip.
+ * and in its tooltip. A swatch clicked gives focus back
+ * (`useReleaseAfterPointer`), so the arrows go on moving through photos.
  */
 export function LabelPicker({ value, onChange }: LabelPickerProps) {
+  const release = useReleaseAfterPointer();
   const checked = value === undefined ? -1 : CHOICES.indexOf(value);
   return (
     <span
       className={styles.picker}
       role="radiogroup"
       aria-label="Colour label"
+      {...release}
       onKeyDown={(e) =>
         handleRadioKeys(e, (index) => {
           const choice = CHOICES[index];

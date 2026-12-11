@@ -69,6 +69,54 @@ describe('Stars', () => {
     window.removeEventListener('keydown', pageKeys);
   });
 
+  /** A pointer's press and click on `el`, focusing it as Chromium and Firefox do. */
+  function clickWithPointer(el: HTMLElement): void {
+    act(() => {
+      el.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+      el.focus();
+      el.click();
+    });
+  }
+
+  it('gives focus back to its view after a star is clicked, so the arrows are the page’s again', () => {
+    const onRate = vi.fn();
+    const host = mount(
+      <div tabIndex={-1} data-testid="view">
+        <Rated onRate={onRate} />
+      </div>,
+    );
+    clickWithPointer(host.querySelector<HTMLElement>('[aria-label="5 stars"]') as HTMLElement);
+    expect(onRate).toHaveBeenLastCalledWith(5);
+    expect(document.activeElement?.getAttribute('data-testid')).toBe('view');
+  });
+
+  it('leaves focus off the stars after a click when no view takes it', () => {
+    const host = mount(<Rated onRate={vi.fn()} />);
+    clickWithPointer(host.querySelector<HTMLElement>('[aria-label="1 star"]') as HTMLElement);
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it('keeps focus on the stars when Space or Enter presses one, after a click left a press behind', () => {
+    const onRate = vi.fn();
+    const host = mount(
+      <div tabIndex={-1}>
+        <Rated onRate={onRate} />
+      </div>,
+    );
+    const five = host.querySelector<HTMLElement>('[aria-label="5 stars"]') as HTMLElement;
+    // A press that ended off the stars (a drag away) clicks nothing.
+    act(() => {
+      five.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    });
+    five.focus();
+    press(' ');
+    act(() => five.click());
+    expect(onRate).toHaveBeenLastCalledWith(5);
+    expect(document.activeElement).toBe(five);
+    expect(press('ArrowLeft').defaultPrevented).toBe(true);
+    expect(onRate).toHaveBeenLastCalledWith(4);
+  });
+
   it('names the read-only rating as one image', () => {
     const host = mount(<Stars rating={2} />);
     const stars = host.querySelector('[role="img"]');
