@@ -2,6 +2,18 @@ import type { Point } from '../../types';
 import type { TransformHandle, TransformState } from './transform';
 import { getTransformedBounds } from './transform';
 
+/** Which side of the box each scale handle drags: -1 left/top, 1 right/bottom. */
+const HANDLE_SIDES: Partial<Record<TransformHandle, { x: number; y: number }>> = {
+  'right': { x: 1, y: 0 },
+  'left': { x: -1, y: 0 },
+  'bottom': { x: 0, y: 1 },
+  'top': { x: 0, y: -1 },
+  'bottom-right': { x: 1, y: 1 },
+  'bottom-left': { x: -1, y: 1 },
+  'top-right': { x: 1, y: -1 },
+  'top-left': { x: -1, y: -1 },
+};
+
 export function computeScale(
   handle: TransformHandle,
   startPoint: Point,
@@ -30,8 +42,6 @@ export function computeScale(
 
   let newScaleX = state.scaleX;
   let newScaleY = state.scaleY;
-  let localShiftX = 0;
-  let localShiftY = 0;
 
   const origW = state.originalBounds.width;
   const origH = state.originalBounds.height;
@@ -39,52 +49,33 @@ export function computeScale(
   switch (handle) {
     case 'right':
       newScaleX = state.scaleX + (deltaX / origW);
-      localShiftX = deltaX / 2;
       break;
     case 'left':
       newScaleX = state.scaleX - (deltaX / origW);
-      localShiftX = deltaX / 2;
       break;
     case 'bottom':
       newScaleY = state.scaleY + (deltaY / origH);
-      localShiftY = deltaY / 2;
       break;
     case 'top':
       newScaleY = state.scaleY - (deltaY / origH);
-      localShiftY = deltaY / 2;
       break;
     case 'bottom-right':
       newScaleX = state.scaleX + (deltaX / origW);
       newScaleY = state.scaleY + (deltaY / origH);
-      localShiftX = deltaX / 2;
-      localShiftY = deltaY / 2;
       break;
     case 'bottom-left':
       newScaleX = state.scaleX - (deltaX / origW);
       newScaleY = state.scaleY + (deltaY / origH);
-      localShiftX = deltaX / 2;
-      localShiftY = deltaY / 2;
       break;
     case 'top-right':
       newScaleX = state.scaleX + (deltaX / origW);
       newScaleY = state.scaleY - (deltaY / origH);
-      localShiftX = deltaX / 2;
-      localShiftY = deltaY / 2;
       break;
     case 'top-left':
       newScaleX = state.scaleX - (deltaX / origW);
       newScaleY = state.scaleY - (deltaY / origH);
-      localShiftX = deltaX / 2;
-      localShiftY = deltaY / 2;
       break;
   }
-
-  // The shift is in the box's own axes; the centre lives in document axes,
-  // so rotate it back or the pinned edge drifts on a rotated box.
-  const rotCos = Math.cos(state.rotation);
-  const rotSin = Math.sin(state.rotation);
-  const newTranslateX = state.translateX + localShiftX * rotCos - localShiftY * rotSin;
-  const newTranslateY = state.translateY + localShiftX * rotSin + localShiftY * rotCos;
 
   // Enforce minimum size
   newScaleX = Math.max(0.01, newScaleX);
@@ -95,6 +86,23 @@ export function computeScale(
     newScaleX = avgScale;
     newScaleY = avgScale;
   }
+
+  // The centre moves by half the change in size, toward the dragged side, so
+  // the opposite edge or corner stays pinned. It is taken from the final
+  // scale, after the minimum size and the proportional average, not from the
+  // raw drag: otherwise a proportional corner drag keeps the centre of the
+  // unconstrained box and the pinned corner drifts. An edge handle scaled
+  // proportionally grows evenly about the centre on the other axis.
+  const { x: sideX, y: sideY } = HANDLE_SIDES[handle] ?? { x: 0, y: 0 };
+  const localShiftX = sideX * (Math.abs(newScaleX) - Math.abs(state.scaleX)) * origW / 2;
+  const localShiftY = sideY * (Math.abs(newScaleY) - Math.abs(state.scaleY)) * origH / 2;
+
+  // The shift is in the box's own axes; the centre lives in document axes,
+  // so rotate it back or the pinned edge drifts on a rotated box.
+  const rotCos = Math.cos(state.rotation);
+  const rotSin = Math.sin(state.rotation);
+  const newTranslateX = state.translateX + localShiftX * rotCos - localShiftY * rotSin;
+  const newTranslateY = state.translateY + localShiftX * rotSin + localShiftY * rotCos;
 
   return {
     scaleX: newScaleX,

@@ -16,7 +16,6 @@ import styles from './GuideColorPicker.module.css';
 export function GuideColorPicker() {
   const open = useUIStore((s) => s.modal?.kind === 'guideColor');
   const showRulers = useUIStore((s) => s.showRulers);
-  const showGuides = useUIStore((s) => s.showGuides);
   const guideColor = useUIStore((s) => s.guideColor);
   const setGuideColor = useUIStore((s) => s.setGuideColor);
   const closeModalOfKind = useUIStore((s) => s.closeModalOfKind);
@@ -59,9 +58,10 @@ export function GuideColorPicker() {
     return () => document.removeEventListener('pointerdown', onMenuBarDown, true);
   }, [open, closeModalOfKind]);
 
-  // The picker is meaningless when rulers or guides are hidden — those UIs
-  // are the only way to interact with guide color.
-  if (!open || !showRulers || !showGuides) return null;
+  // The picker hangs off the ruler corner swatch, so it goes with the rulers.
+  // It stays reachable with guides hidden: the guide color also draws the
+  // rulers' cursor lines and the symmetry center.
+  if (!open || !showRulers) return null;
 
   return (
     <div ref={rootRef} className={styles.guideColorPicker}>

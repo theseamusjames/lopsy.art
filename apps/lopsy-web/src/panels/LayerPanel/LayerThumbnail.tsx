@@ -1,8 +1,8 @@
 import { useEffect, useRef } from 'react';
 import { contextOptions } from '../../engine/color-space';
 import { usePixelDataVersion } from '../../engine/usePixelDataVersion';
-import { readLayerThumbnail } from '../../engine-wasm/gpu-pixel-access';
 import { requestThumbnailRead, cancelThumbnailRead } from './thumbnail-read-queue';
+import { readLayerContentThumbnail } from './layer-thumbnail-read';
 import styles from './LayerPanel.module.css';
 
 const THUMB_SIZE = 24;
@@ -38,7 +38,7 @@ export function LayerThumbnail({ layerId }: LayerThumbnailProps) {
         ctx.clearRect(0, 0, THUMB_SIZE, THUMB_SIZE);
         if (retries < MAX_RETRIES) {
           retries++;
-          requestThumbnailRead(layerId, () => readLayerThumbnail(layerId, THUMB_SIZE), paint);
+          requestThumbnailRead(layerId, () => readLayerContentThumbnail(layerId, THUMB_SIZE), paint);
         }
         return;
       }
@@ -60,7 +60,7 @@ export function LayerThumbnail({ layerId }: LayerThumbnailProps) {
     // in flight (#741). Route through the coalescing idle-time queue so a
     // burst of layer pixel-version bumps (stroke end, layer switch, undo)
     // pays one stall per tick, off the interactive frame.
-    requestThumbnailRead(layerId, () => readLayerThumbnail(layerId, THUMB_SIZE), paint);
+    requestThumbnailRead(layerId, () => readLayerContentThumbnail(layerId, THUMB_SIZE), paint);
 
     return () => {
       cancelled = true;

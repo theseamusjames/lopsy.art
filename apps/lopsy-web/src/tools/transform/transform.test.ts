@@ -477,6 +477,76 @@ describe('computeScale', () => {
     );
     expect(result.scaleX).toBe(result.scaleY);
   });
+
+  it('pins the opposite corner of a proportional corner drag (#2024)', () => {
+    // The issue's steps: a 400 x 200 box at (100, 100), the bottom-right
+    // corner dragged from (500, 300) to (300, 260) with Cmd held.
+    const state = createTransformState({ x: 100, y: 100, width: 400, height: 200 });
+    const result = computeScale('bottom-right', { x: 500, y: 300 }, { x: 300, y: 260 }, state, true);
+    expect(result.scaleX).toBeCloseTo(0.65);
+    expect(result.scaleY).toBeCloseTo(0.65);
+    const bounds = getTransformedBounds({ ...state, ...result });
+    expect(bounds.x).toBeCloseTo(100);
+    expect(bounds.y).toBeCloseTo(100);
+    expect(bounds.width).toBeCloseTo(260);
+    expect(bounds.height).toBeCloseTo(130);
+  });
+
+  it.each([
+    ['top-left', 'right', 'bottom'],
+    ['top-right', 'left', 'bottom'],
+    ['bottom-left', 'right', 'top'],
+    ['bottom-right', 'left', 'top'],
+  ] as const)('a proportional %s drag pins the %s-%s corner', (handle, pinX, pinY) => {
+    const state = createTransformState({ x: 0, y: 0, width: 200, height: 100 });
+    const sx = handle.endsWith('left') ? 0 : 200;
+    const sy = handle.startsWith('top') ? 0 : 100;
+    // Drag outward on x and inward on y so the average differs from both.
+    const dx = handle.endsWith('left') ? -60 : 60;
+    const dy = handle.startsWith('top') ? 30 : -30;
+    const result = computeScale(handle, { x: sx, y: sy }, { x: sx + dx, y: sy + dy }, state, true);
+    expect(result.scaleX).toBeCloseTo(result.scaleY);
+    const b = getTransformedBounds({ ...state, ...result });
+    expect(pinX === 'left' ? b.x : b.x + b.width).toBeCloseTo(pinX === 'left' ? 0 : 200);
+    expect(pinY === 'top' ? b.y : b.y + b.height).toBeCloseTo(pinY === 'top' ? 0 : 100);
+  });
+
+  it('pins the opposite corner of a proportional drag on a rotated box', () => {
+    const rotation = Math.PI / 5;
+    const state = { ...createTransformState({ x: 0, y: 0, width: 300, height: 100 }), rotation };
+    const cos = Math.cos(rotation);
+    const sin = Math.sin(rotation);
+    // A box corner in document space: local (lx, ly) from the centre, scaled and turned.
+    const corner = (t: { scaleX: number; scaleY: number; translateX: number; translateY: number }, lx: number, ly: number) => {
+      const x = lx * t.scaleX;
+      const y = ly * t.scaleY;
+      return { x: 150 + t.translateX + x * cos - y * sin, y: 50 + t.translateY + x * sin + y * cos };
+    };
+    const start = corner(state, 150, 50);
+    const end = { x: start.x + 40, y: start.y - 70 };
+    const result = computeScale('bottom-right', start, end, state, true);
+    const before = corner(state, -150, -50);
+    const after = corner({ ...state, ...result }, -150, -50);
+    expect(after.x).toBeCloseTo(before.x);
+    expect(after.y).toBeCloseTo(before.y);
+  });
+
+  it('keeps the opposite edge pinned when the minimum size clamps', () => {
+    const state = createTransformState({ x: 0, y: 0, width: 100, height: 100 });
+    const result = computeScale('right', { x: 100, y: 50 }, { x: -200, y: 50 }, state, false);
+    const b = getTransformedBounds({ ...state, ...result });
+    expect(b.x).toBeCloseTo(0);
+    expect(b.width).toBeCloseTo(1);
+  });
+
+  it('grows a proportional edge drag evenly about the centre on the other axis', () => {
+    const state = createTransformState({ x: 0, y: 0, width: 100, height: 100 });
+    const result = computeScale('right', { x: 100, y: 50 }, { x: 200, y: 50 }, state, true);
+    const b = getTransformedBounds({ ...state, ...result });
+    expect(b.x).toBeCloseTo(0);
+    expect(b.width).toBeCloseTo(150);
+    expect(b.y + b.height / 2).toBeCloseTo(50);
+  });
 });
 
 describe('computeRotation', () => {

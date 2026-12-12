@@ -54,6 +54,7 @@ import init, {
   readLayerPixelsLz4U16 as rawReadLayerPixelsLz4U16,
   uploadLayerPixelsCompressedU16,
   readLayerThumbnail as rawReadLayerThumbnail,
+  readLayerThumbnailOfRect as rawReadLayerThumbnailOfRect,
   readCompositeThumbnail as rawReadCompositeThumbnail,
   bakeLayerEffects as rawBakeLayerEffects,
   duplicateLayerTexture,
@@ -705,6 +706,9 @@ export const clipboardCopyMerged = asyncReadback(rawClipboardCopyMerged);
 export const magneticLassoBegin = asyncReadback(rawMagneticLassoBegin);
 export const readLayerThumbnail = asyncReadback(
   answersLater<[Engine, string, number], Uint8Array>(rawReadLayerThumbnail), 'any-time');
+/** `readLayerThumbnail` of the texel rectangle (x, y, width, height) of the layer's texture. */
+export const readLayerThumbnailOfRect = asyncReadback(
+  answersLater<[Engine, string, number, number, number, number, number], Uint8Array>(rawReadLayerThumbnailOfRect), 'any-time');
 export const readCompositeThumbnail = asyncReadback(
   answersLater<[Engine, number], Uint8Array>(rawReadCompositeThumbnail), 'any-time');
 export const readChannelThumbnail = asyncReadback(

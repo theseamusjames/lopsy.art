@@ -115,7 +115,14 @@ export function uploadCompressed(layerId: string, data: Uint8Array): void {
 export async function readLayerThumbnail(layerId: string, maxSize: number): Promise<ImageData | null> {
   if (!currentEngine) return null;
 
-  const result = await wasmReadLayerThumbnail(currentEngine, layerId, maxSize);
+  return thumbnailFromBytes(await wasmReadLayerThumbnail(currentEngine, layerId, maxSize));
+}
+
+/**
+ * A thumbnail readback's bytes as ImageData: an 8-byte header `[width u32
+ * LE, height u32 LE]`, then RGBA8. Null when it is empty or short.
+ */
+export function thumbnailFromBytes(result: Uint8Array | null | undefined): ImageData | null {
   if (!result || result.length < 8) return null;
 
   // The WASM function prepends an 8-byte header: [tw: u32 LE, th: u32 LE]

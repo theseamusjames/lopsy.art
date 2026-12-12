@@ -242,7 +242,9 @@ export function renderOverlayFrame(overlayCanvas: HTMLCanvasElement, antPhase: n
     renderRulers(overlayCtx, screenW, screenH, viewport, doc.width, doc.height, cursorPosition, guideColor, rulerUnit, dpi);
     if (showGuides) {
       renderGuideRulerOverlays(overlayCtx, guides, selectedGuideId, hoveredGuideId, rulerHover, screenW, screenH, viewport, doc.width, doc.height, guideColor, rulerUnit, dpi);
-      renderGuideColorSwatch(overlayCtx, guideColor);
     }
+    // Drawn with the rulers whether or not guides are shown: it is the only
+    // way to reach the guide color, which also colors the rulers' cursor lines.
+    renderGuideColorSwatch(overlayCtx, guideColor);
   }
 }

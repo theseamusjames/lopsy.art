@@ -515,6 +515,13 @@ deferred_readback_export! {
 }
 
 deferred_readback_export! {
+    #[wasm_bindgen(js_name = "readLayerThumbnailOfRect")]
+    pub fn read_layer_thumbnail_of_rect(engine, layer_id: &str, x: u32, y: u32, w: u32, h: u32, max_size: u32) -> Vec<u8> {
+        read(lopsy_engine::commands::layer::read_layer_thumbnail_of_rect(engine, layer_id, x, y, w, h, max_size))
+    }
+}
+
+deferred_readback_export! {
     #[wasm_bindgen(js_name = "readCompositeThumbnail")]
     pub fn read_composite_thumbnail(engine, max_size: u32) -> Vec<u8> {
         read(lopsy_engine::commands::layer::read_composite_thumbnail(engine, max_size))
