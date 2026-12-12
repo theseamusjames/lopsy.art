@@ -3,13 +3,17 @@
 // Pass 0 (rows): seeds are texels with alpha >= 0.5; writes the distance to
 // the nearest seed in the texel's row, split over R (high byte) and G (low
 // byte) so it survives an RGBA8 target exactly.
-// Pass 1 (columns): reads those row distances and writes alpha 1 where
-// dy^2 + row(dy)^2 <= u_reachSq for some dy — a disc, not a square, so the
-// band is the same width on diagonal and curved edges as on straight ones.
+// Pass 1 (columns): reads those row distances, takes the nearest seed's
+// distance d = min over dy of sqrt(dy^2 + row(dy)^2) — a disc, not a square,
+// so the band is the same width on diagonal and curved edges as on straight
+// ones — and writes the band's coverage, clamp(reach + 0.5 - d, 0, 1): 1
+// inside, 0 beyond, and a one-pixel ramp across its edge so the edge is
+// anti-aliased rather than stepped (#2026). Coverage >= 0.5 is exactly
+// d <= reach, the band as a yes or no.
 struct Params {
     // 0 = rows, 1 = columns
     u_pass: i32,
-    // ceil(reach): texels searched on each side
+    // ceil(reach + 0.5): texels searched on each side, the edge's ramp included
     u_radius: i32,
     // reach^2, the band's squared half-width
     u_reachSq: f32,
@@ -71,5 +75,6 @@ fn fs_main(@location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {
         let h = min(rowDistance(p + vec2<i32>(0, i), size), rowDistance(p - vec2<i32>(0, i), size));
         if (h <= radius) { best = min(best, dySq + h * h); }
     }
-    return vec4<f32>(0.0, 0.0, 0.0, select(0.0, 1.0, best <= params.u_reachSq));
+    let reach = sqrt(params.u_reachSq);
+    return vec4<f32>(0.0, 0.0, 0.0, clamp(reach + 0.5 - sqrt(best), 0.0, 1.0));
 }
