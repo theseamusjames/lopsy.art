@@ -41,7 +41,7 @@ export function useImportActions(): ImportActions {
     library.imports
       .addFromDrive({ move: loadDriveAddMode() === 'move', picker, ...(inPage ? { signal: inPage.signal } : {}) })
       .then((job) => {
-        if (job) startImportJob(library.session, job);
+        if (job) startImportJob(library.session, job, { chosen: true });
       })
       .catch((error: unknown) => showErrorToast(`Adding from Google Drive failed: ${messageOf(error)}`))
       .finally(() => setPagePicker((open) => (open === inPage ? null : open)));

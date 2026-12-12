@@ -634,8 +634,12 @@ send a file name or path, an album, folder or version name, a Drive or
 account id, EXIF or other text from the file, anything the person typed,
 or a message shown to the person: the reason is a fixed sentence or the
 engine's refusal of a RAW (`engineReason`), the format one from the fixed
-list. The Privacy Policy ("Usage statistics") promises this. Tests swap
-the tracker with `setTracker` and a `recordingTracker()`.
+list. The Privacy Policy ("Usage statistics") promises this. Other events
+go through `track.event` from a module that names them and says what
+they send: `playground` (`src/app/playground/playground-events.ts`) and
+`import_photos` (`src/app/import-events.ts`, sent by `startImportJob`
+for a job started with `chosen`). Tests swap the tracker with
+`setTracker` and a `recordingTracker()`.
 
 ## Storybook
 

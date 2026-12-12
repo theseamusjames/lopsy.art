@@ -81,7 +81,7 @@ export function ImportSheet({ files }: { readonly files: readonly File[] }) {
       skipDuplicates: true,
       ...(presetId !== '' ? { presetId: readId<PresetId>(presetId) } : {}),
     });
-    startImportJob(session, job, { extras: { albumId, keywords: parseKeywords(keywords) } });
+    startImportJob(session, job, { extras: { albumId, keywords: parseKeywords(keywords) }, chosen: true });
     const ui = useUi.getState();
     ui.closeDialog();
     ui.setCollection({ kind: 'recent' });
