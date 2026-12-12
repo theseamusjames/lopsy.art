@@ -645,6 +645,11 @@ is `docs/photonamous-spec.md`; running and setup are in
   is, never stored twice. **List the 412 photos not imported** shows
   their names, to copy or download as a text file. The line goes once
   nothing is missing, or with its Dismiss button.
+- **Usage statistics**: one event, `import_photos`, when an import of
+  photos the person chose begins (Import on the sheet, or photos picked
+  in Add from Google Drive), with nothing about the photos: no count,
+  format, source, name or size. Not for Resume, an import a reload
+  interrupted carrying on, or Check library adding files back.
 
 ## Edit view
 

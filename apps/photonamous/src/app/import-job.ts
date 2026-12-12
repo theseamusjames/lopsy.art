@@ -15,6 +15,7 @@ import { importFileErrors } from './file-error-events';
 import { useUi } from './store';
 import { showToast } from './toasts';
 import { track } from './track';
+import { trackImportPhotos } from './import-events';
 
 /** Whether this page has asked for persistent storage yet. */
 let persistenceAsked = false;
@@ -22,6 +23,13 @@ let persistenceAsked = false;
 export interface ImportJobOptions {
   /** An album and keywords for what the import brings in, applied when it ends. */
   readonly extras?: ImportExtras;
+  /**
+   * A person chose these photos: Import on the sheet, or Add from Google
+   * Drive. The job is counted once in the usage statistics
+   * (`import_photos`). Not for a resume or the orphans' repair, which go on
+   * or mend an import rather than begin one.
+   */
+  readonly chosen?: boolean;
 }
 
 export function startImportJob(session: LibrarySession, job: ImportJob, options: ImportJobOptions = {}): void {
@@ -29,6 +37,7 @@ export function startImportJob(session: LibrarySession, job: ImportJob, options:
   job.finished
     .then((progress) => finishImportJob(session, job, progress, options))
     .catch((error: unknown) => console.warn('The end of an import could not be handled', error));
+  if (options.chosen) trackImportPhotos();
 }
 
 /** An ended (or paused) job: its album and keywords, its refused files reported, the interrupted summary read again, and a clean end's toast. */
