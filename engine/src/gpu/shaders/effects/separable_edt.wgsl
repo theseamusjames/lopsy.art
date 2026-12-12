@@ -6,14 +6,16 @@
 // Pass 1 (columns): reads those row distances, takes the nearest seed's
 // distance d = min over dy of sqrt(dy^2 + row(dy)^2) — a disc, not a square,
 // so the band is the same width on diagonal and curved edges as on straight
-// ones — and writes the band's coverage, clamp(reach + 0.5 - d, 0, 1): 1
-// inside, 0 beyond, and a one-pixel ramp across its edge so the edge is
-// anti-aliased rather than stepped (#2026). Coverage >= 0.5 is exactly
-// d <= reach, the band as a yes or no.
+// ones — and writes the band's coverage, clamp(reach + 1 - d, 0, 1). A
+// seed's own edge lies half a pixel past its centre, so the ring ends at
+// reach + 0.5 and a pixel there is half covered: coverage is 1 exactly where
+// d <= reach (the band as a yes or no, so straight edges are unchanged) and
+// ramps to 0 over the next pixel, which anti-aliases slanted and curved
+// edges instead of stepping them (#2026).
 struct Params {
     // 0 = rows, 1 = columns
     u_pass: i32,
-    // ceil(reach + 0.5): texels searched on each side, the edge's ramp included
+    // ceil(reach + 1): texels searched on each side, the edge's ramp included
     u_radius: i32,
     // reach^2, the band's squared half-width
     u_reachSq: f32,
@@ -76,5 +78,5 @@ fn fs_main(@location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {
         if (h <= radius) { best = min(best, dySq + h * h); }
     }
     let reach = sqrt(params.u_reachSq);
-    return vec4<f32>(0.0, 0.0, 0.0, clamp(reach + 0.5 - sqrt(best), 0.0, 1.0));
+    return vec4<f32>(0.0, 0.0, 0.0, clamp(reach + 1.0 - sqrt(best), 0.0, 1.0));
 }

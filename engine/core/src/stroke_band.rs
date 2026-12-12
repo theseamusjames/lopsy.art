@@ -14,18 +14,20 @@
 /// What the row pass stores when no seed lies within the search radius.
 pub const NO_SEED: u32 = 0xFFFF;
 
-/// Pixels the passes look at on each side: the band's reach and the half
-/// pixel its anti-aliased edge ramps over ([`band_coverage`]), rounded up.
+/// Pixels the passes look at on each side: the band's reach and the pixel
+/// its anti-aliased edge ramps over ([`band_coverage`]), rounded up.
 pub fn search_radius(half_width: f32) -> u32 {
-    (half_width.max(0.0) + 0.5).ceil() as u32
+    (half_width.max(0.0) + 1.0).ceil() as u32
 }
 
 /// How much of a pixel the band covers, from its distance to the nearest
-/// seed: 1 within `half_width - 0.5`, 0 beyond `half_width + 0.5`, and a
-/// linear ramp between, so the band's edge is anti-aliased. At least one
-/// half exactly where the distance is within `half_width`.
+/// seed's centre. A seed's own edge is half a pixel past its centre, so the
+/// band ends at `half_width + 0.5`: coverage is 1 exactly where the distance
+/// is within `half_width` (the yes-or-no band, so a straight edge is
+/// unchanged), and falls linearly to 0 at `half_width + 1`, which
+/// anti-aliases slanted and curved edges.
 pub fn band_coverage(distance: f64, half_width: f32) -> f32 {
-    (f64::from(half_width.max(0.0)) + 0.5 - distance).clamp(0.0, 1.0) as f32
+    (f64::from(half_width.max(0.0)) + 1.0 - distance).clamp(0.0, 1.0) as f32
 }
 
 /// Split a row distance into the two channel bytes the GPU pass stores
@@ -325,13 +327,13 @@ mod tests {
     #[test]
     fn search_radius_rounds_the_reach_and_its_edge_up() {
         assert_eq!(search_radius(16.0), 17);
-        assert_eq!(search_radius(10.5), 11);
-        assert_eq!(search_radius(10.2), 11);
+        assert_eq!(search_radius(10.5), 12);
+        assert_eq!(search_radius(10.2), 12);
         assert_eq!(search_radius(-1.0), 1);
     }
 
     #[test]
-    fn coverage_is_the_band_at_one_half() {
+    fn full_coverage_is_exactly_the_band() {
         let (w, h) = (48, 40);
         for seed in [1u32, 42, 90210] {
             let seeds = blobs(w, h, seed);
@@ -339,7 +341,7 @@ mod tests {
                 let band = stroke_band(&seeds, w, h, half_width, false);
                 let coverage = stroke_band_coverage(&seeds, w, h, half_width, false);
                 for (i, (&b, &c)) in band.iter().zip(&coverage).enumerate() {
-                    assert_eq!(b, c >= 0.5, "seed {seed}, half-width {half_width}, pixel {i}: {c}");
+                    assert_eq!(b, c == 1.0, "seed {seed}, half-width {half_width}, pixel {i}: {c}");
                 }
             }
         }
@@ -378,11 +380,16 @@ mod tests {
     fn coverage_ramps_over_one_pixel_beyond_a_straight_edge() {
         let (w, h) = (40, 4);
         let seeds: Vec<bool> = (0..w * h).map(|i| i % w < 10).collect();
-        let coverage = stroke_band_coverage(&seeds, w, h, 5.25, false);
-        let row = &coverage[w..2 * w];
-        // Seed at x = 9; distance d = x - 9; coverage = 5.75 - d.
-        assert_eq!(row[13], 1.0);
-        assert!((row[14] - 0.75).abs() < 1e-6);
+        let row_at = |half_width: f32| stroke_band_coverage(&seeds, w, h, half_width, false)[w..2 * w].to_vec();
+        // Seed at x = 9; distance d = x - 9; coverage = half-width + 1 - d.
+        let row = row_at(5.25);
+        assert_eq!(row[14], 1.0);
+        assert!((row[15] - 0.25).abs() < 1e-6);
+        assert_eq!(row[16], 0.0);
+        // A whole-pixel width on a straight edge is as hard as before: five
+        // full pixels and nothing past them.
+        let row = row_at(5.0);
+        assert_eq!(&row[10..15], &[1.0; 5]);
         assert_eq!(row[15], 0.0);
     }
 }
