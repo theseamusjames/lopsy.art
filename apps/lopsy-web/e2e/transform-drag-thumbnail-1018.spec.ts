@@ -110,7 +110,8 @@ test('#1018: a scale drag past the canvas does no per-move thumbnail readback', 
     await page.mouse.move(start.x + (end.x - start.x) * t, start.y + (end.y - start.y) * t);
     await page.waitForTimeout(250);
   }
-  const readsDuringDrag = await setCounting(page, true);
+  const readsDuringDrag = await page.evaluate(() => (window as unknown as ReadLog).__readPixelsLog.slice());
+  await setCounting(page, true);
   await page.mouse.up();
 
   const scale = await page.evaluate(() => {
@@ -126,9 +127,12 @@ test('#1018: a scale drag past the canvas does no per-move thumbnail readback', 
   expect(scale![1]).toBeGreaterThan(1.7);
 
   // The float grew many times during the drag; none of it may have
-  // triggered a readback. At most the one read the pointer-down's float
-  // lift queued.
-  expect(readsDuringDrag).toBeLessThanOrEqual(1);
+  // triggered a readback. At most the one thumbnail refresh the
+  // pointer-down's float lift queued: the 24 px thumbnail, and the layer's
+  // content bounds it is read from (a row and a column profile, #2028).
+  const thumbnailReads = readsDuringDrag.filter((r) => r.w <= 24 && r.h <= 24);
+  expect(thumbnailReads.length).toBeLessThanOrEqual(1);
+  expect(readsDuringDrag.length).toBeLessThanOrEqual(3);
 
   await page.keyboard.press('Enter');
   await page.keyboard.press('Control+d');
@@ -138,11 +142,12 @@ test('#1018: a scale drag past the canvas does no per-move thumbnail readback', 
   expect(readsAfterCommit).toBeGreaterThanOrEqual(1);
   await page.screenshot({ path: 'e2e/screenshots/transform-drag-thumbnail-1018.png' });
 
-  // The layer now spans the canvas plus the part scaled past it; its
-  // thumbnail shows transparent top-left (the canvas area above/left of the
-  // square) and red where the scaled square sits.
-  const corner = await thumbnailPixel(page, layerId, 0.02, 0.02);
-  expect(corner[3]).toBeLessThan(20);
+  // The layer now spans the canvas plus the part scaled past it. Its
+  // thumbnail shows its content (#2028): the scaled square fills it, corner
+  // to corner, rather than sitting in the bottom-right of the texture.
+  const corner = await thumbnailPixel(page, layerId, 0.1, 0.1);
+  expect(corner[0]).toBeGreaterThan(200);
+  expect(corner[3]).toBeGreaterThan(200);
   const middle = await thumbnailPixel(page, layerId, 0.55, 0.55);
   expect(middle[0]).toBeGreaterThan(200);
   expect(middle[1]).toBeLessThan(60);
