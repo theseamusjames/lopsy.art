@@ -14,9 +14,20 @@
 /// What the row pass stores when no seed lies within the search radius.
 pub const NO_SEED: u32 = 0xFFFF;
 
-/// Pixels the passes look at on each side: the band's reach, rounded up.
+/// Pixels the passes look at on each side: the band's reach and the pixel
+/// its anti-aliased edge ramps over ([`band_coverage`]), rounded up.
 pub fn search_radius(half_width: f32) -> u32 {
-    half_width.max(0.0).ceil() as u32
+    (half_width.max(0.0) + 1.0).ceil() as u32
+}
+
+/// How much of a pixel the band covers, from its distance to the nearest
+/// seed's centre. A seed's own edge is half a pixel past its centre, so the
+/// band ends at `half_width + 0.5`: coverage is 1 exactly where the distance
+/// is within `half_width` (the yes-or-no band, so a straight edge is
+/// unchanged), and falls linearly to 0 at `half_width + 1`, which
+/// anti-aliases slanted and curved edges.
+pub fn band_coverage(distance: f64, half_width: f32) -> f32 {
+    (f64::from(half_width.max(0.0)) + 1.0 - distance).clamp(0.0, 1.0) as f32
 }
 
 /// Split a row distance into the two channel bytes the GPU pass stores
@@ -100,6 +111,54 @@ pub fn band_from_row_distances(
         }
     }
     out
+}
+
+/// Column pass as the GPU writes it: each pixel's [`band_coverage`], from
+/// the exact distance to the nearest seed.
+pub fn band_coverage_from_row_distances(
+    rows: &[u32],
+    width: usize,
+    height: usize,
+    half_width: f32,
+    oob_seed: bool,
+) -> Vec<f32> {
+    let radius = search_radius(half_width) as i64;
+    let mut out = vec![0.0; width * height];
+    for y in 0..height as i64 {
+        for x in 0..width {
+            let mut best = f64::INFINITY;
+            for dy in 0..=radius {
+                let dy_sq = (dy * dy) as f64;
+                if dy_sq >= best {
+                    break;
+                }
+                for sy in [y - dy, y + dy] {
+                    let h = if sy < 0 || sy >= height as i64 {
+                        if oob_seed { 0 } else { NO_SEED }
+                    } else {
+                        rows[sy as usize * width + x]
+                    };
+                    if i64::from(h) <= radius {
+                        best = best.min(dy_sq + f64::from(h * h));
+                    }
+                }
+            }
+            out[y as usize * width + x] = band_coverage(best.sqrt(), half_width);
+        }
+    }
+    out
+}
+
+/// Both passes, as coverage (`separable_edt.wgsl`).
+pub fn stroke_band_coverage(
+    seeds: &[bool],
+    width: usize,
+    height: usize,
+    half_width: f32,
+    oob_seed: bool,
+) -> Vec<f32> {
+    let rows = row_distances(seeds, width, height, search_radius(half_width), oob_seed);
+    band_coverage_from_row_distances(&rows, width, height, half_width, oob_seed)
 }
 
 /// Both passes: the pixels within `half_width` of a seed.
@@ -266,9 +325,71 @@ mod tests {
     }
 
     #[test]
-    fn search_radius_rounds_the_reach_up() {
-        assert_eq!(search_radius(16.0), 16);
-        assert_eq!(search_radius(10.5), 11);
-        assert_eq!(search_radius(-1.0), 0);
+    fn search_radius_rounds_the_reach_and_its_edge_up() {
+        assert_eq!(search_radius(16.0), 17);
+        assert_eq!(search_radius(10.5), 12);
+        assert_eq!(search_radius(10.2), 12);
+        assert_eq!(search_radius(-1.0), 1);
+    }
+
+    #[test]
+    fn full_coverage_is_exactly_the_band() {
+        let (w, h) = (48, 40);
+        for seed in [1u32, 42, 90210] {
+            let seeds = blobs(w, h, seed);
+            for half_width in [1.0, 2.5, 6.0, 13.7] {
+                let band = stroke_band(&seeds, w, h, half_width, false);
+                let coverage = stroke_band_coverage(&seeds, w, h, half_width, false);
+                for (i, (&b, &c)) in band.iter().zip(&coverage).enumerate() {
+                    assert_eq!(b, c == 1.0, "seed {seed}, half-width {half_width}, pixel {i}: {c}");
+                }
+            }
+        }
+    }
+
+    /// The band's edge on a slanted line is a ramp, not a staircase: along
+    /// each row the coverage falls from 1 to 0 through partial pixels, and
+    /// the summed coverage (where the edge sits) moves smoothly row to row
+    /// (#2026: a text stroke's outline was jagged).
+    #[test]
+    fn a_slanted_edge_is_anti_aliased() {
+        let (w, h) = (120, 60);
+        // Seeds left of the line x = 30 + y / 3: a shallow slant.
+        let seeds: Vec<bool> = (0..w * h).map(|i| ((i % w) as f32) < 30.0 + (i / w) as f32 / 3.0).collect();
+        let half_width = 8.0;
+        let coverage = stroke_band_coverage(&seeds, w, h, half_width, false);
+        let mut partial_rows = 0;
+        let mut previous: Option<f32> = None;
+        for y in 10..50 {
+            let row = &coverage[y * w..(y + 1) * w];
+            if row.iter().any(|&c| c > 0.05 && c < 0.95) {
+                partial_rows += 1;
+            }
+            let sum: f32 = row.iter().sum();
+            if let Some(p) = previous {
+                // The line moves a third of a pixel a row; a hard band jumps
+                // a whole pixel every third row.
+                assert!((sum - p).abs() < 0.75, "row {y}: {p} -> {sum}");
+            }
+            previous = Some(sum);
+        }
+        assert!(partial_rows >= 30, "only {partial_rows} of 40 rows have a soft edge");
+    }
+
+    #[test]
+    fn coverage_ramps_over_one_pixel_beyond_a_straight_edge() {
+        let (w, h) = (40, 4);
+        let seeds: Vec<bool> = (0..w * h).map(|i| i % w < 10).collect();
+        let row_at = |half_width: f32| stroke_band_coverage(&seeds, w, h, half_width, false)[w..2 * w].to_vec();
+        // Seed at x = 9; distance d = x - 9; coverage = half-width + 1 - d.
+        let row = row_at(5.25);
+        assert_eq!(row[14], 1.0);
+        assert!((row[15] - 0.25).abs() < 1e-6);
+        assert_eq!(row[16], 0.0);
+        // A whole-pixel width on a straight edge is as hard as before: five
+        // full pixels and nothing past them.
+        let row = row_at(5.0);
+        assert_eq!(&row[10..15], &[1.0; 5]);
+        assert_eq!(row[15], 0.0);
     }
 }

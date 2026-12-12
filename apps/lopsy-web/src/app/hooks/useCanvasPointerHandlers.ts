@@ -232,7 +232,10 @@ export function useCanvasPointerHandlers({
         const screenX = e.clientX - rect.left;
         const screenY = e.clientY - rect.top;
 
-        if (deps.showGuides && screenX < RULER_SIZE && screenY < RULER_SIZE) {
+        // The corner swatch is there whenever the rulers are: the guide
+        // color also draws the rulers' cursor lines and the symmetry marker,
+        // and hiding guides must not hide the only way to change it.
+        if (screenX < RULER_SIZE && screenY < RULER_SIZE) {
           const modalNow = useUIStore.getState().modal;
           if (modalNow?.kind === 'guideColor') deps.closeModal();
           else deps.openModal({ kind: 'guideColor' });

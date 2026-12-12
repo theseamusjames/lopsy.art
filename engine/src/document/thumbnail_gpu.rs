@@ -41,13 +41,42 @@ pub fn read_box_thumbnail(
     max_size: u32,
     channel: i32,
 ) -> Read<Vec<u8>> {
+    box_thumbnail(engine, src, w, h, max_size, channel, lopsy_core::tile::NO_REGION)
+}
+
+/// [`read_box_thumbnail`] of the `w`×`h` rectangle at texel (`x`, `y`) of
+/// `src`, so a layer's thumbnail can show its content whatever the size of
+/// the texture around it.
+pub fn read_box_thumbnail_of_rect(
+    engine: &EngineInner,
+    src: TextureHandle,
+    rect: (u32, u32, u32, u32),
+    max_size: u32,
+    channel: i32,
+) -> Read<Vec<u8>> {
+    let (x, y, w, h) = rect;
+    // The shader's region is "this texture is the tile at (x, y) of a
+    // picture of w×h": a tile at minus the rectangle's corner makes the
+    // rectangle the whole picture.
+    box_thumbnail(engine, src, w, h, max_size, channel, [-(x as f32), -(y as f32), w as f32, h as f32])
+}
+
+fn box_thumbnail(
+    engine: &EngineInner,
+    src: TextureHandle,
+    w: u32,
+    h: u32,
+    max_size: u32,
+    channel: i32,
+    region: [f32; 4],
+) -> Read<Vec<u8>> {
     if w == 0 || h == 0 {
         return Read::ready(Ok(Vec::new()));
     }
     let (tw, th) = thumbnail_size(w, h, max_size);
 
     engine
-        .pass(&engine.shaders.thumbnail_box, ThumbnailBoxParams { dst_size: [tw as f32, th as f32], channel, region: lopsy_core::tile::NO_REGION })
+        .pass(&engine.shaders.thumbnail_box, ThumbnailBoxParams { dst_size: [tw as f32, th as f32], channel, region })
         .texture("u_tex", src)
         .read_back(ReadFormat::Rgba8, tw, th)
         .map(move |thumb| {

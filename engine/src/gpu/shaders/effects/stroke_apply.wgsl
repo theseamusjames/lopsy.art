@@ -17,7 +17,8 @@ struct Params {
     u_layerOpacity: f32,
 }
 @group(0) @binding(0) var<uniform> params: Params;
-// alpha 1 within the stroke reach of the seeds (separable_edt)
+// the band's coverage around the seeds (separable_edt): 1 within the
+// stroke's reach, ramping to 0 across its outer edge
 @group(0) @binding(1) var u_bandTex: texture_2d<f32>;
 @group(0) @binding(2) var u_bandTex_sampler: sampler;
 // original layer texture
@@ -38,7 +39,9 @@ fn fs_main(@location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {
     let origA = origAlphaAt(origUV);
 
     let isOpaque = origA >= 0.5;
-    let isInBand = bandA >= 0.5;
+    // Any coverage at all: the band's anti-aliased edge draws at its
+    // coverage rather than being cut at one half.
+    let isInBand = bandA > 0.0;
 
     var isStroke: bool;
     if (params.u_position == 0) {
@@ -52,17 +55,22 @@ fn fs_main(@location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {
     var coverage = 1.0;
     if (params.u_knockout == 1) {
         // Behind the layer: also under its partly covered edge pixels, and
-        // knocked out by its coverage, as the hard drop shadow is.
+        // knocked out by its coverage, as the hard drop shadow is. An edge
+        // pixel is one beside a mostly clear pixel, or one well below an
+        // opaque neighbour: a seam where two strokes of a glyph meet, which
+        // would otherwise show the background through the stroke as a
+        // pinhole (#2026). A translucent interior, even all round, is not.
         var isEdge = false;
         if (isOpaque && origA < 0.999) {
             let texel = 1.0 / params.u_origSize;
             for (var y: i32 = -1; y <= 1; y++) {
                 for (var x: i32 = -1; x <= 1; x++) {
-                    if (origAlphaAt(origUV + vec2<f32>(f32(x), f32(y)) * texel) < 0.5) { isEdge = true; }
+                    let n = origAlphaAt(origUV + vec2<f32>(f32(x), f32(y)) * texel);
+                    if (n < 0.5 || n > origA + 0.25) { isEdge = true; }
                 }
             }
         }
-        isStroke = isStroke || isEdge;
+        isStroke = isStroke || (isEdge && isInBand);
         coverage = (1.0 - origA) / max(1.0 - origA * params.u_layerOpacity, 1e-4);
     }
 
@@ -82,19 +90,21 @@ fn fs_main(@location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {
     }
 
     let strokeA = params.u_strokeColor.a * params.u_opacity;
+    // The ring's own coverage: whole inside the band, partial across its edge.
+    let ringA = strokeA * bandA;
     if (params.u_silhouette == 1) {
         // Stroke and layer combine source-over whichever is in front, so the
         // silhouette is their alpha union; the knockout coverage only shapes
         // the drawn stroke.
         var a = origA;
-        if (isStroke) { a = strokeA + origA * (1.0 - strokeA); }
+        if (isStroke) { a = ringA + origA * (1.0 - ringA); }
         return vec4<f32>(0.0, 0.0, 0.0, a);
     }
     if (isStroke) {
-        return vec4<f32>(params.u_strokeColor.rgb, strokeA * coverage);
+        return vec4<f32>(params.u_strokeColor.rgb, ringA * coverage);
     }
     if (isFaintEdge) {
-        return vec4<f32>(params.u_strokeColor.rgb, strokeA * min(origA * 2.0, 1.0));
+        return vec4<f32>(params.u_strokeColor.rgb, ringA * min(origA * 2.0, 1.0));
     }
     return vec4<f32>(0.0);
 }

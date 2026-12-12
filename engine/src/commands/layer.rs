@@ -857,6 +857,25 @@ pub fn read_layer_thumbnail(engine: &EngineInner, layer_id: &str, max_size: u32)
     thumbnail_gpu::read_box_thumbnail(&*engine, tex_handle, w, h, max_size, thumbnail_gpu::COLOUR)
 }
 
+/// A thumbnail of the texel rectangle (`x`, `y`, `w`, `h`) of a layer's
+/// texture, clamped to the texture: the Layers panel shows a layer's content,
+/// and a layer expanded for editing holds it in a document-sized texture.
+pub fn read_layer_thumbnail_of_rect(engine: &EngineInner, layer_id: &str, x: u32, y: u32, w: u32, h: u32, max_size: u32) -> Read<Vec<u8>> {
+    let tex_handle = match engine.layer_textures.get(layer_id) {
+        Some(&t) => t,
+        None => return Read::ready(Ok(Vec::new())),
+    };
+    if !engine.texture_pool.contains(tex_handle) {
+        return Read::ready(Ok(Vec::new()));
+    }
+    let (tw, th) = engine.texture_pool.get_size(tex_handle).unwrap_or((0, 0));
+    let x = x.min(tw);
+    let y = y.min(th);
+    let w = w.min(tw - x);
+    let h = h.min(th - y);
+    thumbnail_gpu::read_box_thumbnail_of_rect(&*engine, tex_handle, (x, y, w, h), max_size, thumbnail_gpu::COLOUR)
+}
+
 /// Read the composited document (all layers flattened) as a thumbnail.
 ///
 /// Box-downscales on the GPU, then reads back only the thumbnail-sized
