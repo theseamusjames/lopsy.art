@@ -290,3 +290,32 @@ at each, then to half and half, held a second, the split closed and the
 edit held a second. The frames are read at a frame rate of 90000 in the
 ffconcat list (at the reader's default, 25, a 30 fps film repeats every
 sixth frame), and frames identical to the one before count as no time.
+
+**The statue** (`REDDIT_AD_FILM=statue`, `reddit-ad-statue.ts`, split
+ending) is different in kind: Seamus's own edit of `DSCF9222.RAF` in the
+playground, his History replayed step for step. `reddit-ad-statue-edit.json`
+holds its 48 entries as read from his browser profile ([index, label, the
+paths each wrote]) and his Edit column's storage (stars, open tools, group),
+which the film starts with (`Film.editColumn`). The module turns each entry
+into one step by its own control and adds only what History does not
+record (the rail's groups, Color by hue's tabs, the left column). Three
+things that are new for it:
+
+- **One drag, one History step.** A slider drag that lands a step off is
+  corrected by moving the held pointer, not with the arrow keys (each key
+  is a History step); a curve's point is released exactly on its stored
+  place (Chromium's pointer events carry fractions of a pixel, so the four
+  decimals are reached), pressed on the line to add one, on the point to
+  move it, double-clicked to take it away. The recorder reads the History
+  row (`history/<version id>`) back and compares it with the film's
+  (`Film.history`), entry by entry, by label and values: the per-step table
+  is in `recipe-readback.json`.
+- **The presets are in the left column**, the only place the Edit view
+  offers them, so the film opens it (its icon in the folded strip, outside
+  the frame) for Punchy, keeps it open through Whites, Highlights and the
+  profile, and folds it after Warm: for those steps the column is in the
+  frame and the stage narrower. The pointer reaches a preset along its own
+  row, since a preset under the pointer previews on the photo.
+- **The Profile menu is the browser's own `<select>`**, whose list headless
+  Chromium does not draw in the screencast: the pointer goes onto it and the
+  menu shows the new name.

@@ -1,11 +1,12 @@
 /**
  * What one Reddit ad film is: the playground photo, the session of steps
  * the recorder (reddit-ad.record.ts) performs on it, and the recipe it must
- * end on. One module per film (reddit-ad-oranges.ts, reddit-ad-cocktail.ts);
- * `REDDIT_AD_FILM` chooses one, the oranges by default.
+ * end on. One module per film (reddit-ad-oranges.ts, reddit-ad-cocktail.ts,
+ * reddit-ad-statue.ts); `REDDIT_AD_FILM` chooses one, the oranges by default.
  */
 import { cocktail } from './reddit-ad-cocktail';
 import { oranges } from './reddit-ad-oranges';
+import { statue } from './reddit-ad-statue';
 import type { Point } from './screen-recording';
 
 /** A crop, normalized to the photo as framed. */
@@ -24,19 +25,32 @@ export type Group = 'Starred' | 'Light' | 'Color' | 'Detail' | 'Finish';
  * stores). `via` are the values a drag passes through before it settles,
  * so a control is seen to overshoot and come back in one movement.
  * `loose`: a try the session takes back later, so where the drag lands is
- * kept as it is, not finished with the keyboard.
+ * kept as it is, not finished with the keyboard. `entry`: the History
+ * step it replays (a film that replays a History step for step), for the
+ * timeline.
  */
 export type Step =
-  | { readonly kind: 'crop' }
+  | { readonly kind: 'crop'; readonly entry?: number }
   | { readonly kind: 'group'; readonly group: Group }
   | { readonly kind: 'open' | 'fold'; readonly tool: string }
-  | { readonly kind: 'slide'; readonly tool: string; readonly label: string; readonly to: number; readonly via?: readonly number[] }
+  | { readonly kind: 'slide'; readonly tool: string; readonly label: string; readonly to: number; readonly via?: readonly number[]; readonly entry?: number }
   | { readonly kind: 'tab'; readonly tool: string; readonly tab: string }
   | { readonly kind: 'pick'; readonly tool: string; readonly label: string; readonly hue: number; readonly saturation: number; readonly via?: Point; readonly loose?: boolean }
-  /** A point added to a curve (`label`, the editor's name: "Red curve") by a press on the line at `at`, dragged to `to`; both in the curve's unit box. */
-  | { readonly kind: 'curve'; readonly tool: string; readonly label: string; readonly at: Point; readonly to: Point }
+  /**
+   * A point added to a curve or moved on it, as one History step: pressed at `at` (a point's place grabs
+   * it; elsewhere a new point is made there) and dragged to `to`, which is where it stays, exactly. Both in
+   * the curve's unit box; `label` is the editor's name ("Red curve"). With `onLine`, `at.y` is not used:
+   * the press is on the curve's line at `at.x` (or, where that would grab a point, between its neighbours).
+   */
+  | { readonly kind: 'curve'; readonly tool: string; readonly label: string; readonly at: Point; readonly to: Point; readonly onLine?: boolean; readonly entry?: number }
   /** The curve's point at `at` taken away with a double-click. */
-  | { readonly kind: 'uncurve'; readonly tool: string; readonly label: string; readonly at: Point }
+  | { readonly kind: 'uncurve'; readonly tool: string; readonly label: string; readonly at: Point; readonly entry?: number }
+  /** The left column (Presets, Versions, History) opened at Presets with its icon, or folded with its button. */
+  | { readonly kind: 'presets'; readonly open: boolean }
+  /** A preset clicked in the left column's Presets (open), the pointer kept off the other presets, which preview on hover. */
+  | { readonly kind: 'preset'; readonly name: string; readonly entry?: number }
+  /** The Color group's Profile menu set to the profile named `name` (its option's text). */
+  | { readonly kind: 'profile'; readonly name: string; readonly entry?: number }
   /** The pointer back to where it started; with the split ending, to the Split button, where the ending begins. */
   | { readonly kind: 'rest' };
 
@@ -67,9 +81,23 @@ export interface Film {
   readonly steps: readonly Step[];
   /** What the recipe must hold at the end, as paths (`recipe.` dropped). */
   readonly expected: Readonly<Record<string, unknown>>;
+  /**
+   * What the Edit column remembers on the device, as the localStorage items the app reads
+   * (`photonamous.edit-tools-open`, `photonamous.edit-group`, …), when the film has the column as someone
+   * had it; otherwise `stars` with every tool folded and Starred shown.
+   */
+  readonly editColumn?: Readonly<Record<string, string>>;
+  /** The History the session must leave, step for step: [label, the recipe paths it wrote]; read back and compared. */
+  readonly history?: readonly (readonly [string, Readonly<Record<string, unknown>>])[];
+  /** Where the pointer rests at the start and the end, from the frame's bottom right corner; default the right column's foot. */
+  readonly rest?: { readonly fromRight: number; readonly fromBottom: number };
+  /** The curve and crop drags' times as a share of the recorder's own (default 1): below 1, quicker. */
+  readonly pace?: { readonly curve?: number; readonly crop?: number };
+  /** Files beside the module the film reads, copied with the recorder. */
+  readonly dataFiles?: readonly string[];
 }
 
-const FILMS: Readonly<Record<string, Film>> = { oranges, cocktail };
+const FILMS: Readonly<Record<string, Film>> = { oranges, cocktail, statue };
 
 /** The film `REDDIT_AD_FILM` names, the oranges by default. */
 export function chosenFilm(name = process.env.REDDIT_AD_FILM || 'oranges'): Film {

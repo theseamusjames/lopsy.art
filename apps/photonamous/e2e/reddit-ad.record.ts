@@ -3,7 +3,8 @@
  * public playground on photonamous.com, about ten seconds, 4:3. The film
  * (its photo, its session and the recipe it ends on) is a module of its
  * own, chosen with REDDIT_AD_FILM (reddit-ad-film.ts): the oranges
- * (DSCF9246.RAF) by default, or the cocktail (DSCF8078.RAF). See
+ * (DSCF9246.RAF) by default, the cocktail (DSCF8078.RAF), or the statue
+ * (DSCF9222.RAF, Seamus's History replayed step for step). See
  * reddit-ad.config.ts for how to run it, and docs/photonamous-demo-reel.md,
  * "The Reddit ad".
  *
@@ -36,6 +37,10 @@ const ORIGIN = process.env.REDDIT_AD_URL ?? 'https://photonamous.com';
 /** The film recorded: REDDIT_AD_FILM, the oranges by default. */
 const FILM = chosenFilm();
 const CROP = FILM.crop;
+/** How long the curve and crop drags take, as a share of the recorder's own times (reddit-ad-film.ts `pace`). */
+const CURVE_PACE = FILM.pace?.curve ?? 1;
+const CROP_PACE = FILM.pace?.crop ?? 1;
+const ms = (time: number, pace: number) => Math.round(time * pace);
 const workDir = join(here, '../test-results/reddit-ad');
 const outDir = process.env.REDDIT_AD_OUT ?? join(workDir, 'out');
 const FPS = 30;
@@ -112,7 +117,10 @@ async function fitWindow(page: Page): Promise<void> {
   await cdp.detach();
 }
 
-/** What the Edit view remembers on the device, as he has it: Starred shown, his stars, every tool folded; no welcome. */
+/**
+ * What the Edit view remembers on the device, as he has it: the film's own Edit column (`editColumn`), or
+ * Starred shown, his stars and every tool folded; no welcome.
+ */
 function storageScript(): string {
   const folds: Record<string, boolean> = {};
   for (const id of SECTION_IDS) {
@@ -122,10 +130,12 @@ function storageScript(): string {
   const items: Record<string, string> = {
     'photonamous.visited': '1',
     'photonamous.playground.welcomed': '1',
-    'photonamous.edit-stars': JSON.stringify(FILM.stars),
-    'photonamous.edit-tools-open': JSON.stringify(folds),
-    'photonamous.edit-group': 'starred',
-    'photonamous.edit-column-hidden': 'false',
+    ...(FILM.editColumn ?? {
+      'photonamous.edit-stars': JSON.stringify(FILM.stars),
+      'photonamous.edit-tools-open': JSON.stringify(folds),
+      'photonamous.edit-group': 'starred',
+      'photonamous.edit-column-hidden': 'false',
+    }),
   };
   return `(() => { const items = ${JSON.stringify(items)}; for (const k in items) localStorage.setItem(k, items[k]); })();`;
 }
@@ -156,6 +166,56 @@ async function readRecipe(page: Page): Promise<Record<string, unknown>> {
   }, FILM.fileName);
 }
 
+/**
+ * The History of the film's photo's version in the playground's database, as the Edit view lists it: its
+ * history row's writes, grouped by the step that made them, in order: [label, the paths it wrote]. A write
+ * that no step made (the version's opening fields) is listed as a step labelled null.
+ */
+async function readHistory(page: Page): Promise<[string | null, Record<string, unknown>][]> {
+  return page.evaluate(async (fileName) => {
+    const db = await new Promise<IDBDatabase>((done, fail) => {
+      const req = indexedDB.open('photonamous:playground:sample');
+      req.onsuccess = () => done(req.result);
+      req.onerror = () => fail(req.error);
+    });
+    type Row = {
+      key: string;
+      entity?: { kind: string; id: string; writes: [unknown, Record<string, unknown>][] };
+      history?: { versionId: string; entries: [unknown, { id: string; label: string } | null, Record<string, unknown>][] };
+    };
+    const rows = await new Promise<Row[]>((done, fail) => {
+      const req = db.transaction('rows', 'readonly').objectStore('rows').getAll();
+      req.onsuccess = () => done((req.result as { row: Row }[]).map((stored) => stored.row));
+      req.onerror = () => fail(req.error);
+    });
+    db.close();
+    const merged = (row: Row) => Object.assign({}, ...(row.entity?.writes ?? []).map(([, fields]) => fields)) as Record<string, unknown>;
+    const asset = rows.find((row) => row.entity?.kind === 'asset' && merged(row)['fileName'] === fileName);
+    const version = rows.find((row) => row.entity?.kind === 'version' && merged(row)['assetId'] === asset?.entity?.id);
+    const history = rows.find((row) => row.key === `history/${version?.entity?.id}`)?.history;
+    if (!history) throw new Error(`No history row for ${fileName}`);
+    const steps: [string | null, Record<string, unknown>, string | null][] = [];
+    for (const [, step, fields] of history.entries) {
+      const last = steps[steps.length - 1];
+      if (last && step && last[2] === step.id) Object.assign(last[1], fields);
+      else steps.push([step?.label ?? null, { ...fields }, step?.id ?? null]);
+    }
+    return steps.map(([label, fields]) => [label, fields] as [string | null, Record<string, unknown>]);
+  }, FILM.fileName);
+}
+
+/** How far two values are apart: 0 when equal; for numbers (alone, in a crop or in a curve's points) the largest difference; Infinity when their shapes differ. */
+function distance(a: unknown, b: unknown): number {
+  if (JSON.stringify(a) === JSON.stringify(b)) return 0;
+  if (typeof a === 'number' && typeof b === 'number') return Math.abs(a - b);
+  if (Array.isArray(a) && Array.isArray(b)) return a.length === b.length ? Math.max(0, ...a.map((each, i) => distance(each, b[i]))) : Infinity;
+  if (a && b && typeof a === 'object' && typeof b === 'object') {
+    const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
+    return Math.max(0, ...[...keys].map((key) => distance((a as Record<string, unknown>)[key], (b as Record<string, unknown>)[key])));
+  }
+  return Infinity;
+}
+
 /** The recipe's leaves, without the `recipe.` prefix. */
 function recipeLeaves(fields: Record<string, unknown>): Record<string, unknown> {
   return Object.fromEntries(Object.entries(fields).filter(([k]) => k.startsWith('recipe.')).map(([k, v]) => [k.slice('recipe.'.length), v]));
@@ -178,9 +238,20 @@ async function measureFrame(page: Page): Promise<{ x: number; y: number; width: 
 }
 
 function describe(step: Step): string {
+  const entry = 'entry' in step && step.entry !== undefined ? `#${step.entry} ` : '';
+  return entry + describeAction(step);
+}
+
+function describeAction(step: Step): string {
   switch (step.kind) {
     case 'crop':
       return `crop to x ${CROP.x}, y ${CROP.y}, ${CROP.width} × ${CROP.height}`;
+    case 'presets':
+      return step.open ? 'left column opened at Presets' : 'left column folded';
+    case 'preset':
+      return `Presets > ${step.name}`;
+    case 'profile':
+      return `Profile > ${step.name}`;
     case 'group':
       return `rail: ${step.group}`;
     case 'open':
@@ -193,7 +264,9 @@ function describe(step: Step): string {
     case 'pick':
       return `${step.tool} > ${step.label}: ${step.via ? `pressed at hue ${Math.round(step.via.x * 3600) / 10}, saturation ${Math.round((1 - step.via.y) * 1000) / 10}, dragged to ` : ''}hue ${step.hue}, saturation ${step.saturation}${step.loose ? ' (about)' : ''}`;
     case 'curve':
-      return `${step.tool} > ${step.label}: a point at input ${step.at.x}, output ${step.at.y} dragged to input ${step.to.x}, output ${step.to.y}`;
+      return step.onLine
+        ? `${step.tool} > ${step.label}: a point added on the line near input ${step.at.x}, dragged to input ${step.to.x}, output ${step.to.y}`
+        : `${step.tool} > ${step.label}: a point at input ${step.at.x}, output ${step.at.y} dragged to input ${step.to.x}, output ${step.to.y}`;
     case 'uncurve':
       return `${step.tool} > ${step.label}: the point at input ${step.at.x} taken away (double-click)`;
     case 'rest':
@@ -257,8 +330,7 @@ class Director {
   }
 
   private async middleOf(target: Locator): Promise<Point> {
-    const box = await target.boundingBox();
-    if (!box) throw new Error('That element is not on screen');
+    const box = await this.settledBox(target);
     return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
   }
 
@@ -287,13 +359,20 @@ class Director {
           if (!scroller) return null;
           const view = scroller.getBoundingClientRect();
           const box = el.getBoundingClientRect();
+          // What a sticky header at the panel's top (a group's band) covers is not in view.
+          let viewTop = view.top;
+          for (const each of scroller.querySelectorAll('*')) {
+            if (each.contains(el) || getComputedStyle(each).position !== 'sticky') continue;
+            const r = each.getBoundingClientRect();
+            if (r.top <= view.top + 2 && r.bottom > viewTop) viewTop = r.bottom;
+          }
           // The top of whatever is laid out after the target, for the gap under it.
           let after: Element | null = null;
           for (let at: Element | null = el; at && at !== scroller && !after; at = at.parentElement) after = at.nextElementSibling;
           const nextTop = after ? after.getBoundingClientRect().top : box.bottom + 2 * GAP;
           const gap = Math.max(2 * GAP, nextTop - box.bottom);
           const below = box.bottom + gap / 2 - view.bottom;
-          const above = box.top - (view.top + GAP);
+          const above = box.top - (viewTop + GAP);
           const delta = alignBottom || below > 0 ? below : above < 0 ? above : 0;
           // Little left under it: show the rest, down to the panel's own end, rather than leave it cut.
           const rest = scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop - below;
@@ -352,37 +431,84 @@ class Director {
     await expect(tab).toHaveAttribute('aria-selected', 'true');
   }
 
-  /** Drags a slider's thumb through `via` to `to`, then, if the drag did not land on it, steps it there with the arrow keys. */
+  /**
+   * Drags a slider's thumb through `via` to `to`, as one History step. Where the drag lands a step off, the
+   * pointer, still held, is moved a fraction at a time until the slider reads `to`; where the pointer cannot
+   * reach `to` (the track's pixels skip a value), the arrow key is held while the pointer is (its one key-up
+   * is the change's one commit). A press that misses the thumb (the panel still moving) changes nothing and
+   * is tried again.
+   */
   async slide(tool: string, label: string, to: number, via: readonly number[] = []): Promise<void> {
     const input = this.tool(tool).getByRole('slider', { name: label, exact: true });
-    // The slider's row: its label, track and value box.
-    await this.inView(input.locator('xpath=..'));
-    const box = await input.boundingBox();
-    if (!box) throw new Error(`${label} is not on screen`);
-    const range = await input.evaluate((el: HTMLInputElement) => ({ min: Number(el.min), max: Number(el.max), value: Number(el.value) }));
-    const xOf = (v: number) => box.x + THUMB / 2 + ((v - range.min) / (range.max - range.min)) * (box.width - THUMB);
-    const y = box.y + box.height / 2;
-    if (range.value === to && via.length === 0) {
-      log(`  ${tool} > ${label} is ${to} already`);
+    for (let attempt = 0; ; attempt++) {
+      // The slider's row: its label, track and value box.
+      await this.inView(input.locator('xpath=..'));
+      const box = await this.settledBox(input);
+      const range = await input.evaluate((el: HTMLInputElement) => ({ min: Number(el.min), max: Number(el.max), step: Number(el.step) || 1, value: Number(el.value) }));
+      const perValue = (box.width - THUMB) / (range.max - range.min);
+      const xOf = (v: number) => box.x + THUMB / 2 + (v - range.min) * perValue;
+      const y = box.y + box.height / 2;
+      if (range.value === to && via.length === 0) {
+        log(`  ${tool} > ${label} is ${to} already`);
+        return;
+      }
+      await this.moveTo({ x: xOf(range.value), y });
+      await this.page.mouse.down();
+      for (const v of [...via, to]) {
+        const target = { x: xOf(v), y };
+        await glide(this.page, this.at, target, Math.round(Math.min(1000, Math.max(450, Math.abs(target.x - this.at.x) * 7))));
+        this.at = target;
+        if (v !== to) await this.page.waitForTimeout(100);
+      }
+      let now = Number(await input.inputValue());
+      if (now === range.value) {
+        await this.page.mouse.up();
+        if (attempt === 0) {
+          log(`  ${label}: the press missed the thumb; again`);
+          continue;
+        }
+        throw new Error(`${label} did not move`);
+      }
+      // A fraction of a value's width at a time, either side of where the difference says.
+      const base = this.at.x + (to - now) * perValue;
+      for (const k of [0, 0.25, -0.25, 0.5, -0.5, 0.75, -0.75, 1, -1]) {
+        if (now === to) break;
+        const target = { x: base + k * perValue * range.step, y };
+        await this.page.mouse.move(target.x, target.y);
+        this.at = target;
+        await this.page.waitForTimeout(30);
+        now = Number(await input.inputValue());
+      }
+      if (now !== to) {
+        const key = now < to ? 'ArrowRight' : 'ArrowLeft';
+        const presses = Math.round(Math.abs(to - now) / range.step);
+        log(`  ${label}: the pointer reaches ${now}, not ${to}: ${key} held for ${presses} while the pointer is`);
+        if (!(await input.evaluate((el) => el === document.activeElement))) throw new Error(`${label} does not have focus`);
+        for (let i = 0; i < presses; i++) await this.page.keyboard.down(key);
+        await this.page.keyboard.up(key);
+        now = Number(await input.inputValue());
+      }
+      await this.page.waitForTimeout(90);
+      await this.page.mouse.up();
+      now = Number(await input.inputValue());
+      if (now !== to) throw new Error(`${label} ended at ${now}, not ${to}`);
+      log(`  ${tool} > ${label} ${range.value} -> ${via.length ? `${via.join(' -> ')} -> ` : ''}${to}`);
       return;
     }
-    await this.moveTo({ x: xOf(range.value), y });
-    await this.page.mouse.down();
-    for (const v of [...via, to]) {
-      const target = { x: xOf(v), y };
-      await glide(this.page, this.at, target, Math.round(Math.min(1000, Math.max(450, Math.abs(target.x - this.at.x) * 7))));
-      this.at = target;
-      if (v !== to) await this.page.waitForTimeout(100);
+  }
+
+  /** The element's box once it has stopped moving (a wheel's scroll may still be easing). */
+  private async settledBox(target: Locator): Promise<{ x: number; y: number; width: number; height: number }> {
+    let last = '';
+    for (let i = 0; i < 40; i++) {
+      const box = await target.boundingBox();
+      if (!box) throw new Error('That element is not on screen');
+      const now = JSON.stringify(box);
+      if (now === last) return box;
+      last = now;
+      await this.page.waitForTimeout(40);
     }
-    await this.page.waitForTimeout(90);
-    await this.page.mouse.up();
-    let now = Number(await input.inputValue());
-    for (let i = 0; i < 12 && now !== to; i++) {
-      await input.press(now < to ? 'ArrowRight' : 'ArrowLeft');
-      now = Number(await input.inputValue());
-    }
-    if (now !== to) throw new Error(`${label} ended at ${now}, not ${to}`);
-    log(`  ${tool} > ${label} ${range.value} -> ${via.length ? `${via.join(' -> ')} -> ` : ''}${to}`);
+    throw new Error('That element does not stop moving');
   }
 
   /**
@@ -456,11 +582,11 @@ class Director {
     // Across, a little past, and back: the width leads, the height follows the photo's shape.
     const end = { x: press.x + (CROP.width - 1) * image.width, y: press.y + (CROP.height - 1) * image.height - 4 };
     const past = { x: press.x + (CROP.width - 1.08) * image.width, y: press.y + (CROP.height - 1.08) * image.height - 4 };
-    await glide(page, press, past, 1100);
-    await page.waitForTimeout(100);
-    await glide(page, past, end, 500);
+    await glide(page, press, past, ms(1100, CROP_PACE));
+    await page.waitForTimeout(ms(100, CROP_PACE));
+    await glide(page, past, end, ms(500, CROP_PACE));
     this.at = end;
-    await page.waitForTimeout(120);
+    await page.waitForTimeout(ms(120, CROP_PACE));
     await page.mouse.up();
     await this.quiet();
     const shrunk = await vars();
@@ -477,11 +603,11 @@ class Director {
     await page.mouse.down();
     const dropAt = { x: grab.x + CROP.x * image.width, y: grab.y + CROP.y * image.height };
     const mid = { x: grab.x + CROP.x * image.width * 0.6, y: grab.y + CROP.y * image.height * 1.12 };
-    await glide(page, grab, mid, 900);
-    await page.waitForTimeout(90);
-    await glide(page, mid, dropAt, 500);
+    await glide(page, grab, mid, ms(900, CROP_PACE));
+    await page.waitForTimeout(ms(90, CROP_PACE));
+    await glide(page, mid, dropAt, ms(500, CROP_PACE));
     this.at = dropAt;
-    await page.waitForTimeout(120);
+    await page.waitForTimeout(ms(120, CROP_PACE));
     await page.mouse.up();
     await this.quiet();
     const moved = await vars();
@@ -498,8 +624,7 @@ class Director {
     const editor = this.tool(tool).getByRole('group', { name: label, exact: true });
     // The drawing and the Add point row under it.
     await this.inView(editor.locator('xpath=..'));
-    const box = await editor.boundingBox();
-    if (!box) throw new Error(`${label} is not on screen`);
+    const box = await this.settledBox(editor);
     return { editor, at: (p) => ({ x: box.x + p.x * box.width, y: box.y + (1 - p.y) * box.height }) };
   }
 
@@ -508,22 +633,54 @@ class Director {
     return (await editor.getByRole('slider').evaluateAll((points) => points.map((p) => p.getAttribute('aria-valuetext') ?? ''))).join('; ');
   }
 
-  /** Adds a point to a curve by pressing on the line at `at` and dragging it to `to`, slowly at the end, as a hand settles it. */
-  async curve(tool: string, label: string, at: Point, to: Point): Promise<void> {
+  /**
+   * Presses on a curve at `at` (a point there is grabbed, elsewhere a point is added) and drags to `to`,
+   * slowly at the end, as a hand settles it; the release is exactly on `to`. With `onLine`, the press is on
+   * the curve's line at `at.x`, or, where that is within reach of a point (which a press there would grab),
+   * half way between the two points either side.
+   */
+  async curve(tool: string, label: string, at: Point, to: Point, onLine = false): Promise<void> {
     const { editor, at: screen } = await this.curveBox(tool, label);
-    const press = screen(at);
+    const press = screen(onLine ? await this.onTheLine(editor, at.x) : at);
     await this.moveTo(press);
     await this.page.mouse.down();
-    await this.page.waitForTimeout(80);
+    await this.page.waitForTimeout(ms(80, CURVE_PACE));
     const end = screen(to);
     const past = { x: end.x, y: end.y - (end.y - press.y) * 0.15 };
-    await glide(this.page, press, past, 650);
-    await this.page.waitForTimeout(90);
-    await glide(this.page, past, end, 350);
+    await glide(this.page, press, past, ms(650, CURVE_PACE));
+    await this.page.waitForTimeout(ms(90, CURVE_PACE));
+    await glide(this.page, past, end, ms(350, CURVE_PACE));
     this.at = end;
-    await this.page.waitForTimeout(120);
+    await this.page.waitForTimeout(ms(120, CURVE_PACE));
     await this.page.mouse.up();
     log(`  ${tool} > ${label}: ${await this.curveLevels(editor)}`);
+  }
+
+  /** Where a press adds a point on the curve's drawn line near input `x`, in its unit box, clear of its points. */
+  private async onTheLine(editor: Locator, x: number): Promise<Point> {
+    const drawn = await editor.evaluate((svg: SVGSVGElement) => {
+      const box = svg.viewBox.baseVal;
+      const d = svg.querySelector('path')?.getAttribute('d') ?? '';
+      const line = [...d.matchAll(/[ML](-?[\d.]+),(-?[\d.]+)/g)].map((m) => ({ x: Number(m[1]) / box.width, y: 1 - Number(m[2]) / box.height }));
+      const points = [...svg.querySelectorAll('[role="slider"]')].map((c) => ({ x: Number(c.getAttribute('cx')) / box.width, y: 1 - Number(c.getAttribute('cy')) / box.height }));
+      return { line, points };
+    });
+    const yAt = (px: number) => {
+      const i = Math.max(1, drawn.line.findIndex((p) => p.x >= px));
+      const a = drawn.line[i - 1]!;
+      const b = drawn.line[i]!;
+      return b.x === a.x ? a.y : a.y + ((b.y - a.y) * (px - a.x)) / (b.x - a.x);
+    };
+    // A press within 0.04 of a point grabs it (curve-editor-math HIT_RADIUS): keep clear of that, with room.
+    const clear = (p: Point) => drawn.points.every((q) => Math.hypot(p.x - q.x, p.y - q.y) > 0.05 && Math.abs(p.x - q.x) > 0.02);
+    const right = drawn.points.find((q) => q.x > x);
+    const left = [...drawn.points].reverse().find((q) => q.x < x);
+    const tries = [x, left && right ? (left.x + right.x) / 2 : x];
+    for (const tryX of tries) {
+      const p = { x: tryX, y: yAt(tryX) };
+      if (clear(p)) return p;
+    }
+    throw new Error(`No place on the line near ${x} clear of the points`);
   }
 
   /** Takes a curve's point away: a double-click on it. */
@@ -545,6 +702,62 @@ class Director {
     await this.page.mouse.dblclick(target.x, target.y, { delay: 40 });
     await expect(editor.getByRole('slider')).toHaveCount(points.length - 1);
     log(`  ${tool} > ${label}: ${await this.curveLevels(editor)}`);
+  }
+
+  private leftColumn(): Locator {
+    return this.page.locator('aside[aria-label="Presets, versions and history"]');
+  }
+
+  /** Opens the left column at Presets with its icon in the folded strip, or folds it with the bar's button. */
+  async presets(open: boolean): Promise<void> {
+    if (open) {
+      await this.click(this.page.getByRole('button', { name: 'Show Presets', exact: true }));
+      await expect(this.leftColumn().getByRole('list', { name: 'Presets' })).toBeVisible();
+    } else {
+      // Up the stage to the bar first: straight across, the pointer would pass over the presets, which preview.
+      const hide = this.page.getByRole('button', { name: 'Hide the left column', exact: true });
+      await this.moveTo({ x: this.at.x, y: (await this.middleOf(hide)).y });
+      await this.click(hide);
+      await expect(this.page.getByRole('button', { name: 'Show the left column', exact: true })).toBeVisible();
+    }
+  }
+
+  /**
+   * Clicks a preset in the open left column. A preset under the pointer previews on the photo, so the
+   * pointer comes to it along its own row, from outside the list (the stage on its right, or the column's
+   * margin on its left when it is already in the column), and leaves the same way.
+   */
+  async preset(name: string): Promise<void> {
+    const list = this.leftColumn().getByRole('list', { name: 'Presets' });
+    const button = list.getByRole('button', { name, exact: true });
+    const row = await this.middleOf(button);
+    const column = (await this.leftColumn().boundingBox())!;
+    const buttonBox = (await button.boundingBox())!;
+    const isInColumn = this.at.x < column.x + column.width;
+    const beside = isInColumn ? { x: Math.max(2, buttonBox.x - 6), y: row.y } : { x: column.x + column.width + 30, y: row.y };
+    if (isInColumn) await this.moveTo({ x: beside.x, y: this.at.y });
+    await this.moveTo(beside);
+    await this.moveTo(row);
+    await this.page.mouse.down();
+    await this.page.waitForTimeout(45);
+    await this.page.mouse.up();
+    await this.quiet();
+    await this.moveTo({ x: column.x + column.width + 30, y: row.y });
+  }
+
+  /**
+   * Chooses a profile in the Color group's Profile menu. Its list is the browser's own, which the
+   * screencast does not draw: the pointer goes onto the menu, it is chosen there, and the film shows the
+   * menu's new name.
+   */
+  async profile(name: string): Promise<void> {
+    const menu = this.edits().getByRole('combobox', { name: 'Profile', exact: true });
+    await this.inView(menu.locator('xpath=ancestor::section[1]'));
+    await this.moveTo(await this.middleOf(menu));
+    await this.page.waitForTimeout(150);
+    await menu.selectOption({ label: name });
+    await expect(menu.locator('option:checked')).toHaveText(name);
+    log(`  Profile -> ${name}`);
   }
 
   async rest(point: Point): Promise<void> {
@@ -648,7 +861,13 @@ class Director {
       case 'pick':
         return this.pick(step.tool, step.label, step.hue, step.saturation, step.via, step.loose);
       case 'curve':
-        return this.curve(step.tool, step.label, step.at, step.to);
+        return this.curve(step.tool, step.label, step.at, step.to, step.onLine);
+      case 'presets':
+        return this.presets(step.open);
+      case 'preset':
+        return this.preset(step.name);
+      case 'profile':
+        return this.profile(step.name);
       case 'uncurve':
         return this.uncurve(step.tool, step.label, step.at);
       case 'rest':
@@ -757,7 +976,9 @@ test('record the Reddit ad', async () => {
   const fold = page.getByRole('button', { name: 'Hide the left column' });
   if (await fold.count()) await fold.click();
   await expect(page.getByRole('button', { name: 'Show the left column' })).toBeVisible();
-  await expect(page.getByRole('toolbar', { name: 'Tools' }).getByRole('button', { name: /^Starred/ })).toHaveAttribute('aria-pressed', 'true');
+  // The rail shows the group the Edit column remembers: Starred, or the film's own.
+  const openingGroup = (FILM.editColumn?.['photonamous.edit-group'] ?? 'starred').replace(/^./, (c) => c.toUpperCase());
+  await expect(page.getByRole('toolbar', { name: 'Tools' }).getByRole('button', { name: new RegExp(`^${openingGroup}`) })).toHaveAttribute('aria-pressed', 'true');
   const opening = recipeLeaves(await readRecipe(page));
   log(`the photo opens with: ${JSON.stringify(opening)}`);
 
@@ -789,8 +1010,9 @@ test('record the Reddit ad', async () => {
   }
 
   // Where the pointer rests at the start and comes back to at the end, so the loop's cut changes only the photo:
-  // the right column's empty space under Starred's folded tools.
-  const restAt = { x: frame.x + frame.width - 190, y: frame.y + frame.height - 120 };
+  // the right column's empty space under Starred's folded tools, or the film's own place.
+  const rest = FILM.rest ?? { fromRight: 190, fromBottom: 120 };
+  const restAt = { x: frame.x + frame.width - rest.fromRight, y: frame.y + frame.height - rest.fromBottom };
   await page.mouse.move(restAt.x, restAt.y);
   await page.waitForTimeout(800);
 
@@ -841,7 +1063,34 @@ test('record the Reddit ad', async () => {
   log(`recipe at the end: ${JSON.stringify(leaves)}`);
   log(differs.length ? `DIFFERS:\n  ${differs.join('\n  ')}` : 'every value matches the stored edit');
   if (extra.length) log(`also changed: ${extra.map((p) => `${p}=${JSON.stringify(leaves[p])}`).join(', ')}`);
-  writeFileSync(join(outDir, `recipe-readback${SUFFIX}.json`), JSON.stringify({ opening, end: leaves, differs, extra }, null, 2) + '\n');
+  // The History, step for step, against the one the film replays: by label and by the values each wrote.
+  let historyCheck: Record<string, unknown> | undefined;
+  if (FILM.history) {
+    const recorded = await readHistory(page);
+    const unlabelled = recorded.filter(([label]) => label === null);
+    const steps = recorded.filter(([label]) => label !== null);
+    const table = Array.from({ length: Math.max(steps.length, FILM.history.length) }, (_, i) => {
+      const want = FILM.history![i];
+      const got = steps[i];
+      const off = want && got ? distance(got[1], want[1]) : Infinity;
+      return {
+        entry: i,
+        wanted: want?.[0] ?? null,
+        recorded: got?.[0] ?? null,
+        labelMatches: want?.[0] === got?.[0],
+        valuesMatch: off === 0,
+        largestDifference: off === Infinity ? 'shape differs' : off,
+        ...(off === 0 ? {} : { wantedValues: want?.[1], recordedValues: got?.[1] }),
+      };
+    });
+    const bad = table.filter((row) => !row.labelMatches || !row.valuesMatch);
+    log(`History: ${steps.length} steps recorded, ${FILM.history.length} wanted; ${bad.length ? `${bad.length} DIFFER: ${bad.map((row) => `#${row.entry} ${row.recorded} (wanted ${row.wanted}, off by ${row.largestDifference})`).join('; ')}` : 'every step matches by label and values'}`);
+    if (unlabelled.length) log(`  writes no step made: ${JSON.stringify(unlabelled.map(([, fields]) => fields))}`);
+    historyCheck = { recordedSteps: steps.length, wantedSteps: FILM.history.length, stepsThatDiffer: bad.length, writesWithoutAStep: unlabelled.map(([, fields]) => fields), steps: table };
+  }
+  // How far each value is from the one wanted (0 for most; the crop and the curves are pointer drags).
+  const offBy = Object.fromEntries(Object.entries(FILM.expected).map(([path, want]) => [path, distance(leaves[path], want)]).filter(([, off]) => off !== 0));
+  writeFileSync(join(outDir, `recipe-readback${SUFFIX}.json`), JSON.stringify({ opening, end: leaves, differs, extra, ...(Object.keys(offBy).length ? { offBy } : {}), ...(historyCheck ? { history: historyCheck } : {}) }, null, 2) + '\n');
   await context.close();
   if (!keptProfile) rmSync(profile, { recursive: true, force: true });
 
@@ -890,12 +1139,14 @@ test('record the Reddit ad', async () => {
   ]);
   log(`${mp4}: ${probe(mp4).replace(/\n/g, ' | ')}`);
 
-  // Stills to look at without playing it: the first and last frames, and eight between; with the split
-  // ending, also the divider at its widest each way, the half-and-half hold and the last hold.
+  // Stills to look at without playing it: the first and last frames, and eight between (with the split
+  // ending, eight across the edit, up to the pointer's move to Split); with the split ending, also the
+  // divider at its widest each way, the half-and-half hold and the last hold.
   const stills = join(outDir, `frames${SUFFIX}`);
   rmSync(stills, { recursive: true, force: true });
   mkdirSync(stills, { recursive: true });
-  const times = [0, ...Array.from({ length: 8 }, (_, i) => ((i + 1) * total) / 9), total - 0.04].map((t, i) => ({ t, name: String(i).padStart(2, '0') }));
+  const spread = ENDING === 'split' ? filmTime(marks.find((mark) => mark.step === 'pointer to the Split button')!.at) : total;
+  const times = [0, ...Array.from({ length: 8 }, (_, i) => ((i + 1) * spread) / 9), total - 0.04].map((t, i) => ({ t, name: String(i).padStart(2, '0') }));
   if (ENDING === 'split') {
     const markAt = (step: string) => filmTime(marks.find((mark) => mark.step.startsWith(step))!.at);
     times.push(
@@ -909,7 +1160,7 @@ test('record the Reddit ad', async () => {
   log(`stills: ${readdirSync(stills).join(', ')}`);
 
   // A copy of the recorder beside the film, to record it again from there.
-  for (const name of ['reddit-ad.record.ts', 'reddit-ad.config.ts', 'reddit-ad-film.ts', `reddit-ad-${FILM.name}.ts`, 'screen-recording.ts']) copyFileSync(join(here, name), join(outDir, name));
+  for (const name of ['reddit-ad.record.ts', 'reddit-ad.config.ts', 'reddit-ad-film.ts', `reddit-ad-${FILM.name}.ts`, ...(FILM.dataFiles ?? []), 'screen-recording.ts']) copyFileSync(join(here, name), join(outDir, name));
   if (!process.env.REDDIT_AD_KEEP_FRAMES) rmSync(join(workDir, 'frames'), { recursive: true, force: true });
   log(`done: ${(statSync(mp4).size / 1024 / 1024).toFixed(2)} MB`);
   expect(existsSync(mp4)).toBe(true);
