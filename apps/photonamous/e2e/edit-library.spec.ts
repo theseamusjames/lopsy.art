@@ -144,6 +144,35 @@ test.describe('Split before and after', () => {
     expect(await page.evaluate(() => (Reflect.get(window, '__splitBeforeGone') as { count: number }).count)).toBe(0);
   });
 
+  // #2031: on a photo with edits the before side was rendered only once Split was pressed, a second or more later.
+  test('the before side of an edited photo is rendered ahead, so Split shows it at once', async ({ page }) => {
+    await openHarness(page);
+    await openGeneratedImage(page);
+    await waitForReady(page);
+    await setValue(page, 'Exposure', '2');
+    await setValue(page, 'Contrast', '40');
+    await setValue(page, 'Vibrance', '30');
+    const canvas = page.getByTestId('edit-canvas');
+    await expect(canvas).toHaveAttribute('data-before-ready', 'true', { timeout: 30_000 });
+
+    // Whether the before side was there in the very commit that drew the divider.
+    await page.evaluate(() => {
+      const seen: { withBefore: boolean | null } = { withBefore: null };
+      Reflect.set(window, '__splitFirstSeen', seen);
+      const observer = new MutationObserver(() => {
+        if (seen.withBefore !== null || !document.querySelector('[data-testid="split-divider"]')) return;
+        seen.withBefore = document.querySelector('[data-testid="split-before"]') !== null;
+        observer.disconnect();
+      });
+      observer.observe(document.body, { childList: true, subtree: true });
+    });
+    await page.getByRole('button', { name: 'Split' }).click();
+    await expect(page.getByTestId('split-divider')).toBeVisible();
+    expect(await page.evaluate(() => (Reflect.get(window, '__splitFirstSeen') as { withBefore: boolean | null }).withBefore)).toBe(true);
+    const before = page.getByTestId('split-before');
+    await expect.poll(() => before.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0)).toBe(true);
+  });
+
   test('shows the uncorrected photo left of a draggable divider, cropped like the edit', async ({ page }) => {
     await openHarness(page);
     await openGeneratedImage(page);

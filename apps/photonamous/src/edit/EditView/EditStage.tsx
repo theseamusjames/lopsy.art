@@ -235,14 +235,17 @@ export function EditStage() {
   const isSplitOn = session.compare.view.mode === 'split' && isReady && !isCropping;
   const isSplitHidden = !isSplitDrawn(session.compare.view);
   const splitBox = isSplitOn ? boxOf(snap.imageSize) : null;
+  // The box the split would have: its before side is rendered ahead at that size (#2031).
+  const beforeBox = isReady && !isCropping ? (splitBox ?? boxOf(snap.imageSize)) : null;
   const pixelRatio = typeof window === 'undefined' ? 1 : window.devicePixelRatio || 1;
-  const beforeSrc = useSplitBefore(
+  const { src: beforeSrc, isReady: isBeforeReady } = useSplitBefore(
     engine ? session.renderer : null,
     asset,
     version,
     saved,
-    splitBox ? Math.max(splitBox.width, splitBox.height) * pixelRatio : 0,
+    beforeBox ? Math.max(beforeBox.width, beforeBox.height) * pixelRatio : 0,
     `${photoKey}:${status.kind}`,
+    isSplitOn,
   );
 
   // ---- where each overlay is ---------------------------------------------------
@@ -320,6 +323,7 @@ export function EditStage() {
         aria-label={photoLabel}
         data-testid="edit-canvas"
         data-shown={isReady}
+        data-before-ready={isBeforeReady}
       />
       {isPreviewShown && (
         // A new element for each photo's preview: one whose src changes goes on showing the last picture until the next has loaded.

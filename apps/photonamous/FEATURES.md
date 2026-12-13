@@ -1030,7 +1030,10 @@ the newer version made.
   back to before on the left when the Edit view closes.
   The before side is rendered at the size it is shown; while zooming it
   keeps the render it has until the one at the new size is ready, so the
-  edit never shows through it.
+  edit never shows through it. On a photo with edits it is rendered
+  ahead, a moment after the photo opens or its framing changes, while
+  Split is off, so pressing Split shows it at once; a photo without edits
+  renders it when Split is pressed.
 - **Pixel readout**: the rendered colour under the pointer (R G B,
   0–255): the photo's, never the clipping warning's or a mask's red
   painted over it. It reads while the pointer hovers on the photo with no
