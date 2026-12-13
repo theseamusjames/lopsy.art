@@ -298,8 +298,7 @@ holds its 48 entries as read from his browser profile ([index, label, the
 paths each wrote]) and his Edit column's storage (stars, open tools, group),
 which the film starts with (`Film.editColumn`). The module turns each entry
 into one step by its own control and adds only what History does not
-record (the rail's groups, Color by hue's tabs, the left column). Three
-things that are new for it:
+record (the rail's groups, Color by hue's tabs). What is new for it:
 
 - **One drag, one History step.** A slider drag that lands a step off is
   corrected by moving the held pointer, not with the arrow keys (each key
@@ -310,12 +309,26 @@ things that are new for it:
   row (`history/<version id>`) back and compares it with the film's
   (`Film.history`), entry by entry, by label and values: the per-step table
   is in `recipe-readback.json`.
-- **The presets are in the left column**, the only place the Edit view
-  offers them, so the film opens it (its icon in the folded strip, outside
-  the frame) for Punchy, keeps it open through Whites, Highlights and the
-  profile, and folds it after Warm: for those steps the column is in the
-  frame and the stage narrower. The pointer reaches a preset along its own
-  row, since a preset under the pointer previews on the photo.
+- **His two presets are set by sliders.** The Edit view offers presets only
+  in the left column, which the frame leaves out, so by default Punchy is
+  its eight sliders (Light, then Color, then Detail) and Warm its three, one
+  History step each, and the left column stays folded: 57 steps, and each
+  preset's steps are checked to add up to the preset's entry.
+  `REDDIT_AD_STATUE_PRESETS=click` records them as he made them instead:
+  the left column opened for Punchy (its icon in the folded strip, outside
+  the frame) and folded after Warm, in the frame for those steps with the
+  stage narrower; its files are named `-presets`
+  (`statue-edit-4x3-presets.mp4`). A preset under the pointer previews on
+  the photo, so the pointer reaches one along its own row.
+- **No download notice.** The Edit view renders its previews, and the
+  split's before, on a hidden engine that loads the original and lets it go
+  after 20 s without a render; loading it again shows "Getting the
+  original" over the filmstrip, whose top edge rises into the frame. The
+  recorder lets the split's before render while it sets the divider, off
+  camera, so the original is loaded before the first frame, and rests 2.6 s
+  (long enough for the previews to render) whenever 10 s have passed since
+  the last rest; nothing on screen changes in a rest, so the film does not
+  show it. A download notice while recording is logged as a loading state.
 - **The Profile menu is the browser's own `<select>`**, whose list headless
   Chromium does not draw in the screencast: the pointer goes onto it and the
   menu shows the new name.

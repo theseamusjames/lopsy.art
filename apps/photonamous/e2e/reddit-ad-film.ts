@@ -27,13 +27,14 @@ export type Group = 'Starred' | 'Light' | 'Color' | 'Detail' | 'Finish';
  * `loose`: a try the session takes back later, so where the drag lands is
  * kept as it is, not finished with the keyboard. `entry`: the History
  * step it replays (a film that replays a History step for step), for the
- * timeline.
+ * timeline; `part`, when the step is one of several that make that entry
+ * ("Punchy 1 of 8": a preset set slider by slider).
  */
 export type Step =
   | { readonly kind: 'crop'; readonly entry?: number }
   | { readonly kind: 'group'; readonly group: Group }
   | { readonly kind: 'open' | 'fold'; readonly tool: string }
-  | { readonly kind: 'slide'; readonly tool: string; readonly label: string; readonly to: number; readonly via?: readonly number[]; readonly entry?: number }
+  | { readonly kind: 'slide'; readonly tool: string; readonly label: string; readonly to: number; readonly via?: readonly number[]; readonly entry?: number; readonly part?: string }
   | { readonly kind: 'tab'; readonly tool: string; readonly tab: string }
   | { readonly kind: 'pick'; readonly tool: string; readonly label: string; readonly hue: number; readonly saturation: number; readonly via?: Point; readonly loose?: boolean }
   /**
@@ -87,8 +88,10 @@ export interface Film {
    * had it; otherwise `stars` with every tool folded and Starred shown.
    */
   readonly editColumn?: Readonly<Record<string, string>>;
-  /** The History the session must leave, step for step: [label, the recipe paths it wrote]; read back and compared. */
-  readonly history?: readonly (readonly [string, Readonly<Record<string, unknown>>])[];
+  /** The History the session must leave, entry for entry; read back and compared (`HistoryEntry`). */
+  readonly history?: readonly HistoryEntry[];
+  /** Added to the names of the film's files after `-4x3` (`-presets`), for another way of recording the same edit. */
+  readonly variant?: string;
   /** Where the pointer rests at the start and the end, from the frame's bottom right corner; default the right column's foot. */
   readonly rest?: { readonly fromRight: number; readonly fromBottom: number };
   /** The curve and crop drags' times as a share of the recorder's own (default 1): below 1, quicker. */
@@ -96,6 +99,20 @@ export interface Film {
   /** Files beside the module the film reads, copied with the recorder. */
   readonly dataFiles?: readonly string[];
 }
+
+/**
+ * One entry of the History a film must leave: [label, the recipe paths it wrote], one step exactly; or one
+ * entry made in the film by several steps (a preset set slider by slider): each step one of `steps` (its
+ * label begins with the slider's, it writes `path` at `value` and otherwise only what `fields` holds), and
+ * all of them together write exactly `fields`, the entry's.
+ */
+export type HistoryEntry =
+  | readonly [string, Readonly<Record<string, unknown>>]
+  | {
+      readonly replaces: string;
+      readonly fields: Readonly<Record<string, unknown>>;
+      readonly steps: readonly { readonly label: string; readonly path: string; readonly value: unknown }[];
+    };
 
 const FILMS: Readonly<Record<string, Film>> = { oranges, cocktail, statue };
 

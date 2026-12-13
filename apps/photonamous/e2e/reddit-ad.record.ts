@@ -28,7 +28,7 @@ import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync,
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { AD_HEIGHT, AD_SCALE, AD_VIEWPORT, AD_WIDTH } from './reddit-ad.config';
-import { chosenFilm, type Ending, type Group, type Step } from './reddit-ad-film';
+import { chosenFilm, type Ending, type Group, type HistoryEntry, type Step } from './reddit-ad-film';
 import { hardwareGpuArgs } from './gpu-args';
 import { drawnPointerScript, ffmpeg, glide, type Point, type ScreenFrame, type Screencast, startScreencast } from './screen-recording';
 
@@ -59,6 +59,16 @@ const SPLIT_WIDEST = 0.96;
 const SPLIT_DWELL = 0.35;
 /** Added to the names of the files when the ending is not the film's own, so they sit beside its own film's. */
 const SUFFIX = ENDING === FILM.ending ? '' : `-${ENDING}`;
+/** Added after both: the film's own way of recording the edit, when it has more than one (`-presets`). */
+const VARIANT = FILM.variant ?? '';
+/**
+ * The longest the edit may go without resting long enough for the Edit view to render its previews (1.2 s
+ * unchanged). Those render on a hidden engine that lets the photo go after 20 s without a render, and loads
+ * the 87 MB original again for the next, under a "Getting the original" notice whose top edge rises into
+ * the frame from the filmstrip: a rest at least this often keeps the photo loaded there.
+ */
+const WARM_EVERY_MS = 10_000;
+const WARM_REST_MS = 2_600;
 
 /** Every tool of the Edit panel (edit-controls.ts PANEL_SECTIONS), so all start folded, in their groups and in Starred. */
 const SECTION_IDS = ['framing', 'perspective', 'tone', 'curves', 'whiteBalance', 'vibrance', 'colorByHue', 'bwMix', 'colorCurves', 'colorGrading', 'calibration', 'localContrast', 'sharpening', 'denoise', 'lens', 'defringe', 'vignette', 'grain'];
@@ -216,6 +226,61 @@ function distance(a: unknown, b: unknown): number {
   return Infinity;
 }
 
+/**
+ * The recorded History's steps against the film's entries, in order: a [label, fields] entry is one step,
+ * equal in both; a grouped entry (a preset set slider by slider) is its sliders' steps, each its slider's
+ * label and value (and nothing the entry does not hold), together exactly the entry's fields.
+ */
+function compareHistory(wanted: readonly HistoryEntry[], steps: readonly [string | null, Record<string, unknown>][]) {
+  const rows: Record<string, unknown>[] = [];
+  const groups: Record<string, unknown>[] = [];
+  let at = 0;
+  wanted.forEach((want, entry) => {
+    if (Array.isArray(want)) {
+      const [label, fields] = want as readonly [string, Readonly<Record<string, unknown>>];
+      const got = steps[at];
+      const off = got ? distance(got[1], fields) : Infinity;
+      rows.push({
+        step: at,
+        entry,
+        wanted: label,
+        recorded: got?.[0] ?? null,
+        labelMatches: got?.[0] === label,
+        valuesMatch: off === 0,
+        largestDifference: off === Infinity ? 'shape differs' : off,
+        ...(off === 0 ? {} : { wantedValues: fields, recordedValues: got?.[1] }),
+      });
+      at += 1;
+      return;
+    }
+    const group = want as Exclude<HistoryEntry, readonly unknown[]>;
+    const merged: Record<string, unknown> = {};
+    group.steps.forEach((slider, i) => {
+      const got = steps[at];
+      const fields = got?.[1] ?? {};
+      Object.assign(merged, fields);
+      const others = Object.keys(fields).filter((path) => path !== slider.path);
+      const valuesMatch = JSON.stringify(fields[slider.path]) === JSON.stringify(slider.value) && others.every((path) => JSON.stringify(fields[path]) === JSON.stringify(group.fields[path]));
+      rows.push({
+        step: at,
+        entry,
+        replaces: `${group.replaces} (${i + 1} of ${group.steps.length})`,
+        wanted: `${slider.label} ${JSON.stringify(slider.value)}`,
+        recorded: got?.[0] ?? null,
+        labelMatches: typeof got?.[0] === 'string' && got[0].startsWith(`${slider.label} `),
+        valuesMatch,
+        recordedValues: fields,
+      });
+      at += 1;
+    });
+    const off = distance(merged, group.fields);
+    groups.push({ entry, replaces: group.replaces, steps: group.steps.length, presetValues: group.fields, stepsTogether: merged, addsUp: off === 0 });
+  });
+  for (; at < steps.length; at++) rows.push({ step: at, entry: null, wanted: null, recorded: steps[at]![0], labelMatches: false, valuesMatch: false, recordedValues: steps[at]![1] });
+  const wantedSteps = wanted.reduce((sum, want) => sum + (Array.isArray(want) ? 1 : (want as Exclude<HistoryEntry, readonly unknown[]>).steps.length), 0);
+  return { rows, groups, wantedSteps };
+}
+
 /** The recipe's leaves, without the `recipe.` prefix. */
 function recipeLeaves(fields: Record<string, unknown>): Record<string, unknown> {
   return Object.fromEntries(Object.entries(fields).filter(([k]) => k.startsWith('recipe.')).map(([k, v]) => [k.slice('recipe.'.length), v]));
@@ -238,7 +303,7 @@ async function measureFrame(page: Page): Promise<{ x: number; y: number; width: 
 }
 
 function describe(step: Step): string {
-  const entry = 'entry' in step && step.entry !== undefined ? `#${step.entry} ` : '';
+  const entry = 'entry' in step && step.entry !== undefined ? `#${step.entry} ${'part' in step && step.part ? `(${step.part}) ` : ''}` : '';
   return entry + describeAction(step);
 }
 
@@ -948,12 +1013,14 @@ test('record the Reddit ad', async () => {
     const w = window as unknown as { __adBusy: string[] };
     w.__adBusy = [];
     new MutationObserver(() => {
-      for (const el of document.querySelectorAll('[data-testid*="loading"], [role="progressbar"], [aria-busy="true"]')) {
+      for (const el of document.querySelectorAll('[data-testid*="loading"], [role="progressbar"], [aria-busy="true"], [role="status"]')) {
         if (seen.has(el)) continue;
+        // A status says it is working only when it says the original is coming (the Edit view's download notice).
+        if (el.getAttribute('role') === 'status' && !/the original/.test(el.textContent ?? '')) continue;
         seen.add(el);
         w.__adBusy.push(`${new Date().toISOString().slice(11, 23)} ${el.getAttribute('data-testid') ?? el.getAttribute('role') ?? el.tagName}: ${(el.textContent ?? '').trim().slice(0, 60)}`);
       }
-    }).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['aria-busy', 'data-testid', 'role'] });
+    }).observe(document, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['aria-busy', 'data-testid', 'role'] });
   });
 
   await page.goto(`${ORIGIN}/playground?photo=${FILM.photo}`);
@@ -1003,6 +1070,11 @@ test('record the Reddit ad', async () => {
     await page.mouse.move(frame.x - 20, y);
     await page.mouse.up();
     await expect(divider).toHaveAttribute('aria-valuenow', '0');
+    // The before side rendered: the hidden engine the Edit view renders it (and its previews) on has loaded the
+    // original now, off camera, rather than with the first preview, under its download notice.
+    await expect(page.getByTestId('split-before')).toHaveCount(1, { timeout: 120_000 });
+    await expect(page.getByText(/the original/)).toHaveCount(0, { timeout: 120_000 });
+    log('the split\'s before is rendered: the original is loaded for the previews');
     await split.click();
     await expect(divider).toHaveCount(0);
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
@@ -1023,6 +1095,9 @@ test('record the Reddit ad', async () => {
   const started = Date.now();
   const marks: { readonly step: string; readonly at: number }[] = [];
   const busyBefore = await page.evaluate(() => (window as unknown as { __adBusy: string[] }).__adBusy.length);
+  // When the hidden engine last had the photo: the setup's split, then each rest (WARM_EVERY_MS).
+  let warmAt = Date.now();
+  let rests = 0;
   for (const step of FILM.steps) {
     if (step.kind === 'rest' && ENDING === 'split') {
       marks.push({ step: 'pointer to the Split button', at: Date.now() / 1000 });
@@ -1032,7 +1107,14 @@ test('record the Reddit ad', async () => {
       await director.run(step, restAt);
     }
     await director.quiet();
+    if (Date.now() - warmAt > WARM_EVERY_MS) {
+      // Nothing on screen changes while the previews render, so the film shows none of this wait.
+      await page.waitForTimeout(WARM_REST_MS);
+      warmAt = Date.now();
+      rests += 1;
+    }
   }
+  log(`rested ${rests} times for the previews`);
   /** From here the film plays at the session's own pace (the split ending): when, and the holds asked for. */
   let rampAt: number | null = null;
   const extraHolds: { readonly at: number; readonly seconds: number }[] = [];
@@ -1069,28 +1151,19 @@ test('record the Reddit ad', async () => {
     const recorded = await readHistory(page);
     const unlabelled = recorded.filter(([label]) => label === null);
     const steps = recorded.filter(([label]) => label !== null);
-    const table = Array.from({ length: Math.max(steps.length, FILM.history.length) }, (_, i) => {
-      const want = FILM.history![i];
-      const got = steps[i];
-      const off = want && got ? distance(got[1], want[1]) : Infinity;
-      return {
-        entry: i,
-        wanted: want?.[0] ?? null,
-        recorded: got?.[0] ?? null,
-        labelMatches: want?.[0] === got?.[0],
-        valuesMatch: off === 0,
-        largestDifference: off === Infinity ? 'shape differs' : off,
-        ...(off === 0 ? {} : { wantedValues: want?.[1], recordedValues: got?.[1] }),
-      };
-    });
-    const bad = table.filter((row) => !row.labelMatches || !row.valuesMatch);
-    log(`History: ${steps.length} steps recorded, ${FILM.history.length} wanted; ${bad.length ? `${bad.length} DIFFER: ${bad.map((row) => `#${row.entry} ${row.recorded} (wanted ${row.wanted}, off by ${row.largestDifference})`).join('; ')}` : 'every step matches by label and values'}`);
+    const { rows, groups, wantedSteps } = compareHistory(FILM.history, steps);
+    const bad = rows.filter((row) => !row['labelMatches'] || !row['valuesMatch']);
+    const short = groups.filter((group) => !group['addsUp']);
+    log(
+      `History: ${steps.length} steps recorded, ${wantedSteps} wanted; ${bad.length ? `${bad.length} DIFFER: ${bad.map((row) => `step ${row['step']} ${row['recorded']} (wanted ${row['wanted']})`).join('; ')}` : 'every step matches by label and values'}` +
+        (groups.length ? `; ${groups.length} entries made by several steps, ${short.length ? `${short.length} DO NOT ADD UP` : 'each adds up to its entry'}` : ''),
+    );
     if (unlabelled.length) log(`  writes no step made: ${JSON.stringify(unlabelled.map(([, fields]) => fields))}`);
-    historyCheck = { recordedSteps: steps.length, wantedSteps: FILM.history.length, stepsThatDiffer: bad.length, writesWithoutAStep: unlabelled.map(([, fields]) => fields), steps: table };
+    historyCheck = { recordedSteps: steps.length, wantedSteps, stepsThatDiffer: bad.length, writesWithoutAStep: unlabelled.map(([, fields]) => fields), ...(groups.length ? { entriesMadeBySeveralSteps: groups } : {}), steps: rows };
   }
   // How far each value is from the one wanted (0 for most; the crop and the curves are pointer drags).
   const offBy = Object.fromEntries(Object.entries(FILM.expected).map(([path, want]) => [path, distance(leaves[path], want)]).filter(([, off]) => off !== 0));
-  writeFileSync(join(outDir, `recipe-readback${SUFFIX}.json`), JSON.stringify({ opening, end: leaves, differs, extra, ...(Object.keys(offBy).length ? { offBy } : {}), ...(historyCheck ? { history: historyCheck } : {}) }, null, 2) + '\n');
+  writeFileSync(join(outDir, `recipe-readback${SUFFIX}${VARIANT}.json`), JSON.stringify({ opening, end: leaves, differs, extra, ...(Object.keys(offBy).length ? { offBy } : {}), ...(historyCheck ? { history: historyCheck } : {}) }, null, 2) + '\n');
   await context.close();
   if (!keptProfile) rmSync(profile, { recursive: true, force: true });
 
@@ -1119,13 +1192,13 @@ test('record the Reddit ad', async () => {
     frames.reduce((sum, frame, index) => (frame.at < at ? sum + shown[index]! : sum), 0) + extraHolds.filter((h) => h.at < at).reduce((sum, h) => sum + h.seconds, 0);
   const timeline = marks.map((mark) => `${filmTime(mark.at).toFixed(2).padStart(5)} s  ${mark.step}`);
   log(`timeline:\n  ${timeline.join('\n  ')}`);
-  writeFileSync(join(outDir, `timeline${SUFFIX}.txt`), timeline.join('\n') + '\n');
+  writeFileSync(join(outDir, `timeline${SUFFIX}${VARIANT}.txt`), timeline.join('\n') + '\n');
   const list = join(workDir, 'frames', 'frames.ffconcat');
   writeFileSync(list, concatList(frames, durations));
   // The frames are the window at AD_SCALE; the film is the measured part of it.
   const scale = AD_SCALE;
   const crop = `crop=${Math.round(frame.width * scale)}:${Math.round(frame.height * scale)}:${Math.round(frame.x * scale)}:${Math.round(frame.y * scale)}`;
-  const mp4 = join(outDir, `${FILM.name}-edit${SUFFIX}-4x3.mp4`);
+  const mp4 = join(outDir, `${FILM.name}-edit${SUFFIX}-4x3${VARIANT}.mp4`);
   // The hold ending's second is the last frame padded; the split ending's holds are in the list.
   const total = ENDING === 'hold' ? EDIT_SECONDS + HOLD_SECONDS : Math.round(durations.reduce((sum, each) => sum + each, 0) * FPS) / FPS;
   ffmpeg([
@@ -1142,7 +1215,7 @@ test('record the Reddit ad', async () => {
   // Stills to look at without playing it: the first and last frames, and eight between (with the split
   // ending, eight across the edit, up to the pointer's move to Split); with the split ending, also the
   // divider at its widest each way, the half-and-half hold and the last hold.
-  const stills = join(outDir, `frames${SUFFIX}`);
+  const stills = join(outDir, `frames${SUFFIX}${VARIANT}`);
   rmSync(stills, { recursive: true, force: true });
   mkdirSync(stills, { recursive: true });
   const spread = ENDING === 'split' ? filmTime(marks.find((mark) => mark.step === 'pointer to the Split button')!.at) : total;

@@ -6,18 +6,24 @@
  * Unlike the other two, the session is his History replayed step for step:
  * reddit-ad-statue-edit.json holds its 48 entries, read from the browser
  * profile he made the edit in, and each becomes one step here, in order, by
- * the control that makes it (a slider dragged, a preset or the profile
- * chosen, the crop drawn, a curve's point added, moved or taken away). His
- * tries are kept (Contrast to −65 and back by Punchy, Saturation to −37, a
- * point added and taken away). Between them come only what a hand does
- * that History does not record: the rail's groups, Color by hue's tabs, the
- * left column opened for the presets and folded after. The recorder reads
- * the History back and compares it with his, entry by entry.
+ * the control that makes it (a slider dragged, the profile chosen, the crop
+ * drawn, a curve's point added, moved or taken away). His tries are kept
+ * (Contrast to −65 and back, Saturation to −37, a point added and taken
+ * away). Between them come only what a hand does that History does not
+ * record: the rail's groups and Color by hue's tabs.
+ *
+ * His two presets (Punchy, Warm) are only in the left column, which the
+ * frame leaves out, so by default each is set slider by slider, one step a
+ * value (Punchy's eight, Warm's three), and the left column stays folded.
+ * `REDDIT_AD_STATUE_PRESETS=click` records them as he made them instead: the
+ * left column opened for Punchy, folded after Warm, its files named
+ * `-presets`. The recorder reads the History back and compares it with his,
+ * entry by entry (a preset's sliders together with the preset's entry).
  */
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { Crop, Film, Group, Step } from './reddit-ad-film';
+import type { Crop, Film, Group, HistoryEntry, Step } from './reddit-ad-film';
 import type { Point } from './screen-recording';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -84,9 +90,25 @@ function curveStep(before: readonly CurvePoint[], after: readonly CurvePoint[], 
 const GROUP_NAMES: Readonly<Record<string, Group>> = { starred: 'Starred', light: 'Light', color: 'Color', detail: 'Detail', finish: 'Finish' };
 const OPENING_GROUP = GROUP_NAMES[EDIT.editColumn['photonamous.edit-group'] ?? 'starred'] ?? 'Starred';
 
-/** The left column is open from his first preset to just after his second (the profile is chosen between). */
+/** How the presets are made: slider by slider (the default), or clicked in the left column as he did. */
+const PRESETS = process.env.REDDIT_AD_STATUE_PRESETS || 'sliders';
+if (PRESETS !== 'sliders' && PRESETS !== 'click') throw new Error(`REDDIT_AD_STATUE_PRESETS must be sliders or click, not ${PRESETS}`);
+const CLICK_PRESETS = PRESETS === 'click';
+
+/** Clicked: the left column is open from his first preset to just after his second (the profile is chosen between). */
 const PRESETS_OPEN_FROM = 4;
 const PRESETS_OPEN_TO = 8;
+
+/** The order the rail's groups come in, for a preset's sliders: Light, then Color, then Detail. */
+const GROUP_ORDER: readonly Group[] = ['Light', 'Color', 'Detail'];
+
+/** A preset's values as the sliders that set them, group by group in the rail's order; the white balance's mode is set by its sliders. */
+function presetSliders(fields: Fields): { path: string; value: number; slider: ReturnType<typeof sliderOf> }[] {
+  return Object.entries(fields)
+    .filter(([path]) => path !== 'whiteBalance.mode')
+    .map(([path, value]) => ({ path, value: value as number, slider: sliderOf(path) }))
+    .sort((a, b) => GROUP_ORDER.indexOf(a.slider.group) - GROUP_ORDER.indexOf(b.slider.group));
+}
 
 function buildSteps(): Step[] {
   const steps: Step[] = [];
@@ -99,10 +121,16 @@ function buildSteps(): Step[] {
     group = next;
   };
   for (const [entry, label, fields] of EDIT.entries) {
-    if (entry === PRESETS_OPEN_FROM) steps.push({ kind: 'presets', open: true });
+    if (CLICK_PRESETS && entry === PRESETS_OPEN_FROM) steps.push({ kind: 'presets', open: true });
     const paths = Object.keys(fields);
-    if (label.startsWith('Preset: ')) {
+    if (label.startsWith('Preset: ') && CLICK_PRESETS) {
       steps.push({ kind: 'preset', name: label.slice('Preset: '.length), entry });
+    } else if (label.startsWith('Preset: ')) {
+      const sliders = presetSliders(fields);
+      sliders.forEach(({ value, slider }, i) => {
+        toGroup(slider.group);
+        steps.push({ kind: 'slide', tool: slider.tool, label: slider.label, to: value, entry, part: `${label.slice('Preset: '.length)} ${i + 1} of ${sliders.length}` });
+      });
     } else if (label.startsWith('Profile: ')) {
       toGroup('Color');
       steps.push({ kind: 'profile', name: label.slice('Profile: '.length), entry });
@@ -125,10 +153,18 @@ function buildSteps(): Step[] {
       }
       steps.push({ kind: 'slide', tool: slider.tool, label: slider.label, to: fields[path] as number, entry });
     }
-    if (entry === PRESETS_OPEN_TO) steps.push({ kind: 'presets', open: false });
+    if (CLICK_PRESETS && entry === PRESETS_OPEN_TO) steps.push({ kind: 'presets', open: false });
   }
   steps.push({ kind: 'rest' });
   return steps;
+}
+
+/** The History the session must leave: his, with each preset set by sliders as its sliders' steps adding up to it. */
+function expectedHistory(): HistoryEntry[] {
+  return EDIT.entries.map(([, label, fields]): HistoryEntry => {
+    if (CLICK_PRESETS || !label.startsWith('Preset: ')) return [label, fields];
+    return { replaces: label, fields, steps: presetSliders(fields).map(({ path, value, slider }) => ({ label: slider.label, path, value })) };
+  });
 }
 
 export const statue: Film = {
@@ -137,15 +173,17 @@ export const statue: Film = {
   fileName: EDIT.photo.fileName,
   stars: JSON.parse(EDIT.editColumn['photonamous.edit-stars'] ?? '[]') as string[],
   crop: FINISHED['framing.crop'] as Crop,
-  // 48 steps in a little more than the cocktail's 8 s (about 15 s with the ending): the curves' small moves
-  // and the crop are dragged quicker than the recorder's own, so the sliders keep their share of the time.
-  seconds: 8.5,
+  // 48 steps (57 with the presets by sliders) in a little more than the cocktail's 8 s, about 15 s with the
+  // ending: the curves' small moves and the crop are dragged quicker than the recorder's own, so the sliders
+  // keep their share of the time.
+  seconds: CLICK_PRESETS ? 8.5 : 9,
   pace: { curve: 0.5, crop: 0.6 },
   ending: 'split',
   steps: buildSteps(),
   expected: FINISHED,
   editColumn: EDIT.editColumn,
-  history: EDIT.entries.map(([, label, fields]) => [label, fields] as const),
+  history: expectedHistory(),
+  variant: CLICK_PRESETS ? '-presets' : '',
   // On the zoom bar's empty middle, between Full and the eye: the column is full of his open tools.
   rest: { fromRight: 520, fromBottom: 18 },
   dataFiles: [DATA],
