@@ -99,13 +99,15 @@ The four jitters are **not implemented the same way**, and the difference shows 
 - **Symmetry**: horizontal, vertical, or both
 - Pixel-perfect Bresenham lines (no anti-aliasing)
 - **Shift+click**: draws a straight pixel-perfect line from the previous stroke endpoint
-- **Paints the pixel under the pointer**: a press anywhere inside a document pixel paints that pixel, as the Magic Wand, Paint Bucket and Eyedropper sample it, rather than rounding to the nearest pixel corner
+- **Paints the pixel under the pointer**: a press anywhere inside a document pixel paints that pixel, as the Magic Wand, Paint Bucket and Eyedropper sample it, rather than rounding to the nearest pixel corner. Its square cursor outlines exactly the block of pixels the next press fills.
+- **Hold Option (Alt)** to pick a colour with the Eyedropper; releasing it returns to the Pencil (see [Eyedropper](#eyedropper)).
 
 ### Eraser
 - **Size**: 1 - 200 px (default 10; base range, auto-scaled by document size)
 - **Opacity**: 1 - 100% (default 100)
 - **Hardness**: fixed internal soft falloff (0.8) — there is no user-facing hardness control; the options bar exposes only Size and Opacity
 - **Shift+click**: erases a straight line from the previous stroke endpoint
+- **Erases on the pixel grid**: an odd Size is centred on the pixel under the pointer and an even one on the pixel corner nearest it, so the dab covers whole pixels; a 1 px eraser removes exactly the pixel under the pointer. Its ring is drawn at the same centre.
 
 **The eraser is a separate dab engine, not the brush running in a subtract mode.** The brush's dab is *procedural* — `circleStamp` in `brush_dab_header.wgsl` computes the falloff analytically per fragment from `u_hardness`. The eraser instead rasterizes a stamp on the **CPU** (`lopsy_core::brush::generate_brush_stamp`, called with `size.ceil()` and the fixed hardness 0.8), quantizes it to 8-bit, uploads it as an RGBA8 texture once per batch, and `eraser_dab.wgsl` samples that bitmap through `u_stampTex` with LINEAR filtering. The two falloff curves do agree where they overlap — both are `1 − smoothstep((t − hardness) / (1 − hardness))` — but the shader multiplies in a 1 px anti-aliased rim (`edge = 1 − smoothstep(radius − 1, radius, dist)`) that the CPU stamp has no equivalent of, and the CPU stamp truncates rather than rounds on the way to `u8`.
 
@@ -1040,6 +1042,8 @@ Paste takes one of two routes depending on where the image came from.
 
 ### Eyedropper
 - Click (or click-drag) to set the foreground color from the composited pixel under the cursor — samples the on-screen result, not just the active layer.
+- **Cursor: a loupe.** The system pointer is hidden and a circle about 75 px across follows the pointer, with a black dot on the pixel a click picks. Its left half is that pixel's colour; its right half shows the pixels round the dot zoomed to 8 screen px each, with a pixel grid. The pixels come from an 11 × 11 read of the composite (`sampleRegionLater`, answered later on WebGL so it never stalls the GPU), one read at a time as the pointer moves; transparent pixels show over the checkerboard.
+- **Hold Option (Alt) with the Brush or Pencil** for a quick colour swap: the Eyedropper is selected while the key is held and the tool comes back on release (or when the window loses focus). Not mid-stroke, and not if another tool was chosen while the key was down.
 - **Sample size**: point, 3×3, and 5×5 area-averaging modes are implemented in the sampling logic, but the live canvas eyedropper currently always samples a single pixel — there is no options-bar control to switch sample size yet.
 - In **Lab** documents the sample is decoded to sRGB *before* averaging, since the Lab transform is non-linear and averaging encoded values would not match what is under the cursor. The picked value lands in the foreground swatch **as sampled** — it is not snapped to the mode there — but the paint tools constrain it on the way to the texture, so eyedropping a stray color in a Grayscale or Indexed document still paints a legal one with them. Edit → Fill and Stroke Path are the exceptions (see Color Modes).
 
@@ -1244,7 +1248,7 @@ The shadow is **knocked out beneath the silhouette (the layer plus any outside/c
 Defaults: disabled, pale yellow (255, 255, 100) at full alpha, size 10, spread 0, opacity 0.75.
 
 - **Color**: RGB from the swatch; stored alpha multiplies into the result.
-- **Size**: 0 – document-scaled maximum (base 100 px), drag capped at 200 px. Drives the Gaussian blur radius `ceil(size)`, **clamped to 63 px** like the shadow. Below radius 2 the blur is skipped entirely and the glow is a single pass.
+- **Size**: 0 – document-scaled maximum (base 100 px), drag capped at 200 px. Drives the Gaussian blur radius `ceil(size)`, **clamped to 63 px** like the shadow. Below radius 2 the blur is skipped entirely and the glow is a single pass: a one-pixel rim (see [Inner Glow](#inner-glow)).
 - **Spread**: same range, and the same spread curve as the shadow (`alpha^(1 − spread/100)`, faded in over the lowest 2% of alpha), not a radius. A small shape at high Spread therefore gets a round halo that fades out, not one that fills the blur's square support.
 - **Opacity**: 0 – 100% in the UI, stored 0 – 1.
 
@@ -1254,6 +1258,8 @@ The blurred silhouette is masked by the inverse of the silhouette's alpha — th
 
 ### Inner Glow
 Same controls, ranges, and defaults as Outer Glow — the two share one form and one shader, distinguished by a mode flag. The *inverted* layer alpha is blurred and then masked **by** the layer's alpha, so the glow reads inward from the edges.
+
+**Size 1 or less is a one-pixel rim, unblurred** (both glows): at radius 1 the blur's sigma (radius / 3) would leave about 1 % at the edge, so instead the inner glow covers the layer's pixels that have a less-covered neighbour, and the outer glow the pixels outside with a more-covered one, at Size's share (Size 1 is full strength, Size 0 nothing). Spread still applies.
 
 ### Stroke (Outline)
 Defaults: disabled, black at full alpha, width 2, position `outside`.
@@ -2359,10 +2365,13 @@ The system cursor over the canvas area is one CSS class on the canvas container,
 6. **Otherwise, by tool**:
    - **Move** — `move`. **Text** — `text` (I-beam), over text layers and empty canvas alike.
    - **Brush, Pencil, Eraser, Clone Stamp, Healing Brush, Dodge / Burn, Sponge** — hidden (`cursor: none`), with a size ring drawn on the overlay instead.
-   - **Every other tool** — `crosshair`: both marquees, Lasso, Magnetic Lasso, Magic Wand, Quick Selection, Fill, Gradient, Eyedropper, Shape, Crop, Path, Smudge and Spray. Smudge, Spray and Quick Selection have a Size but draw no ring, and the Magnetic Lasso draws nothing for its Width.
+   - **Eyedropper** — hidden, with its loupe drawn on the overlay above everything, rulers included (see [Eyedropper](#eyedropper)).
+   - **Every other tool** — `crosshair`: both marquees, Lasso, Magnetic Lasso, Magic Wand, Quick Selection, Fill, Gradient, Shape, Crop, Path, Smudge and Spray. Smudge, Spray and Quick Selection have a Size but draw no ring, and the Magnetic Lasso draws nothing for its Width.
 
 **The size ring** (`renderBrushCursor`):
-- **Diameter** is the tool's Size in document px, so it scales with zoom. Dodge / Burn reads the Brush's Size, which is the field its Size slider sets. The ring is a dark 1.5 px stroke under a light 0.75 px one (screen px), so it reads over light and dark pixels.
+- **Diameter** is the tool's Size in document px, so it scales with zoom. Dodge / Burn reads the Brush's Size, which is the field its Size slider sets.
+- **Tone**: the ring follows the pixels under it. The cursor reads an 11 × 11 square of the composite round the pointer as it moves (not during a stroke, which keeps the tone it started with); where their mean luminance (over the checkerboard for transparent pixels) is above one half, the ring is a black 1.25 px line on a light 3 px halo, and otherwise a white line on a dark halo, so a mid-tone such as #8fa37e still shows it. Until the first read answers it is the old dark 1.5 px stroke under a light 0.75 px one. The crosshair and a custom tip's outline take the same colours.
+- **Pencil and Eraser** draw it on the pixel grid: round the pixels the next press covers, not round the pixel corner nearest the pointer.
 - **Shape**: a circle for every ring tool except the **Pencil, which draws a square** to match its hard-edged square dab. **Only the Brush's ring follows the tip**: with a custom tip it traces the tip's outline (texels above alpha 30 / 255, longest side scaled to Size), rotated by the Angle. The other six always get the plain shape, so a rotated star tip still shows a plain circle under, say, the Eraser.
 - **Small sizes**: when the ring would be under **4 screen px** across, a 10 px white-and-black crosshair replaces it. The Pencil's default 1 px Size therefore shows the crosshair below 400 % zoom.
 - **It shows Size only** — not hardness, scatter or symmetry copies.
@@ -3005,6 +3014,7 @@ The only surface that edits the foreground and background colors directly — th
 - **Swap** sits beside the stack as an icon button (`ArrowUpDown`, labelled *Swap Colors (X)*). **There is no reset button** — restoring black/white is keyboard-only, via `D`. `D` also returns both alphas to 100 %; `X` carries each color's alpha with it, and the panel's active swatch stays the same slot.
 - **Every swatch in the panel is a real `<button>`** named `Foreground color: rgb(r, g, b)`, `Background color: rgb(r, g, b)` or, for a recent swatch, `Color: rgb(r, g, b)`, painted over an 8px conic-gradient checkerboard so partial alpha reads visually. The label reports RGB only; alpha is not announced.
 - The active swatch is what the picker, the hex field, and the sliders all read and write — the panel has a single editing target rather than separate controls per swatch.
+- **The hex field applies six digits as they arrive**: typed or pasted, with or without `#` (the `#` and any whitespace are dropped, then the text is cut to six characters), the colour changes as soon as the field holds six hex digits. Enter or blur also accepts three digits; anything else reverts to the active colour.
 
 ### Color Picker (shared component)
 

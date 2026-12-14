@@ -2,6 +2,9 @@ import { useEditorStore } from '../editor-store';
 import { useUIStore } from '../ui-store';
 import { useToolSettingsStore } from '../tool-settings-store';
 import { getBrushCursorInfo } from '../useCanvasCursor';
+import { pixelGridCursorCenter } from '../../tools/pixel-grid';
+import { cursorToneFor } from '../cursor-sample/cursor-tone';
+import { renderEyedropperLoupe } from './render-eyedropper-loupe';
 import { getEngine } from '../../engine-wasm/engine-state';
 import { renderGrid, renderPixelGrid, renderRulers } from './render-grid';
 import { DEFAULT_DPI } from './ruler-units';
@@ -210,7 +213,11 @@ export function renderOverlayFrame(overlayCanvas: HTMLCanvasElement, antPhase: n
       overlayCtx, cursorPosition, size, viewport, doc.width, doc.height, screenW, screenH,
     );
     if (!showedPreview) {
-      renderBrushCursor(overlayCtx, cursorPosition, size, viewport.zoom, brushCursorInfo.shape, brushCursorInfo.tip, brushCursorInfo.angle);
+      // The pencil and eraser paint on the pixel grid (#2034): their cursor
+      // outlines the pixels the next dab covers.
+      const cursorCenter = pixelGridCursorCenter(activeTool, size, cursorPosition, uiState.cursorPixel);
+      const tone = uiState.cursorSample ? cursorToneFor(uiState.cursorSample) : null;
+      renderBrushCursor(overlayCtx, cursorCenter, size, viewport.zoom, brushCursorInfo.shape, brushCursorInfo.tip, brushCursorInfo.angle, tone);
     }
   }
 
@@ -246,5 +253,14 @@ export function renderOverlayFrame(overlayCanvas: HTMLCanvasElement, antPhase: n
     // Drawn with the rulers whether or not guides are shown: it is the only
     // way to reach the guide color, which also colors the rulers' cursor lines.
     renderGuideColorSwatch(overlayCtx, guideColor);
+  }
+
+  // Over everything, rulers included: it is the pointer.
+  if (activeTool === 'eyedropper' && cursorOnCanvas && !rulerHover) {
+    const pixel = uiState.cursorPixel;
+    renderEyedropperLoupe(overlayCtx, {
+      x: (pixel.x + 0.5 - doc.width / 2) * viewport.zoom + viewport.panX + screenW / 2,
+      y: (pixel.y + 0.5 - doc.height / 2) * viewport.zoom + viewport.panY + screenH / 2,
+    }, uiState.cursorSample);
   }
 }

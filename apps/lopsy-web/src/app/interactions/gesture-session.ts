@@ -13,6 +13,7 @@ import { brushDabBatchSymmetric } from './symmetric-dabs';
 import { isSymmetryOn } from '../../tools/symmetry';
 import { forgetLayerAlphaSelection } from './layer-alpha-selection';
 import { useToolSettingsStore } from '../tool-settings-store';
+import { eraserDabCenter } from '../../tools/pixel-grid';
 
 import { clearJsPixelData } from '../store/clear-js-pixel-data';
 import { deferCacheLayerSnapshot } from '../store/history-slice';
@@ -173,6 +174,19 @@ export function attachGestureSession(): () => void {
   return registerFloatSession(session.floatingSelectionRef, session.persistentTransformRef);
 }
 
+/**
+ * The Eraser erases whole pixels: its position moves from the pixel corner
+ * nearest the pointer to where its dab covers the pixel under it (#2034).
+ * Every other tool keeps the rounded position (the Pencil snaps to the
+ * pixel under the pointer in its own handlers).
+ */
+function toolCanvasPos(tool: string | null, canvasPos: Point, e: ToolEvent, env: GestureEnvironment): Point {
+  if (tool !== 'eraser') return canvasPos;
+  const pixel = env.toPixel(e.clientX, e.clientY);
+  if (!pixel) return canvasPos;
+  return eraserDabCenter(useToolSettingsStore.getState().settings.eraser.size, canvasPos, pixel);
+}
+
 function buildContext(
   e: ToolEvent, canvasPos: Point, layerPos: Point, activeLayerId: string, activeLayer: Layer, env: GestureEnvironment,
 ): InteractionContext {
@@ -214,8 +228,9 @@ export function gestureDown(e: ToolEvent, env: GestureEnvironment): void {
   const shapeOutput = useToolSettingsStore.getState().settings.shape.output;
   if (toolWritesRasterPixels(activeTool, { shapeOutput }) && !guardPixelWrite(activeLayer)) return;
 
-  const canvasPos = env.toCanvas(e.clientX, e.clientY);
-  if (!canvasPos) return;
+  const cornerPos = env.toCanvas(e.clientX, e.clientY);
+  if (!cornerPos) return;
+  const canvasPos = toolCanvasPos(activeTool, cornerPos, e, env);
 
   // Ctrl stands in for Cmd on Windows/Linux, where metaKey is the Super key.
   if (e.metaKey || e.ctrlKey) {
@@ -386,8 +401,9 @@ export function gestureMove(e: ToolEvent, env: GestureEnvironment): void {
   const state = session.stateRef.current;
   if (!state.drawing || !state.layerId) return;
 
-  const canvasPos = env.toCanvas(e.clientX, e.clientY);
-  if (!canvasPos) return;
+  const cornerPos = env.toCanvas(e.clientX, e.clientY);
+  if (!cornerPos) return;
+  const canvasPos = toolCanvasPos(state.tool, cornerPos, e, env);
 
   const layerLocalPos: Point = {
     x: canvasPos.x - state.layerStartX,
@@ -617,7 +633,7 @@ export function gestureUp(e: ToolEvent, env: GestureEnvironment): void {
     return;
   }
 
-  const canvasPos = env.toCanvas(e.clientX, e.clientY) ?? { x: 0, y: 0 };
+  const canvasPos = toolCanvasPos(state.tool, env.toCanvas(e.clientX, e.clientY) ?? { x: 0, y: 0 }, e, env);
   const layerLocalPos: Point = {
     x: canvasPos.x - state.layerStartX,
     y: canvasPos.y - state.layerStartY,

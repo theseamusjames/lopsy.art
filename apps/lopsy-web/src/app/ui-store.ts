@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import type { CursorSample } from './cursor-sample/cursor-tone';
 import type { RulerUnit } from './rendering/ruler-units';
 import type { Color, Point, Rect, ToolId } from '../types';
 import type { TransformHandle, TransformMode, TransformState } from '../tools/transform/transform';
@@ -242,6 +243,10 @@ interface UIState {
   showReferenceModal: boolean;
   visiblePanels: Set<string>;
   cursorPosition: Point;
+  /** The pixel under the pointer; `cursorPosition` is the nearest pixel corner. */
+  cursorPixel: Point;
+  /** The pixels read round the pointer for the cursors (cursor-sample/), or null before the first read. */
+  cursorSample: CursorSample | null;
   cursorOnCanvas: boolean;
   gradientPreview: { start: Point; end: Point } | null;
   /**
@@ -259,7 +264,8 @@ interface UIState {
    * layer-local coords (matches `lastPaintPoint.point`).
    */
   paintLinePreview: { start: Point; end: Point; snapped: boolean } | null;
-  setCursorPosition: (pos: Point) => void;
+  setCursorPosition: (pos: Point, pixel?: Point) => void;
+  setCursorSample: (sample: CursorSample | null) => void;
   setCursorOnCanvas: (onCanvas: boolean) => void;
   setLastPaintPoint: (p: { point: Point; layerId: string } | null) => void;
   setPaintLinePreview: (preview: { start: Point; end: Point; snapped: boolean } | null) => void;
@@ -422,6 +428,8 @@ export const useUIStore = create<UIState>((set, get) => ({
       : ['color', 'info', 'layers', 'channels'],
   ),
   cursorPosition: { x: 0, y: 0 },
+  cursorPixel: { x: 0, y: 0 },
+  cursorSample: null,
   cursorOnCanvas: false,
   adjustments: { ...DEFAULT_ADJUSTMENTS },
   adjustmentsEnabled: true,
@@ -430,7 +438,11 @@ export const useUIStore = create<UIState>((set, get) => ({
   gradientPreview: null,
   lastPaintPoint: null,
   paintLinePreview: null,
-  setCursorPosition: (pos) => set({ cursorPosition: pos }),
+  setCursorSample: (sample) => set({ cursorSample: sample }),
+  setCursorPosition: (pos, pixel) => set({
+    cursorPosition: pos,
+    cursorPixel: pixel ?? { x: Math.floor(pos.x), y: Math.floor(pos.y) },
+  }),
   setCursorOnCanvas: (onCanvas) => set({ cursorOnCanvas: onCanvas }),
   setLastPaintPoint: (p) => set({ lastPaintPoint: p, paintLinePreview: null }),
   setPaintLinePreview: (preview) => set({ paintLinePreview: preview }),

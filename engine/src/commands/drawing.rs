@@ -96,6 +96,61 @@ pub fn sample_color(engine: &mut EngineInner, x: f64, y: f64, sample_size: u32) 
         .map(move |pixels| average_sample(pixels, doc_color_mode))
 }
 
+/// The largest side `sample_region` reads.
+pub const MAX_REGION_SIZE: u32 = 33;
+
+/// The composited pixels of the `size` square (1 to `MAX_REGION_SIZE`)
+/// centred on document pixel (`x`, `y`), as `sample_color` reads them but
+/// one by one: `size × size` RGBA, 8-bit sRGB, row by row from the top,
+/// transparent where the square leaves the document. The Eyedropper's loupe
+/// and the brush cursor's tone read it.
+pub fn sample_region(engine: &mut EngineInner, x: f64, y: f64, size: u32) -> Read<Vec<u8>> {
+    crate::document::compositor::want_rendered(engine);
+    let size = size.clamp(1, MAX_REGION_SIZE);
+    let at = |v: f64| v.clamp(-1.0e7, 1.0e7) as i32;
+    let half = (size / 2) as i32;
+    let doc_color_mode = engine.doc_color_mode;
+    let square = lopsy_core::geometry::Rect::new(at(x) - half, at(y) - half, size, size);
+    let doc = lopsy_core::geometry::Rect::new(0, 0, engine.doc_width, engine.doc_height);
+    let empty = vec![0u8; (size * size * 4) as usize];
+    let Some(rect) = square.intersect(&doc) else {
+        return Read::ready(Ok(empty));
+    };
+    let source = match crate::document::compositor::statistics_image(engine, Some(rect)) {
+        Some(rendered) => rendered,
+        None if engine.develop.working_space.is_some() => return Read::failed("The rendered image could not be drawn for the readout".to_string()),
+        None => engine.composite_texture,
+    };
+    engine
+        .gpu()
+        .read_rgba(source, rect.x, rect.y, rect.width, rect.height)
+        .map(move |mut pixels| {
+            crate::document::compositor::decode_native_color_mode(doc_color_mode, &mut pixels);
+            place_in_square(&pixels, rect, square, empty)
+        })
+}
+
+/// `pixels` (the `rect` part of `square`) copied into `out`, `square`'s
+/// pixels row by row.
+fn place_in_square(
+    pixels: &[u8],
+    rect: lopsy_core::geometry::Rect,
+    square: lopsy_core::geometry::Rect,
+    mut out: Vec<u8>,
+) -> Vec<u8> {
+    let row_bytes = rect.width as usize * 4;
+    let dx = (rect.x - square.x) as usize;
+    let dy = (rect.y - square.y) as usize;
+    for row in 0..rect.height as usize {
+        let src = row * row_bytes;
+        let dst = ((dy + row) * square.width as usize + dx) * 4;
+        if let (Some(from), Some(to)) = (pixels.get(src..src + row_bytes), out.get_mut(dst..dst + row_bytes)) {
+            to.copy_from_slice(from);
+        }
+    }
+    out
+}
+
 fn average_sample(mut pixels: Vec<u8>, doc_color_mode: u32) -> Vec<u8> {
     // Decode before averaging: the transform out of a native mode is
     // non-linear, so averaging encoded values would not match what the
@@ -179,3 +234,21 @@ pub fn upload_path_texture(
     let _ = layer_manager::upload_pixels(&mut *engine, layer_id, data, width, height, 0, 0);
 }
 
+#[cfg(test)]
+mod tests {
+    use super::place_in_square;
+    use lopsy_core::geometry::Rect;
+
+    #[test]
+    fn a_square_past_the_document_corner_keeps_its_pixels_in_place() {
+        // A 3 × 3 square centred on (0, 0): only its bottom-right 2 × 2 is
+        // inside the document.
+        let square = Rect::new(-1, -1, 3, 3);
+        let rect = Rect::new(0, 0, 2, 2);
+        let pixels: Vec<u8> = (1..=4).flat_map(|v| [v, v, v, 255]).collect();
+        let out = place_in_square(&pixels, rect, square, vec![0; 36]);
+        let reds: Vec<u8> = out.chunks(4).map(|p| p[0]).collect();
+        assert_eq!(reds, vec![0, 0, 0, 0, 1, 2, 0, 3, 4]);
+        assert_eq!(out[3], 0, "outside the document is transparent");
+    }
+}

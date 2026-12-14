@@ -86,6 +86,19 @@ deferred_readback_export! {
     }
 }
 
+deferred_readback_export! {
+    /// The composited pixels of the `size × size` square (1 to 33) centred
+    /// on document pixel (`x`, `y`): RGBA, 8-bit sRGB, row by row from the
+    /// top, read as `sampleColor` reads them, transparent outside the
+    /// document. Answered later on WebGL, so the cursors that read it while
+    /// the pointer moves never block on the GPU. Changes nothing in the
+    /// document: wrap with `'any-time'`.
+    #[wasm_bindgen(js_name = "sampleRegionLater")]
+    pub fn sample_region_later(engine, x: f64, y: f64, size: u32) -> Vec<u8> {
+        read(lopsy_engine::commands::drawing::sample_region(engine, x, y, size))
+    }
+}
+
 #[wasm_bindgen(js_name = "saveShapePreview")]
 pub fn save_shape_preview(engine: &mut Engine, layer_id: &str) {
     lopsy_engine::commands::drawing::save_shape_preview(&mut engine.inner, layer_id)
