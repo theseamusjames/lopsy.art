@@ -33,3 +33,12 @@ export function parseHexInput(text: string): Rgb | null {
 export function formatHexInput(color: Color): string {
   return rgbToHex6(color).slice(1).toUpperCase();
 }
+
+/**
+ * What the hex field keeps of typed or pasted text: a pasted `#8fa37e` (or
+ * one with a trailing newline) must not lose its last digit to the field's
+ * six-character width, so the `#` and whitespace go before the cap.
+ */
+export function cleanHexText(text: string): string {
+  return text.replace(/[#\s]/g, '').slice(0, 6);
+}

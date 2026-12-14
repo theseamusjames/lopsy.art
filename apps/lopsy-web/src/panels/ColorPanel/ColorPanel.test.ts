@@ -36,4 +36,42 @@ describe('ColorPanel', () => {
     expect(names.filter((n) => /^Foreground color: rgb\(\d+, \d+, \d+\)$/.test(n))).toHaveLength(1);
     expect(names.filter((n) => /^Background color: rgb\(\d+, \d+, \d+\)$/.test(n))).toHaveLength(1);
   });
+
+  // #2033: pasting '#8fa37e' and pressing Enter switched back to the old
+  // colour (the field's six-character cap cut the last digit), and six typed
+  // digits did nothing until Enter.
+  it('applies a six-digit hex as soon as it is typed or pasted, with or without #', async () => {
+    const [{ act, createElement }, { createRoot }, { ColorPanel }] = mods;
+    const { useToolSettingsStore } = await import('../../app/tool-settings-store');
+    act(() => useToolSettingsStore.getState().setForegroundColor({ r: 0, g: 0, b: 0, a: 1 }));
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+    act(() => root!.render(createElement(ColorPanel)));
+    const field = container.querySelector<HTMLInputElement>('input[aria-label="Hex color value"]')!;
+    expect(field.maxLength).toBe(-1);
+
+    const setText = (text: string): void => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+      act(() => {
+        setter.call(field, text);
+        field.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+    };
+    const fg = () => {
+      const { r, g, b } = useToolSettingsStore.getState().foregroundColor;
+      return { r, g, b };
+    };
+
+    setText('#8fa37e');
+    expect(fg()).toEqual({ r: 0x8f, g: 0xa3, b: 0x7e });
+    expect(field.value).toBe('8fa37e');
+    act(() => field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })));
+    expect(fg()).toEqual({ r: 0x8f, g: 0xa3, b: 0x7e });
+
+    setText('12');
+    expect(fg()).toEqual({ r: 0x8f, g: 0xa3, b: 0x7e });
+    setText('123456');
+    expect(fg()).toEqual({ r: 0x12, g: 0x34, b: 0x56 });
+  });
 });

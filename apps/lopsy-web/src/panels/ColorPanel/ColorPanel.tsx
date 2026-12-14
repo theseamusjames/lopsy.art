@@ -4,7 +4,8 @@ import { ColorSwatch } from '../../components/ColorSwatch/ColorSwatch';
 import { ColorPicker } from '../../components/ColorPicker/ColorPicker';
 import { Slider } from '@lopsy/ui/Slider';
 import { IconButton } from '@lopsy/ui/IconButton';
-import { rgbToHex6, hexToRgb } from '../../utils/color';
+import { rgbToHex6 } from '../../utils/color';
+import { cleanHexText, parseHexInput } from '../../components/ColorPicker/hex-input';
 import { useToolSettingsStore } from '../../app/tool-settings-store';
 import { useEditorStore } from '../../app/editor-store';
 import { convertColorToDocMode } from '../../utils/color-mode';
@@ -15,10 +16,6 @@ import styles from './ColorPanel.module.css';
 /** Hex string without # prefix for the text input field. */
 function colorToHex(c: Color): string {
   return rgbToHex6(c).slice(1);
-}
-
-function hexToColor(hex: string): Color | null {
-  return hexToRgb(hex);
 }
 
 export function ColorPanel() {
@@ -54,8 +51,19 @@ export function ColorPanel() {
     setHexInput(colorToHex(activeColor));
   }, [activeColor]);
 
+  const handleHexChange = useCallback(
+    (e: React.ChangeEvent<HTMLInputElement>) => {
+      const text = cleanHexText(e.target.value);
+      setHexInput(text);
+      if (text.length !== 6) return;
+      const parsed = parseHexInput(text);
+      if (parsed) onActiveChange({ ...parsed, a: activeColor.a });
+    },
+    [activeColor.a, onActiveChange],
+  );
+
   const handleHexBlur = useCallback(() => {
-    const parsed = hexToColor(hexInput);
+    const parsed = parseHexInput(hexInput);
     if (parsed) {
       onActiveChange({ ...parsed, a: activeColor.a });
     } else {
@@ -161,10 +169,11 @@ export function ColorPanel() {
         <input
           className={styles.hexInput}
           value={hexInput}
-          onChange={(e) => setHexInput(e.target.value)}
+          onChange={handleHexChange}
           onBlur={handleHexBlur}
           onKeyDown={handleHexKeyDown}
-          maxLength={6}
+          spellCheck={false}
+          autoComplete="off"
           aria-label="Hex color value"
         />
       </div>
