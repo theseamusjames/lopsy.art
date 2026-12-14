@@ -62,6 +62,21 @@ const SUFFIX = ENDING === FILM.ending ? '' : `-${ENDING}`;
 /** Added after both: the film's own way of recording the edit, when it has more than one (`-presets`). */
 const VARIANT = FILM.variant ?? '';
 /**
+ * Whether the split ending begins by folding the Edit column (its button at the foot of the rail), so the
+ * photo takes most of the frame: REDDIT_AD_FOLD_COLUMN (1 or 0), else the film's own (`Film.foldColumn`).
+ * Only with the split ending. A take that differs from the film's own is named with it (`-column-open`).
+ */
+const FOLD = ((): boolean => {
+  const asked = process.env.REDDIT_AD_FOLD_COLUMN;
+  if (asked === undefined || asked === '') return ENDING === 'split' && (FILM.foldColumn ?? false);
+  if (asked !== '1' && asked !== '0') throw new Error(`REDDIT_AD_FOLD_COLUMN must be 1 or 0, not ${asked}`);
+  if (asked === '1' && ENDING !== 'split') throw new Error('REDDIT_AD_FOLD_COLUMN folds the column before the split ending; the hold ending has none');
+  return asked === '1';
+})();
+const FOLD_SUFFIX = ENDING !== 'split' || FOLD === (FILM.foldColumn ?? false) ? '' : FOLD ? '-column-folded' : '-column-open';
+/** How long the film holds the larger photo once the column has folded, before Split goes on. */
+const FOLD_BEAT = 0.4;
+/**
  * The longest the edit may go without resting long enough for the Edit view to render its previews (1.2 s
  * unchanged). Those render on a hidden engine that lets the photo go after 20 s without a render, and loads
  * the 87 MB original again for the next, under a "Getting the original" notice whose top edge rises into
@@ -838,6 +853,30 @@ class Director {
     await this.moveTo(await this.middleOf(this.splitButton()), 1.2);
   }
 
+  /** The photo's place on the stage, for the log: the canvas's box. */
+  async photoBox(): Promise<string> {
+    const box = await this.page.getByTestId('edit-view').locator('canvas').first().boundingBox();
+    return box ? `${box.x.toFixed(1)},${box.y.toFixed(1)} ${box.width.toFixed(1)} × ${box.height.toFixed(1)}` : 'none';
+  }
+
+  /**
+   * The start of the split ending with `FOLD`, at the session's own pace: the Edit column folded with its own
+   * button at the foot of the rail, the stage widening and the photo growing, held `FOLD_BEAT` on the larger
+   * photo, then the pointer onto the Split button.
+   */
+  async foldColumn(mark: (what: string) => void, hold: (seconds: number) => void): Promise<void> {
+    this.atOwnPace = true;
+    const before = await this.photoBox();
+    await this.click(this.page.getByRole('button', { name: 'Hide the right column', exact: true }));
+    await expect(this.page.getByRole('button', { name: 'Show the right column', exact: true })).toBeVisible();
+    await this.quiet();
+    log(`  the photo on the stage: ${before} with the column, ${await this.photoBox()} folded`);
+    mark('right column folded');
+    hold(FOLD_BEAT);
+    mark('pointer to the Split button');
+    await this.toSplitButton();
+  }
+
   /**
    * The split ending (`Ending`), from the pointer on the Split button. `mark` names a moment for the
    * timeline and the stills; `hold` asks for the picture on show now to be held that many seconds of film.
@@ -847,10 +886,7 @@ class Director {
   async splitEnding(restAt: Point, mark: (what: string) => void, hold: (seconds: number) => void): Promise<void> {
     const page = this.page;
     const divider = page.getByTestId('split-divider');
-    const photoBox = async () => {
-      const box = await page.getByTestId('edit-view').locator('canvas').first().boundingBox();
-      return box ? `${box.x.toFixed(1)},${box.y.toFixed(1)} ${box.width.toFixed(1)} × ${box.height.toFixed(1)}` : 'none';
-    };
+    const photoBox = () => this.photoBox();
     const closedBox = await photoBox();
     this.atOwnPace = true;
     mark('Split on');
@@ -862,6 +898,12 @@ class Director {
     const before = page.getByTestId('split-before');
     await expect(before).toHaveCount(1, { timeout: 60_000 });
     await before.evaluate((img: HTMLImageElement) => img.decode());
+    // Which render the before side shows, and at what size against the size it is drawn at: one rendered
+    // again during the ending would swap in under the divider (a soft picture, then a sharp one).
+    const beforeImage = () =>
+      before.evaluate((img: HTMLImageElement) => ({ src: img.src, natural: img.naturalWidth, shown: Math.round(img.getBoundingClientRect().width * devicePixelRatio) }));
+    const beforeAtStart = await beforeImage();
+    log(`  the before side: ${beforeAtStart.natural} px wide, drawn at ${beforeAtStart.shown} device px`);
     await this.quiet();
     const openBox = await photoBox();
     log(`  the photo on the stage: ${closedBox} closed, ${openBox} with the split open${openBox === closedBox ? '' : ' (IT MOVED)'}`);
@@ -898,6 +940,8 @@ class Director {
     await this.quiet();
     mark('hold at 50 %');
     hold(HOLD_SECONDS);
+    const beforeAtEnd = await beforeImage();
+    log(beforeAtEnd.src === beforeAtStart.src ? '  the before side was not rendered again during the ending' : `  THE BEFORE SIDE WAS RENDERED AGAIN during the ending (${beforeAtEnd.natural} px wide)`);
     await this.click(this.splitButton());
     await expect(divider).toHaveCount(0);
     await this.quiet();
@@ -1099,7 +1143,10 @@ test('record the Reddit ad', async () => {
   let warmAt = Date.now();
   let rests = 0;
   for (const step of FILM.steps) {
-    if (step.kind === 'rest' && ENDING === 'split') {
+    if (step.kind === 'rest' && ENDING === 'split' && FOLD) {
+      // The ending, at its own pace, begins with the fold: the edit ends here.
+      marks.push({ step: 'end of the edit', at: Date.now() / 1000 });
+    } else if (step.kind === 'rest' && ENDING === 'split') {
       marks.push({ step: 'pointer to the Split button', at: Date.now() / 1000 });
       await director.toSplitButton();
     } else {
@@ -1121,11 +1168,10 @@ test('record the Reddit ad', async () => {
   if (ENDING === 'split') {
     phase('the ending: before and after');
     rampAt = Date.now() / 1000;
-    await director.splitEnding(
-      restAt,
-      (what) => marks.push({ step: what, at: Date.now() / 1000 }),
-      (seconds) => extraHolds.push({ at: Date.now() / 1000, seconds }),
-    );
+    const mark = (what: string) => marks.push({ step: what, at: Date.now() / 1000 });
+    const hold = (seconds: number) => extraHolds.push({ at: Date.now() / 1000, seconds });
+    if (FOLD) await director.foldColumn(mark, hold);
+    await director.splitEnding(restAt, mark, hold);
   }
   await page.waitForTimeout(300);
   const frames = await cast.stop();
@@ -1163,7 +1209,7 @@ test('record the Reddit ad', async () => {
   }
   // How far each value is from the one wanted (0 for most; the crop and the curves are pointer drags).
   const offBy = Object.fromEntries(Object.entries(FILM.expected).map(([path, want]) => [path, distance(leaves[path], want)]).filter(([, off]) => off !== 0));
-  writeFileSync(join(outDir, `recipe-readback${SUFFIX}${VARIANT}.json`), JSON.stringify({ opening, end: leaves, differs, extra, ...(Object.keys(offBy).length ? { offBy } : {}), ...(historyCheck ? { history: historyCheck } : {}) }, null, 2) + '\n');
+  writeFileSync(join(outDir, `recipe-readback${SUFFIX}${VARIANT}${FOLD_SUFFIX}.json`), JSON.stringify({ opening, end: leaves, differs, extra, ...(Object.keys(offBy).length ? { offBy } : {}), ...(historyCheck ? { history: historyCheck } : {}) }, null, 2) + '\n');
   await context.close();
   if (!keptProfile) rmSync(profile, { recursive: true, force: true });
 
@@ -1192,13 +1238,13 @@ test('record the Reddit ad', async () => {
     frames.reduce((sum, frame, index) => (frame.at < at ? sum + shown[index]! : sum), 0) + extraHolds.filter((h) => h.at < at).reduce((sum, h) => sum + h.seconds, 0);
   const timeline = marks.map((mark) => `${filmTime(mark.at).toFixed(2).padStart(5)} s  ${mark.step}`);
   log(`timeline:\n  ${timeline.join('\n  ')}`);
-  writeFileSync(join(outDir, `timeline${SUFFIX}${VARIANT}.txt`), timeline.join('\n') + '\n');
+  writeFileSync(join(outDir, `timeline${SUFFIX}${VARIANT}${FOLD_SUFFIX}.txt`), timeline.join('\n') + '\n');
   const list = join(workDir, 'frames', 'frames.ffconcat');
   writeFileSync(list, concatList(frames, durations));
   // The frames are the window at AD_SCALE; the film is the measured part of it.
   const scale = AD_SCALE;
   const crop = `crop=${Math.round(frame.width * scale)}:${Math.round(frame.height * scale)}:${Math.round(frame.x * scale)}:${Math.round(frame.y * scale)}`;
-  const mp4 = join(outDir, `${FILM.name}-edit${SUFFIX}-4x3${VARIANT}.mp4`);
+  const mp4 = join(outDir, `${FILM.name}-edit${SUFFIX}-4x3${VARIANT}${FOLD_SUFFIX}.mp4`);
   // The hold ending's second is the last frame padded; the split ending's holds are in the list.
   const total = ENDING === 'hold' ? EDIT_SECONDS + HOLD_SECONDS : Math.round(durations.reduce((sum, each) => sum + each, 0) * FPS) / FPS;
   ffmpeg([
@@ -1215,13 +1261,14 @@ test('record the Reddit ad', async () => {
   // Stills to look at without playing it: the first and last frames, and eight between (with the split
   // ending, eight across the edit, up to the pointer's move to Split); with the split ending, also the
   // divider at its widest each way, the half-and-half hold and the last hold.
-  const stills = join(outDir, `frames${SUFFIX}${VARIANT}`);
+  const stills = join(outDir, `frames${SUFFIX}${VARIANT}${FOLD_SUFFIX}`);
   rmSync(stills, { recursive: true, force: true });
   mkdirSync(stills, { recursive: true });
-  const spread = ENDING === 'split' ? filmTime(marks.find((mark) => mark.step === 'pointer to the Split button')!.at) : total;
+  const spread = ENDING === 'split' ? filmTime(marks.find((mark) => mark.step === 'end of the edit' || mark.step === 'pointer to the Split button')!.at) : total;
   const times = [0, ...Array.from({ length: 8 }, (_, i) => ((i + 1) * spread) / 9), total - 0.04].map((t, i) => ({ t, name: String(i).padStart(2, '0') }));
   if (ENDING === 'split') {
     const markAt = (step: string) => filmTime(marks.find((mark) => mark.step.startsWith(step))!.at);
+    if (FOLD) times.push({ t: markAt('right column folded') + FOLD_BEAT / 2, name: 'split-0-column-folded' });
     times.push(
       { t: markAt('divider at its widest right') + SPLIT_DWELL / 2, name: 'split-1-right' },
       { t: markAt('divider at its widest left') + SPLIT_DWELL / 2, name: 'split-2-left' },

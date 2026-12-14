@@ -22,6 +22,9 @@ import { defineConfig } from '@playwright/test';
  *   (before and after, then the finished edit); default the film's own,
  *   hold for the oranges, split for the cocktail. Another ending's files
  *   are named with it (`oranges-edit-split-4x3.mp4`).
+ * - REDDIT_AD_FOLD_COLUMN: `1` folds the Edit column before the split
+ *   ending, so the photo takes most of the frame; `0` keeps it open.
+ *   Default the film's own: folded for the statue, open for the others.
  * - REDDIT_AD_OUT: where the MP4 and its stills go (default
  *   test-results/reddit-ad/out).
  * - REDDIT_AD_URL: another origin to record (a local build), default
@@ -31,7 +34,7 @@ import { defineConfig } from '@playwright/test';
  *   in it is cleared at the start of every take, so the photo still opens
  *   unedited.
  * - REDDIT_AD_SECONDS: the length of the edit before the ending (default
- *   the film's own: 9 for the oranges, 8 for the cocktail, 9 for the
+ *   the film's own: 9 for the oranges, 8 for the cocktail, 8.4 for the
  *   statue, 8.5 with its presets clicked).
  * - REDDIT_AD_KEEP_FRAMES=1 keeps the captured frames.
  *

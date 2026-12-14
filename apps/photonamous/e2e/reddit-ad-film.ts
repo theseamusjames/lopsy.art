@@ -90,6 +90,11 @@ export interface Film {
   readonly editColumn?: Readonly<Record<string, string>>;
   /** The History the session must leave, entry for entry; read back and compared (`HistoryEntry`). */
   readonly history?: readonly HistoryEntry[];
+  /**
+   * The split ending begins by folding the Edit column, so the photo takes most of the frame for the before
+   * and after (default false); REDDIT_AD_FOLD_COLUMN=1 or 0 says otherwise for a take.
+   */
+  readonly foldColumn?: boolean;
   /** Added to the names of the film's files after `-4x3` (`-presets`), for another way of recording the same edit. */
   readonly variant?: string;
   /** Where the pointer rests at the start and the end, from the frame's bottom right corner; default the right column's foot. */

@@ -332,3 +332,12 @@ record (the rail's groups, Color by hue's tabs). What is new for it:
 - **The Profile menu is the browser's own `<select>`**, whose list headless
   Chromium does not draw in the screencast: the pointer goes onto it and the
   menu shows the new name.
+- **The column folds for the ending** (`Film.foldColumn`, on for the
+  statue; `REDDIT_AD_FOLD_COLUMN=1` or `0` for a take, named
+  `-column-open` or `-column-folded` when it differs from the film's own).
+  After the last edit, at the session's own pace, the pointer folds the Edit
+  column with its button at the foot of the rail, the stage widens and the
+  photo grows, the film holds the larger photo 0.4 s, and the split ending
+  runs on it as before. The column stays folded to the end. Folding it
+  writes nothing to the recipe or the History (it is the device's
+  `photonamous.edit-column-hidden`).

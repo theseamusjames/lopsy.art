@@ -173,10 +173,10 @@ export const statue: Film = {
   fileName: EDIT.photo.fileName,
   stars: JSON.parse(EDIT.editColumn['photonamous.edit-stars'] ?? '[]') as string[],
   crop: FINISHED['framing.crop'] as Crop,
-  // 48 steps (57 with the presets by sliders) in a little more than the cocktail's 8 s, about 15 s with the
-  // ending: the curves' small moves and the crop are dragged quicker than the recorder's own, so the sliders
-  // keep their share of the time.
-  seconds: CLICK_PRESETS ? 8.5 : 9,
+  // 48 steps (57 with the presets by sliders) in a little more than the cocktail's 8 s: the curves' small
+  // moves and the crop are dragged quicker than the recorder's own, so the sliders keep their share of the time.
+  // The column's fold adds about 1.4 s to the ending; the edit gives up a little so the film stays in 16.5 s.
+  seconds: CLICK_PRESETS ? 8.5 : 8.4,
   pace: { curve: 0.5, crop: 0.6 },
   ending: 'split',
   steps: buildSteps(),
@@ -184,6 +184,8 @@ export const statue: Film = {
   editColumn: EDIT.editColumn,
   history: expectedHistory(),
   variant: CLICK_PRESETS ? '-presets' : '',
+  // The before and after on the photo alone, most of the frame: the Edit column folded first (Seamus's idea).
+  foldColumn: true,
   // On the zoom bar's empty middle, between Full and the eye: the column is full of his open tools.
   rest: { fromRight: 520, fromBottom: 18 },
   dataFiles: [DATA],
