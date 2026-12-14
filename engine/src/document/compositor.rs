@@ -1347,7 +1347,9 @@ fn render_glow(engine: &mut EngineInner, tex_handle: TextureHandle, tw: u32, th:
     let direct = glow_params(engine, glow, mode, tw, th, layer_x, layer_y);
 
     if blur_radius < 2 {
-        // Small size: single pass, no separable blur needed
+        // Size 1 or less: no blur (at radius 1 the Gaussian's sigma leaves
+        // about 1% at the edge). The shader draws a one-pixel rim, inside
+        // for an inner glow and outside for an outer one, at `size`'s share.
         let _ = doc_pass(engine, &engine.shaders.glow, direct)
             .texture("u_srcTex", tex_handle)
             .sampler_unit("u_origTex", 0)
