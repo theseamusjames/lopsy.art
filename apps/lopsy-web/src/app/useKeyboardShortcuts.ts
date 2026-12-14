@@ -1,4 +1,5 @@
 import { useEffect, useRef, type RefObject } from 'react';
+import { handleAltEyedropperDown, releaseAltEyedropper } from './shortcuts/alt-eyedropper';
 import { useUIStore } from './ui-store';
 import { useEditorStore } from './editor-store';
 import { strokePathOnEnter } from './interactions/path-stroke';
@@ -234,6 +235,8 @@ export function useKeyboardShortcuts({
         return;
       }
 
+      if (handleAltEyedropperDown(e)) return;
+
       if (e.key === 'Escape') {
         const uiState = useUIStore.getState();
         if (uiState.activeTool === 'path' && (uiState.pathDraft?.anchors.length ?? 0) > 0) {
@@ -275,6 +278,7 @@ export function useKeyboardShortcuts({
     };
 
     const handleKeyUp = (e: KeyboardEvent) => {
+      if (e.key === 'Alt') releaseAltEyedropper();
       if (e.code === 'Space') {
         // Releasing space ends both the "ready to pan" state and any
         // pan-in-progress; both collapse back to idle.
@@ -388,12 +392,14 @@ export function useKeyboardShortcuts({
     window.addEventListener('paste', handlePaste);
     window.addEventListener('blur', invalidateInternalClipboardPriority);
     window.addEventListener('blur', releaseAllNudgeKeys);
+    window.addEventListener('blur', releaseAltEyedropper);
     return () => {
       window.removeEventListener('keydown', onKeyDown, true);
       window.removeEventListener('keyup', handleKeyUp);
       window.removeEventListener('paste', handlePaste);
       window.removeEventListener('blur', invalidateInternalClipboardPriority);
       window.removeEventListener('blur', releaseAllNudgeKeys);
+      window.removeEventListener('blur', releaseAltEyedropper);
     };
   }, [setZoom, setPan, viewport.zoom, docWidth, docHeight, canvasRef, setPointerMode, nudgeMove, nudgeSelection]);
 }

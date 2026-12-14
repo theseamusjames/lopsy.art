@@ -189,6 +189,7 @@ export function App({ hasWebGL2 }: AppProps) {
   useCanvasPointerHandlers({
     containerRef,
     screenToCanvas,
+    screenToPixel,
     pointerMode,
     setPointerMode,
     handleToolDown,

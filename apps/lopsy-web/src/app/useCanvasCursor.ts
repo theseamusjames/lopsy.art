@@ -59,6 +59,8 @@ function getCursorClassForTool(tool: ToolId): string {
       return styles.canvasMove ?? '';
     case 'text':
       return styles.canvasText ?? '';
+    // These draw their own cursor on the overlay: the brushes' outline, the
+    // Eyedropper's loupe.
     case 'brush':
     case 'pencil':
     case 'eraser':
@@ -66,6 +68,7 @@ function getCursorClassForTool(tool: ToolId): string {
     case 'healing':
     case 'dodge':
     case 'sponge':
+    case 'eyedropper':
       return styles.canvasNone ?? '';
     case 'marquee-rect':
     case 'marquee-ellipse':
@@ -74,7 +77,6 @@ function getCursorClassForTool(tool: ToolId): string {
     case 'wand':
     case 'fill':
     case 'gradient':
-    case 'eyedropper':
     case 'shape':
     case 'crop':
     case 'path':

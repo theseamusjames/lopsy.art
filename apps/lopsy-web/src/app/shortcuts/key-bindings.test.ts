@@ -29,6 +29,7 @@ const KEY_HANDLER_SOURCES = import.meta.glob(
     '/src/app/shortcuts/edit-shortcuts.ts',
     '/src/app/shortcuts/tool-shortcuts.ts',
     '/src/app/shortcuts/zoom-shortcuts.ts',
+    '/src/app/shortcuts/alt-eyedropper.ts',
   ],
   { eager: true, query: '?raw', import: 'default' },
 ) as Record<string, string>;
@@ -43,6 +44,7 @@ const HANDLERS = [
   'zoomIn', 'zoomOut', 'zoomFit', 'zoomActualSize',
   'liquify', 'copy', 'copyMerged', 'cut', 'paste', 'mergeDown', 'newLayer', 'duplicateLayer', 'groupLayers', 'selectAll', 'invertSelection', 'deselect',
   'toggleGrid', 'toggleGuides', 'undo', 'redo', 'autoTone', 'autoContrast', 'autoColor',
+  'altEyedropper', 'altEyedropperRelease',
   'keyupRelease', 'pasteEvent', 'windowBlur',
 ];
 
@@ -74,7 +76,8 @@ describe('keyboard handler bindings', () => {
       }
       const command = getCommand(binding.command);
       expect(command, `${name} runs ${binding.command}`).toBeDefined();
-      if (name === 'toolLetter') continue;
+      // These pass the tool at the key: the table holds no params for them.
+      if (name === 'toolLetter' || name === 'altEyedropper' || name === 'altEyedropperRelease') continue;
       expect(() => validateParams(binding.command, command!.params, binding.params), name).not.toThrow();
     }
   });

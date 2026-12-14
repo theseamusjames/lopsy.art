@@ -1,4 +1,5 @@
 import type { Color, Layer, Point, Rect } from '../../types';
+import type { CursorTone } from '../cursor-sample/cursor-tone';
 import type { PathAnchor } from '../../tools/path/path';
 import type { Quad } from '../../tools/crop/perspective-crop';
 import { stampSourceState } from '../../tools/common/stamp-source-state';
@@ -293,6 +294,38 @@ export function renderPerspectiveCropOverlay(
   ctx.restore();
 }
 
+/**
+ * The two strokes of a cursor line: a wide halo under a narrow line, in
+ * colours that stand out against `tone`'s background (#2037). Without a
+ * tone (nothing read under the pointer yet), the old dark ring and light
+ * line.
+ */
+interface CursorInk {
+  readonly halo: string;
+  readonly haloWidth: number;
+  readonly line: string;
+  readonly lineWidth: number;
+}
+
+function cursorInk(tone: CursorTone | null): CursorInk {
+  if (tone === 'dark') return { halo: 'rgba(255, 255, 255, 0.45)', haloWidth: 3, line: 'rgba(0, 0, 0, 0.95)', lineWidth: 1.25 };
+  if (tone === 'light') return { halo: 'rgba(0, 0, 0, 0.45)', haloWidth: 3, line: 'rgba(255, 255, 255, 0.95)', lineWidth: 1.25 };
+  return { halo: 'rgba(0, 0, 0, 0.6)', haloWidth: 1.5, line: 'rgba(255, 255, 255, 0.8)', lineWidth: 0.75 };
+}
+
+function strokeInked(ctx: CanvasRenderingContext2D, ink: CursorInk, zoom: number, trace: () => void): void {
+  ctx.strokeStyle = ink.halo;
+  ctx.lineWidth = ink.haloWidth / zoom;
+  ctx.beginPath();
+  trace();
+  ctx.stroke();
+  ctx.strokeStyle = ink.line;
+  ctx.lineWidth = ink.lineWidth / zoom;
+  ctx.beginPath();
+  trace();
+  ctx.stroke();
+}
+
 export function renderBrushCursor(
   ctx: CanvasRenderingContext2D,
   position: Point,
@@ -301,31 +334,22 @@ export function renderBrushCursor(
   shape: 'circle' | 'square',
   tip?: { width: number; height: number; data: Uint8ClampedArray; kind?: 'alpha' | 'color' } | null,
   angle = 0,
+  tone: CursorTone | null = null,
 ): void {
   const half = size / 2;
+  const ink = cursorInk(tone);
 
   ctx.save();
 
   // Draw a crosshair at center for very small brushes
   if (size * zoom < 4) {
     const crossSize = 5 / zoom;
-    ctx.strokeStyle = '#ffffff';
-    ctx.lineWidth = 1.5 / zoom;
-    ctx.beginPath();
-    ctx.moveTo(position.x - crossSize, position.y);
-    ctx.lineTo(position.x + crossSize, position.y);
-    ctx.moveTo(position.x, position.y - crossSize);
-    ctx.lineTo(position.x, position.y + crossSize);
-    ctx.stroke();
-
-    ctx.strokeStyle = '#000000';
-    ctx.lineWidth = 0.75 / zoom;
-    ctx.beginPath();
-    ctx.moveTo(position.x - crossSize, position.y);
-    ctx.lineTo(position.x + crossSize, position.y);
-    ctx.moveTo(position.x, position.y - crossSize);
-    ctx.lineTo(position.x, position.y + crossSize);
-    ctx.stroke();
+    strokeInked(ctx, ink, zoom, () => {
+      ctx.moveTo(position.x - crossSize, position.y);
+      ctx.lineTo(position.x + crossSize, position.y);
+      ctx.moveTo(position.x, position.y - crossSize);
+      ctx.lineTo(position.x, position.y + crossSize);
+    });
   } else if (tip && tip.data.length > 0) {
     // Trace the outline of the custom brush tip shape with dark/light strokes.
     // Build a filled mask at cursor size, dilate it by ~1.5px, subtract the
@@ -368,7 +392,7 @@ export function renderBrushCursor(
       outerCtx.globalCompositeOperation = 'destination-out';
       outerCtx.drawImage(tipCanvas, pad + expand * 0.5, pad + expand * 0.5, drawW - expand, drawH - expand);
       outerCtx.globalCompositeOperation = 'source-in';
-      outerCtx.fillStyle = 'rgba(0, 0, 0, 0.6)';
+      outerCtx.fillStyle = ink.halo;
       outerCtx.fillRect(0, 0, ow, oh);
 
       // Light inner outline
@@ -379,7 +403,7 @@ export function renderBrushCursor(
       innerCtx.globalCompositeOperation = 'destination-out';
       innerCtx.drawImage(tipCanvas, pad + shrink, pad + shrink, drawW - shrink * 2, drawH - shrink * 2);
       innerCtx.globalCompositeOperation = 'source-in';
-      innerCtx.fillStyle = 'rgba(255, 255, 255, 0.8)';
+      innerCtx.fillStyle = ink.line;
       innerCtx.fillRect(0, 0, ow, oh);
 
       // Draw both outlines rotated by the brush angle
@@ -389,27 +413,9 @@ export function renderBrushCursor(
       ctx.drawImage(innerCanvas, -drawW / 2 - pad, -drawH / 2 - pad);
     }
   } else if (shape === 'square') {
-    ctx.strokeStyle = 'rgba(0, 0, 0, 0.6)';
-    ctx.lineWidth = 1.5 / zoom;
-    ctx.strokeRect(position.x - half, position.y - half, size, size);
-
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.8)';
-    ctx.lineWidth = 0.75 / zoom;
-    ctx.strokeRect(position.x - half, position.y - half, size, size);
+    strokeInked(ctx, ink, zoom, () => ctx.rect(position.x - half, position.y - half, size, size));
   } else {
-    // Outer dark ring
-    ctx.strokeStyle = 'rgba(0, 0, 0, 0.6)';
-    ctx.lineWidth = 1.5 / zoom;
-    ctx.beginPath();
-    ctx.arc(position.x, position.y, half, 0, Math.PI * 2);
-    ctx.stroke();
-
-    // Inner light ring
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.8)';
-    ctx.lineWidth = 0.75 / zoom;
-    ctx.beginPath();
-    ctx.arc(position.x, position.y, half, 0, Math.PI * 2);
-    ctx.stroke();
+    strokeInked(ctx, ink, zoom, () => ctx.arc(position.x, position.y, half, 0, Math.PI * 2));
   }
 
   ctx.restore();

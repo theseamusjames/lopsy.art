@@ -60,6 +60,9 @@ export const KEY_BINDINGS = {
   autoTone: { command: 'image.auto', params: { kind: 'tone' } },
   autoContrast: { command: 'image.auto', params: { kind: 'contrast' } },
   autoColor: { command: 'image.auto', params: { kind: 'color' } },
+  // Option held with the Brush or Pencil (alt-eyedropper.ts, from useKeyboardShortcuts.ts)
+  altEyedropper: { command: 'tool.select' },
+  altEyedropperRelease: { command: 'tool.select' },
   // Other listeners (useKeyboardShortcuts.ts)
   keyupRelease: { exempt: 'keyup ends the Space pan and flushes a held arrow nudge: no command' },
   pasteEvent: { exempt: 'the paste event routes text, the internal clipboard or a system clipboard image (D2): no command reads the system clipboard' },

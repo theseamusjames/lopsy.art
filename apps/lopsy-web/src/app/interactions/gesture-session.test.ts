@@ -164,6 +164,8 @@ const ts = {
   settings: {
     shape: { output: 'pixels' },
     brush: { size: 10, hardness: 100, opacity: 100, spacing: 25 },
+    pencil: { size: 1 },
+    eraser: { size: 1 },
   },
   foregroundColor: { r: 255, g: 0, b: 0, a: 1 },
   symmetryRadialSegments: 0,
@@ -392,6 +394,27 @@ describe('a brush stroke on a raster layer', () => {
 
     expect(editorState.pushHistory).toHaveBeenCalledTimes(1);
     expect(editorState.pushHistory).toHaveBeenCalledWith(label);
+  });
+
+  // #2034: the eraser took the pointer rounded to the nearest pixel corner,
+  // so a 1 px eraser took a quarter of four pixels.
+  it('centres a 1 px eraser on the pixel under the pointer', () => {
+    uiState.activeTool = 'eraser';
+    const corner = { ...env, toCanvas: vi.fn((x: number, y: number) => ({ x: Math.round(x), y: Math.round(y) })) };
+    gestureDown(ev(10.7, 4.2), corner);
+    expect(downCtx('eraser').canvasPos).toEqual({ x: 10.5, y: 4.5 });
+  });
+
+  it('centres a 2 px eraser on the nearest pixel corner', () => {
+    uiState.activeTool = 'eraser';
+    ts.settings.eraser.size = 2;
+    const corner = { ...env, toCanvas: vi.fn((x: number, y: number) => ({ x: Math.round(x), y: Math.round(y) })) };
+    try {
+      gestureDown(ev(10.7, 4.2), corner);
+      expect(downCtx('eraser').canvasPos).toEqual({ x: 11, y: 4 });
+    } finally {
+      ts.settings.eraser.size = 1;
+    }
   });
 
   it('leaves history to a tool that pushes its own entry', () => {

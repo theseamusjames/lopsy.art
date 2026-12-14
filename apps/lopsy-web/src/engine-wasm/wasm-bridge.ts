@@ -97,6 +97,7 @@ import init, {
   computeLinearGradientT,
   computeRadialGradientT,
   sampleColor as rawSampleColor,
+  sampleRegionLater as rawSampleRegionLater,
   saveShapePreview,
   endShapePreview,
   renderShape,
@@ -671,6 +672,13 @@ export const exportPng16 = asyncReadback(rawExportPng16);
 export const quantizeCompositeToPalette = asyncReadback(rawQuantizeCompositeToPalette);
 export const readLayerPixels = asyncReadback(rawReadLayerPixels);
 export const sampleColor = asyncReadback(rawSampleColor, 'any-time');
+/**
+ * The composited pixels of the `size` square (up to 33) centred on a
+ * document pixel: RGBA row by row from the top, transparent outside the
+ * document. Answered later on WebGL too: the cursors read it as the pointer moves.
+ */
+export const sampleRegion = asyncReadback(
+  answersLater<[Engine, number, number, number], Uint8Array>(rawSampleRegionLater), 'any-time');
 /** A layer's pixels in document space, as the wand, bucket fill and quick select read them. */
 export const readLayerPixelsForFill = asyncReadback(rawReadLayerPixelsForFill);
 /** The selection texture's coverage: `[width, height]` as u32 LE, then one byte per pixel. */

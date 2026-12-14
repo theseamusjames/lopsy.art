@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, type RefObject } from 'react';
+import { requestCursorSample } from '../cursor-sample/cursor-sampler';
 import type { ToolEvent } from '../interactions/gesture-session';
 import { useEditorStore } from '../editor-store';
 import { useUIStore } from '../ui-store';
@@ -16,6 +17,7 @@ interface Point {
 interface PointerHandlerDeps {
   containerRef: RefObject<HTMLDivElement | null>;
   screenToCanvas: (screenX: number, screenY: number) => Point;
+  screenToPixel: (screenX: number, screenY: number) => Point;
   pointerMode: PointerMode;
   setPointerMode: (next: PointerMode | ((prev: PointerMode) => PointerMode)) => void;
   handleToolDown: (e: ToolEvent) => void;
@@ -83,6 +85,7 @@ function isInsideRect(rect: DOMRect, x: number, y: number): boolean {
 export function useCanvasPointerHandlers({
   containerRef,
   screenToCanvas,
+  screenToPixel,
   pointerMode,
   setPointerMode,
   handleToolDown,
@@ -120,7 +123,7 @@ export function useCanvasPointerHandlers({
   // render's deps. We keep a ref that the render phase always writes to and
   // the listeners read from, so the listeners always see current state.
   const depsRef = useRef({
-    containerRef, screenToCanvas, pointerMode, setPointerMode,
+    containerRef, screenToCanvas, screenToPixel, pointerMode, setPointerMode,
     handleToolDown, handleToolMove, handleToolUp, updateHoveredHandle,
     viewport, setZoom, setPan,
     showRulers, showGuides, guides,
@@ -128,7 +131,7 @@ export function useCanvasPointerHandlers({
     openModal, closeModal, closeModalOfKind,
   });
   depsRef.current = {
-    containerRef, screenToCanvas, pointerMode, setPointerMode,
+    containerRef, screenToCanvas, screenToPixel, pointerMode, setPointerMode,
     handleToolDown, handleToolMove, handleToolUp, updateHoveredHandle,
     viewport, setZoom, setPan,
     showRulers, showGuides, guides,
@@ -136,15 +139,16 @@ export function useCanvasPointerHandlers({
     openModal, closeModal, closeModalOfKind,
   };
 
-  const pendingCursorRef = useRef<Point | null>(null);
+  const pendingCursorRef = useRef<{ pos: Point; pixel: Point } | null>(null);
   const cursorRafRef = useRef(0);
-  const flushCursorPosition = useCallback((pos: Point) => {
-    pendingCursorRef.current = pos;
+  const flushCursorPosition = useCallback((pos: Point, pixel: Point) => {
+    pendingCursorRef.current = { pos, pixel };
     if (cursorRafRef.current) return;
     cursorRafRef.current = requestAnimationFrame(() => {
       cursorRafRef.current = 0;
       if (pendingCursorRef.current) {
-        useUIStore.getState().setCursorPosition(pendingCursorRef.current);
+        useUIStore.getState().setCursorPosition(pendingCursorRef.current.pos, pendingCursorRef.current.pixel);
+        requestCursorSample(pendingCursorRef.current.pixel);
         pendingCursorRef.current = null;
       }
     });
@@ -328,7 +332,7 @@ export function useCanvasPointerHandlers({
       const screenX = e.clientX - rect.left;
       const screenY = e.clientY - rect.top;
       const canvasPos = deps.screenToCanvas(screenX, screenY);
-      flushCursorPosition(canvasPos);
+      flushCursorPosition(canvasPos, deps.screenToPixel(screenX, screenY));
 
       const panning = isPanning(deps.pointerMode);
 
