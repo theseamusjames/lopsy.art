@@ -47,17 +47,45 @@ export interface PathTextRenderResult {
 let scratchCanvas: HTMLCanvasElement | null = null;
 let scratchCtx: CanvasRenderingContext2D | null = null;
 
-function getScratchContext(minWidth: number, minHeight: number): CanvasRenderingContext2D | null {
+/** Each browser keeps the smoothing property it knows and drops the other. */
+const SCRATCH_CANVAS_STYLE = 'display: none; -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale';
+
+/**
+ * The scratch canvas, created once and kept in the document, hidden.
+ *
+ * macOS thickens Canvas2D text by default (font smoothing dilation), so path
+ * text came out bolder than the engine's point text and thin cuts such as
+ * Bungee Inline's inline closed up (#1560). A canvas in the document draws
+ * its text with its own font smoothing style; a detached one cannot have a
+ * style, and styling it does nothing. Firefox and WebKit stop thickening only
+ * this way. `display: none` keeps it out of layout and pointer events, and
+ * still counts: the style is computed for it.
+ *
+ * With no document there is no canvas, and path text renders nothing.
+ */
+function scratchCanvasInDocument(): HTMLCanvasElement | null {
+  if (typeof document === 'undefined') return null;
   if (scratchCanvas === null) {
     scratchCanvas = document.createElement('canvas');
+    scratchCanvas.setAttribute('aria-hidden', 'true');
+    scratchCanvas.setAttribute('style', SCRATCH_CANVAS_STYLE);
   }
+  // Checked on every render rather than once, so a canvas something removed
+  // from the document goes back. Without a body or root it stays detached.
+  if (!scratchCanvas.isConnected) (document.body ?? document.documentElement)?.appendChild(scratchCanvas);
+  return scratchCanvas;
+}
+
+function getScratchContext(minWidth: number, minHeight: number): CanvasRenderingContext2D | null {
+  const canvas = scratchCanvasInDocument();
+  if (canvas === null) return null;
   // Grow-only so we don't reallocate on every frame during a drag. Small waste
   // in memory beats large allocation churn.
-  const targetW = Math.max(scratchCanvas.width, minWidth);
-  const targetH = Math.max(scratchCanvas.height, minHeight);
-  if (scratchCanvas.width !== targetW || scratchCanvas.height !== targetH) {
-    scratchCanvas.width = targetW;
-    scratchCanvas.height = targetH;
+  const targetW = Math.max(canvas.width, minWidth);
+  const targetH = Math.max(canvas.height, minHeight);
+  if (canvas.width !== targetW || canvas.height !== targetH) {
+    canvas.width = targetW;
+    canvas.height = targetH;
     // Resizing invalidates the context state, so drop the cache.
     scratchCtx = null;
   }
@@ -66,7 +94,7 @@ function getScratchContext(minWidth: number, minHeight: number): CanvasRendering
     // GPU-backed and moves it to the CPU after a few reads, and the two
     // rasterize large glyphs differently, so the same layer re-rendered
     // later came out sharper than its first render (#1523).
-    scratchCtx = scratchCanvas.getContext('2d', { ...contextOptions, willReadFrequently: true });
+    scratchCtx = canvas.getContext('2d', { ...contextOptions, willReadFrequently: true });
   }
   return scratchCtx;
 }
@@ -98,12 +126,11 @@ export interface PathTextContextState {
  * both call this, so the advances that place the glyphs are the ones they
  * are drawn with, also after a resize has reset the context.
  *
- * `geometricPrecision` because macOS thickens Canvas2D text by default (font
- * smoothing dilation): path text came out bolder than the engine's point
- * text, and thin cuts such as Bungee Inline's inline closed up (#1560).
- * Chromium then draws it as thin as the engine, with the same advances.
- * Firefox and WebKit on a Mac accept the property but still thicken; a
- * browser without it keeps its default.
+ * `geometricPrecision` stops macOS thickening the text in Chromium, also on
+ * a canvas the font smoothing style cannot reach (see
+ * {@link scratchCanvasInDocument}). Firefox and WebKit accept the property
+ * but ignore it; a browser without it keeps its default. It leaves the
+ * advances as they were.
  */
 export function applyPathTextState(ctx: PathTextContextState, font: string): void {
   ctx.font = font;
@@ -191,6 +218,7 @@ export function renderTextOnPath(
  * Test-only: drop the cached scratch canvas so subsequent tests start clean.
  */
 export function __resetScratchCanvasForTests(): void {
+  scratchCanvas?.remove();
   scratchCanvas = null;
   scratchCtx = null;
 }

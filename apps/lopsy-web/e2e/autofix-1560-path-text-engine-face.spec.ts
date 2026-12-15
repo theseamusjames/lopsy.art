@@ -154,15 +154,13 @@ test('#1560 path-bound text draws with the font binary the engine loaded', async
 
 // #1560 on a Mac — with the binary right, path text still came out bolder
 // than point text: macOS thickens Canvas2D text by default (font smoothing
-// dilation), which closed Bungee Inline's thin inline cut. On a Mac in
-// Playwright's Chromium this test reads 13,013 inked pixels for the point
-// copy, and 13,856 (+6.5 %) for the path copy before the fix, 13,001 after.
-// Linux draws canvas text without the dilation, so there it passes with or
-// without the fix; it fails only on a Mac without it. Firefox and WebKit on
-// a Mac thicken too and ignore textRendering, so the check is Chromium's.
-test('#1560 path-bound Bungee Inline keeps the ink of its point text', async ({ page, isMobile, browserName }) => {
+// dilation), which closed Bungee Inline's thin inline cut. Linux draws canvas
+// text without the dilation, so there this passes with or without the fix;
+// on a Mac it fails without it. On a Mac, in Chromium and Firefox alike,
+// the point copy has 13,013 inked pixels and the path copy had 13,856
+// (+6.5 %) before the fix, 13,001 after.
+test('#1560 path-bound Bungee Inline keeps the ink of its point text', async ({ page, isMobile }) => {
   test.skip(isMobile, 'text tool requires a keyboard');
-  test.skip(browserName !== 'chromium', 'textRendering stops the thickening in Chromium only');
   await page.goto('/');
   await waitForStore(page);
   await createDocument(page, 1400, 900, true);

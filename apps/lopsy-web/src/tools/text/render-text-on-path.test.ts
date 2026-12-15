@@ -93,6 +93,57 @@ describe('renderTextOnPath text state', () => {
   });
 });
 
+describe('renderTextOnPath scratch canvas', () => {
+  const layer = createTextLayer({ name: 'KUDU 1', text: 'KUDU 1', fontFamily: 'Bungee Inline', fontSize: 90 });
+
+  beforeEach(() => {
+    __resetScratchCanvasForTests();
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(
+      () => new RecordingContext([]) as unknown as CanvasRenderingContext2D,
+    );
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    __resetScratchCanvasForTests();
+  });
+
+  function scratchCanvases(): HTMLCanvasElement[] {
+    return [...document.body.querySelectorAll('canvas')];
+  }
+
+  it('draws on one canvas in the document, hidden and with font smoothing styled, however often it renders', () => {
+    renderTextOnPath(layer, straightPath, false, 1400, 900);
+    renderTextOnPath({ ...layer, text: 'KUDU 2' }, straightPath, false, 1400, 900);
+
+    const canvases = scratchCanvases();
+    expect(canvases).toHaveLength(1);
+    const canvas = canvases[0]!;
+    expect(canvas.getAttribute('aria-hidden')).toBe('true');
+    // jsdom drops the vendor properties from `style`; the attribute is what a browser parses.
+    const style = canvas.getAttribute('style') ?? '';
+    expect(style).toContain('display: none');
+    expect(style).toContain('-webkit-font-smoothing: antialiased');
+    expect(style).toContain('-moz-osx-font-smoothing: grayscale');
+  });
+
+  it('puts the canvas back when something removed it from the document', () => {
+    renderTextOnPath(layer, straightPath, false, 1400, 900);
+    scratchCanvases()[0]!.remove();
+
+    renderTextOnPath(layer, straightPath, false, 1400, 900);
+
+    expect(scratchCanvases()).toHaveLength(1);
+  });
+
+  it('renders nothing where there is no document', () => {
+    vi.stubGlobal('document', undefined);
+
+    expect(renderTextOnPath(layer, straightPath, false, 1400, 900)).toBeNull();
+  });
+});
+
 describe('applyPathTextState', () => {
   it('leaves a context without textRendering as it is, and still sets the font', () => {
     const ctx: { font: string; textBaseline: CanvasTextBaseline } = { font: '10px sans-serif', textBaseline: 'top' };
