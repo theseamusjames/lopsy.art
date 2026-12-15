@@ -6,8 +6,8 @@ import { waitForStore, createDocument, selectTool, setToolOption, drawRect, docT
  * active layer back to the CPU inside the render loop: with no source set
  * at all, and again on every stroke (its cache key held the undo-stack
  * length, which every stroke's history push changed). The engine now draws
- * the preview from the layer texture, so hovering and stamping read
- * nothing back.
+ * the preview from the layer texture, so hovering and stamping never read
+ * the layer back; the only reads are the toned cursor's small samples.
  *
  * Every `readPixels` is counted with the number of texels it reads. The
  * preview itself is checked on the screen canvas: inside the brush circle
@@ -16,17 +16,21 @@ import { waitForStore, createDocument, selectTool, setToolOption, drawRect, docT
 
 const DOC_W = 1200;
 const DOC_H = 800;
+const CURSOR_SAMPLE_TEXELS = 11 * 11;
 
 async function installReadPixelsMeter(page: Page): Promise<void> {
   await page.addInitScript(() => {
-    const w = window as unknown as { __readTexels: number; __readCalls: number };
+    const w = window as unknown as { __readTexels: number; __readCalls: number; __readLargest: number };
     w.__readTexels = 0;
     w.__readCalls = 0;
+    w.__readLargest = 0;
     const proto = WebGL2RenderingContext.prototype;
     const original = proto.readPixels;
     proto.readPixels = function patched(this: WebGL2RenderingContext, ...args: unknown[]) {
+      const texels = (args[2] as number) * (args[3] as number);
       w.__readCalls++;
-      w.__readTexels += (args[2] as number) * (args[3] as number);
+      w.__readTexels += texels;
+      w.__readLargest = Math.max(w.__readLargest, texels);
       return (original as (...a: unknown[]) => void).apply(this, args);
     } as typeof proto.readPixels;
   });
@@ -34,17 +38,28 @@ async function installReadPixelsMeter(page: Page): Promise<void> {
 
 async function resetMeter(page: Page): Promise<void> {
   await page.evaluate(() => {
-    const w = window as unknown as { __readTexels: number; __readCalls: number };
+    const w = window as unknown as { __readTexels: number; __readCalls: number; __readLargest: number };
     w.__readTexels = 0;
     w.__readCalls = 0;
+    w.__readLargest = 0;
   });
 }
 
-async function meter(page: Page): Promise<{ calls: number; texels: number }> {
+async function meter(page: Page): Promise<{ calls: number; texels: number; largest: number }> {
   return page.evaluate(() => {
-    const w = window as unknown as { __readTexels: number; __readCalls: number };
-    return { calls: w.__readCalls, texels: w.__readTexels };
+    const w = window as unknown as { __readTexels: number; __readCalls: number; __readLargest: number };
+    return { calls: w.__readCalls, texels: w.__readTexels, largest: w.__readLargest };
   });
+}
+
+/**
+ * Hovering may read only the toned cursor's sample (an 11 × 11 patch under
+ * the pointer, at most one per move): never the layer.
+ */
+async function expectOnlyCursorSamples(page: Page, moves: number): Promise<void> {
+  const reads = await meter(page);
+  expect(reads.largest).toBeLessThanOrEqual(CURSOR_SAMPLE_TEXELS);
+  expect(reads.calls).toBeLessThanOrEqual(moves);
 }
 
 async function hover(page: Page, points: Array<[number, number]>): Promise<void> {
@@ -91,7 +106,7 @@ test.describe('Stamp source preview reads nothing back (#1220)', () => {
       // No source set: just the brush ring.
       await resetMeter(page);
       await hover(page, [[700, 300], [760, 320], [820, 340], [880, 360]]);
-      expect(await meter(page)).toEqual({ calls: 0, texels: 0 });
+      await expectOnlyCursorSamples(page, 4);
 
       // Source set, hovering: the preview follows the cursor.
       const src = await docToScreen(page, 300, 400);
@@ -102,7 +117,7 @@ test.describe('Stamp source preview reads nothing back (#1220)', () => {
       await page.keyboard.up('Alt');
       await resetMeter(page);
       await hover(page, [[700, 300], [760, 320], [820, 340], [880, 400]]);
-      expect(await meter(page)).toEqual({ calls: 0, texels: 0 });
+      await expectOnlyCursorSamples(page, 4);
 
       // A stroke (history push at its start) and the frames after it. Only
       // the layer panel's thumbnail refresh may read back, and it is tiny.

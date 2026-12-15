@@ -258,6 +258,8 @@ test.describe('autofix 2033–2038', () => {
     await createDocument(page, 200, 200, false);
     await addLayer(page);
     await drawRect(page, 50, 50, 100, 100, { r: 0, g: 0, b: 255 });
+    await settled(page);
+    const [outsideBefore] = await compositedAt(page, [[49, 100]]);
     await configureEffect(page, 'Inner Glow', { Size: 1, Spread: 0, Opacity: 100 });
     await setEffectColor(page, 'Glow color', 255, 255, 0);
     await closeEffectsPanel(page);
@@ -270,9 +272,12 @@ test.describe('autofix 2033–2038', () => {
       expect(p![2], `${name}: ${p}`).toBeGreaterThan(230);
       expect(p![0], `${name}: ${p}`).toBeLessThan(20);
     }
-    // The edge pixel is the one-pixel yellow rim; outside stays white.
+    // The edge pixel is the one-pixel yellow rim; outside is as it was before
+    // the glow (white, or 254 in Firefox, whose truncated pointer leaves the
+    // drawn square a faint fringe there).
     expect(edge![0], `edge: ${edge}`).toBeGreaterThan(200);
     expect(edge![2], `edge: ${edge}`).toBeLessThan(60);
-    expect(outside, `outside: ${outside}`).toEqual([255, 255, 255, 255]);
+    expect(outsideBefore![0], `outside before: ${outsideBefore}`).toBeGreaterThanOrEqual(254);
+    expect(outside, `outside: ${outside}`).toEqual(outsideBefore);
   });
 });
