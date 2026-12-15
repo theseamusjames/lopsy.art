@@ -93,12 +93,22 @@ async function installTextureHook(page: Page): Promise<void> {
   });
 }
 
+/**
+ * Live texture bytes, and how many live textures are layer-sized (8 MB or
+ * more: a float, float base or layer texture of this 2048² document). The
+ * Layers-panel thumbnail's content-bounds read keeps a few small scratch
+ * textures in the pool; they are not what this spec guards.
+ */
 async function textureStats(page: Page): Promise<{ count: number; mb: number }> {
   return page.evaluate(() => {
     const live = (window as unknown as TexHook).__liveTextures;
     let bytes = 0;
-    for (const b of live.values()) bytes += b;
-    return { count: live.size, mb: bytes / (1024 * 1024) };
+    let large = 0;
+    for (const b of live.values()) {
+      bytes += b;
+      if (b >= 8 * 1024 * 1024) large++;
+    }
+    return { count: large, mb: bytes / (1024 * 1024) };
   });
 }
 
