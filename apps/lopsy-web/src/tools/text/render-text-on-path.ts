@@ -86,6 +86,31 @@ export function pathTextFont(layer: TextLayer): string {
   });
 }
 
+/** The part of a 2D context's state that path text sets before it measures or draws. */
+export interface PathTextContextState {
+  font: string;
+  textBaseline: CanvasTextBaseline;
+  textRendering?: CanvasTextRendering;
+}
+
+/**
+ * Set the state path text is measured and drawn with. Measuring and drawing
+ * both call this, so the advances that place the glyphs are the ones they
+ * are drawn with, also after a resize has reset the context.
+ *
+ * `geometricPrecision` because macOS thickens Canvas2D text by default (font
+ * smoothing dilation): path text came out bolder than the engine's point
+ * text, and thin cuts such as Bungee Inline's inline closed up (#1560).
+ * Chromium then draws it as thin as the engine, with the same advances.
+ * Firefox and WebKit on a Mac accept the property but still thicken; a
+ * browser without it keeps its default.
+ */
+export function applyPathTextState(ctx: PathTextContextState, font: string): void {
+  ctx.font = font;
+  ctx.textBaseline = 'alphabetic';
+  if ('textRendering' in ctx) ctx.textRendering = 'geometricPrecision';
+}
+
 /**
  * Render `layer`'s text along the given Bezier path and return the pixel
  * data plus the document-space offset the caller should place the layer at.
@@ -110,8 +135,7 @@ export function renderTextOnPath(
   if (!measureCtx) return null;
 
   const fontString = pathTextFont(layer);
-  measureCtx.font = fontString;
-  measureCtx.textBaseline = 'alphabetic';
+  applyPathTextState(measureCtx, fontString);
 
   const glyphWidths: number[] = [];
   const inkRects: (GlyphInkRect | null)[] = [];
@@ -138,8 +162,7 @@ export function renderTextOnPath(
   // have been left over from a previous call.
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.clearRect(0, 0, bounds.w, bounds.h);
-  ctx.font = fontString;
-  ctx.textBaseline = 'alphabetic';
+  applyPathTextState(ctx, fontString);
   const colors = unitColors(text.length, color, layer.colorSpans);
 
   for (const placement of placements) {
