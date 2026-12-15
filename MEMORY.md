@@ -1514,3 +1514,19 @@ TypeScript follows to the WebGL build when the wgpu one is not built
   build: nothing says which sources it was built from, so a failure on it
   cannot be told from one in the checkout. With sccache warm,
   `pnpm run wasm:build:e2e` takes under a minute.
+
+## macOS thickens Canvas2D text; `textRendering = 'geometricPrecision'` stops it in Chromium
+
+- On a Mac every browser dilates Canvas2D `fillText` (font smoothing), so
+  text drawn into a detached 2D canvas comes out bolder than the engine's
+  raster: Bungee Inline's inline cut nearly closes (#1560; 90 px `KUDU 1`,
+  12,537 dark px as engine point text, 13,730 as path text). Linux does
+  not, so it never reproduces in CI.
+- Chromium: `ctx.textRendering = 'geometricPrecision'` gives 12,530 and
+  leaves `measureText` advances unchanged. Set it with the font, on the
+  measuring context too, and again after a resize (which resets context
+  state): `applyPathTextState` in `tools/text/render-text-on-path.ts`.
+- Firefox and WebKit accept the property but still thicken. What stops it
+  in all three is a canvas attached to the document (even `display: none`),
+  which inherits `reset.css`'s `-webkit-font-smoothing: antialiased` /
+  `-moz-osx-font-smoothing: grayscale`; styling a detached canvas does not.
