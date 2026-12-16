@@ -55,6 +55,7 @@ import init, {
   uploadLayerPixelsCompressedU16,
   readLayerThumbnail as rawReadLayerThumbnail,
   readLayerThumbnailOfRect as rawReadLayerThumbnailOfRect,
+  readLayerContentBoundsLater as rawReadLayerContentBoundsLater,
   readCompositeThumbnail as rawReadCompositeThumbnail,
   bakeLayerEffects as rawBakeLayerEffects,
   duplicateLayerTexture,
@@ -685,6 +686,13 @@ export const readLayerPixelsForFill = asyncReadback(rawReadLayerPixelsForFill);
 export const readSelectionMask = asyncReadback(rawReadSelectionMask);
 /** A layer's opaque bounds, texture-local `[x, y, width, height]`; empty when the read failed. */
 export const getLayerContentBounds = asyncReadback(rawGetLayerContentBounds);
+/**
+ * `getLayerContentBounds` for a reader that changes nothing with it (the
+ * Layers-panel thumbnail): deferred on WebGL too, so it never blocks on the
+ * GPU's backlog after a stroke or an undo (#2045). Empty when it failed.
+ */
+export const readLayerContentBoundsLater = asyncReadback(
+  answersLater<[Engine, string], Int32Array>(rawReadLayerContentBoundsLater), 'any-time');
 /** A layer mask's coverage, one byte per pixel, sized like the mask texture. */
 export const readMaskTexture = asyncReadback(answersLater<[Engine, string], Uint8Array | undefined>(rawReadMaskTexture));
 /** A layer's content-cropped pixels as an LZ4 16-bit blob, for the context-loss backup. */

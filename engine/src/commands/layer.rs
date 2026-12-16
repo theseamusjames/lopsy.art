@@ -280,6 +280,28 @@ pub async fn get_layer_content_bounds(cx: Cx, layer_id: String) -> Vec<i32> {
     }
 }
 
+/// The layer's texture-local content bounds `[x, y, width, height]` as a
+/// [`Read`] the host may answer later: the GPU reduce of
+/// `get_layer_content_bounds` without its CPU fallback, for a reader that
+/// acts on nothing in the document with it (the Layers-panel thumbnail).
+/// Its export defers the read on WebGL, so asking right after a stroke does
+/// not wait for the GPU to drain (#2045). Empty (`[]`) for a layer with no
+/// texture or when the reduce fails; `[0, 0, 0, 0]` for an empty layer.
+pub fn read_layer_content_bounds(engine: &mut EngineInner, layer_id: &str) -> Read<Vec<i32>> {
+    let Some(&tex) = engine.layer_textures.get(layer_id) else {
+        return Read::ready(Ok(Vec::new()));
+    };
+    let Some((w, h)) = engine.texture_pool.get_size(tex) else {
+        return Read::ready(Ok(Vec::new()));
+    };
+    if !engine.texture_pool.contains(tex) {
+        return Read::ready(Ok(Vec::new()));
+    }
+    crate::document::content_bounds_gpu::texture_content_bounds(engine, tex, w, h)
+        .map(|rect| vec![rect.x, rect.y, rect.width as i32, rect.height as i32])
+        .or(Vec::new())
+}
+
 /// Bake a layer's effects (and, with `bake_mask`, its mask) into its own
 /// texture without reading it back: see `compositor::bake_layer_effects`.
 pub fn bake_layer_effects(engine: &mut EngineInner, layer_id: &str, bake_mask: bool) -> Result<(), String> {

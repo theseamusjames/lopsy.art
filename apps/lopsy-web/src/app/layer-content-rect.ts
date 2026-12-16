@@ -4,6 +4,7 @@ import {
   getLayerContentBounds,
   getLayerEngineBounds,
   layerContentGeneration,
+  readLayerContentBoundsLater,
 } from '../engine-wasm/wasm-bridge';
 import { pixelDataManager } from '../engine/pixel-data-manager';
 
@@ -141,6 +142,43 @@ export function peekLayerContentRectLocal(engine: Engine, layerId: string): Rect
     void readLocal(engine, layerId, key).then(() => onRefreshed?.());
   }
   return undefined;
+}
+
+/**
+ * The texture-local content rect for a reader that changes nothing with it
+ * (the Layers-panel thumbnail), or undefined when the read failed. The
+ * cached rect when it is current; otherwise a read that answers later on
+ * WebGL too, so a thumbnail refreshed right after a stroke or an undo does
+ * not block the main thread on the GPU's backlog (#2045). The answer is
+ * true of the layer as it was when asked; it is cached only if the layer is
+ * still that way when it lands. It is not shared with the in-turn reads
+ * above: an action that moves pixels by its rect must not wait on a fence.
+ */
+export async function readLayerContentRectLocalLater(
+  engine: Engine,
+  layerId: string,
+): Promise<Rect | null | undefined> {
+  const { key } = describeLayer(engine, layerId);
+  const cached = cache.get(layerId);
+  if (cached && cached.key === key) return cached.rect;
+  let local: Int32Array;
+  try {
+    local = await readLayerContentBoundsLater(engine, layerId);
+  } catch {
+    return undefined;
+  }
+  if (local.length < 4 || engine !== cachedEngine) return undefined;
+  const now = describeLayer(engine, layerId).key;
+  if (now !== key) {
+    // The layer changed while the rect was out (a crop on leaving it, a
+    // stroke): the rect may not fit the texture any more. Use one that is
+    // known for the layer as it is, or none.
+    const current = cache.get(layerId);
+    return current && current.key === now ? current.rect : undefined;
+  }
+  const rect = toRect(local);
+  if (cache.get(layerId)?.key !== key) cache.set(layerId, { key, rect });
+  return rect;
 }
 
 /**
