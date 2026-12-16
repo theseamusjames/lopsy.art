@@ -51,7 +51,7 @@ describe('readLayerContentRectLocalLater (#2045)', () => {
     expect(deferred).not.toHaveBeenCalled();
   });
 
-  it('drops an answer for a layer that changed while it was out', async () => {
+  it('reads again when the layer changed while the rect was out', async () => {
     const read = readLayerContentRectLocalLater(engine, 'a');
     // A crop on leaving the layer lands first, with its own rect.
     state.size = [30, 40];
@@ -59,12 +59,29 @@ describe('readLayerContentRectLocalLater (#2045)', () => {
     later(Int32Array.from([10, 20, 30, 40]));
     expect(await read).toEqual({ x: 0, y: 0, width: 30, height: 40 });
 
-    // A stroke with nothing known for the new pixels: no rect.
+    // A stroke with nothing known for the new pixels: the rect is read
+    // again for the layer as it is now, not dropped for the whole texture.
     state.generation = 2;
+    deferred.mockClear();
     const again = readLayerContentRectLocalLater(engine, 'a');
     state.generation = 3;
     later(Int32Array.from([1, 1, 1, 1]));
-    expect(await again).toBeUndefined();
+    await vi.waitFor(() => expect(deferred).toHaveBeenCalledTimes(2));
+    later(Int32Array.from([5, 6, 7, 8]));
+    expect(await again).toEqual({ x: 5, y: 6, width: 7, height: 8 });
+    expect(peekLayerContentRectLocal(engine, 'a')).toEqual({ x: 5, y: 6, width: 7, height: 8 });
+    expect(inTurn).not.toHaveBeenCalled();
+  });
+
+  it('gives up with no rect when the layer keeps changing under every read', async () => {
+    const read = readLayerContentRectLocalLater(engine, 'a');
+    for (let reads = 1; reads <= 4; reads++) {
+      await vi.waitFor(() => expect(deferred).toHaveBeenCalledTimes(reads));
+      state.generation++;
+      later(Int32Array.from([1, 1, 1, 1]));
+    }
+    expect(await read).toBeUndefined();
+    expect(deferred).toHaveBeenCalledTimes(4);
   });
 
   it('is undefined when the read failed and null for an empty layer', async () => {

@@ -153,33 +153,44 @@ export function peekLayerContentRectLocal(engine: Engine, layerId: string): Rect
  * true of the layer as it was when asked; it is cached only if the layer is
  * still that way when it lands. It is not shared with the in-turn reads
  * above: an action that moves pixels by its rect must not wait on a fence.
+ *
+ * A rect that lands after the layer changed is read again, up to
+ * `STALE_RECT_RETRIES` times: answering undefined sends the thumbnail to
+ * the whole texture, which for a layer expanded to the document shows its
+ * content shrunk to a speck (#2028) until the layer's pixels next change.
  */
 export async function readLayerContentRectLocalLater(
   engine: Engine,
   layerId: string,
 ): Promise<Rect | null | undefined> {
-  const { key } = describeLayer(engine, layerId);
-  const cached = cache.get(layerId);
-  if (cached && cached.key === key) return cached.rect;
-  let local: Int32Array;
-  try {
-    local = await readLayerContentBoundsLater(engine, layerId);
-  } catch {
-    return undefined;
-  }
-  if (local.length < 4 || engine !== cachedEngine) return undefined;
-  const now = describeLayer(engine, layerId).key;
-  if (now !== key) {
+  for (let attempt = 0; attempt <= STALE_RECT_RETRIES; attempt++) {
+    const { key } = describeLayer(engine, layerId);
+    const cached = cache.get(layerId);
+    if (cached && cached.key === key) return cached.rect;
+    let local: Int32Array;
+    try {
+      local = await readLayerContentBoundsLater(engine, layerId);
+    } catch {
+      return undefined;
+    }
+    if (local.length < 4 || engine !== cachedEngine) return undefined;
+    const now = describeLayer(engine, layerId).key;
+    if (now === key) {
+      const rect = toRect(local);
+      if (cache.get(layerId)?.key !== key) cache.set(layerId, { key, rect });
+      return rect;
+    }
     // The layer changed while the rect was out (a crop on leaving it, a
     // stroke): the rect may not fit the texture any more. Use one that is
-    // known for the layer as it is, or none.
+    // known for the layer as it is, or read again.
     const current = cache.get(layerId);
-    return current && current.key === now ? current.rect : undefined;
+    if (current && current.key === now) return current.rect;
   }
-  const rect = toRect(local);
-  if (cache.get(layerId)?.key !== key) cache.set(layerId, { key, rect });
-  return rect;
+  return undefined;
 }
+
+/** How many times a thumbnail's rect is read again after landing stale. */
+const STALE_RECT_RETRIES = 3;
 
 /**
  * Texture-local content rects of several layers, each true of its layer as
