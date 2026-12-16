@@ -1090,7 +1090,7 @@ export function syncPathTextLayers(
       const x = result.x + offsetX;
       const y = result.y + offsetY;
       uploadLayerPixels(engine, layer.id, result.pixels, result.width, result.height, x, y);
-      setPathTextGlyphBoxes(layer.id, result.glyphBoxes);
+      setPathTextGlyphBoxes(layer.id, result.glyphBoxes, result.layout);
       onPositionChange(layer.id, x, y, result.x, result.y);
     } else {
       // Empty result — clear the layer texture and park it at the origin.

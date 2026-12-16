@@ -6,7 +6,8 @@ import { useEditorStore } from '../../app/editor-store';
 import { useToolSettingsStore } from '../../app/tool-settings-store';
 import { toDocumentColor } from '../../app/document-color';
 import { hitTestTextLayer } from './text-hit-test';
-import { getPathTextGlyphBoxes } from './path-text-hit-boxes';
+import { getPathTextGlyphBoxes, getPathTextLayout } from './path-text-hit-boxes';
+import { pathTextOffsetAt } from './path-text-caret';
 import { engineRenderedSize } from './text-geometry';
 import { createTextLayer } from '../../layers/layer-model';
 import { nextDefaultLayerName } from '../../layers/layer-naming';
@@ -176,6 +177,14 @@ function editingLayoutPoint(editing: TextEditingState, canvasPos: Point): Point 
 
 /** Map a document-space point to a UTF-16 offset in the edited text via the engine. */
 function hitTestOffset(editing: TextEditingState, canvasPos: Point): number {
+  // Path-bound text: the nearest placed character on the path, not the
+  // engine's straight-line layout, so the click lands where the caret shows.
+  const layer = useEditorStore.getState().document.layers.find((l) => l.id === editing.layerId);
+  const pathLayout = layer?.type === 'text' && layer.pathId ? getPathTextLayout(layer.id) : null;
+  if (layer && pathLayout) {
+    const offset = pathTextOffsetAt(pathLayout, { x: canvasPos.x - layer.x, y: canvasPos.y - layer.y });
+    if (offset !== null) return Math.min(offset, editing.text.length);
+  }
   const engine = getEngine();
   if (!engine) return editing.text.length;
   const local = editingLayoutPoint(editing, canvasPos);
@@ -562,9 +571,9 @@ export function handleTextDown(ctx: InteractionContext): InteractionState | unde
       colorSpans: hitLayer.colorSpans ?? [],
     };
     // The click that enters editing also places the caret, as one made while
-    // editing would. Path text lays out along its path, not in layout space,
-    // so its caret stays at the end.
-    if (hasReEditContent && !hitLayer.pathId) {
+    // editing would. Path text finds it on its path layout, without the
+    // engine's re-edit layout.
+    if (hasReEditContent || hitLayer.pathId) {
       editingState.cursorPos = hitTestOffset(editingState, canvasPos);
     }
     beginEditSession(editingState, hitLayer);

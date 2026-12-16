@@ -1,6 +1,7 @@
 import type { TextEditingState, TextDragState } from '../ui-store';
 import type { TextStyle } from '../../tools/text/text';
 import type { Point, TextLayer } from '../../types';
+import { pathTextCaret, pathTextSelectionPolygons, type PathTextLayout } from '../../tools/text/path-text-caret';
 
 const BORDER_COLOR = '#2196F3';
 const CURSOR_COLOR = '#2196F3';
@@ -160,5 +161,50 @@ function drawEditChrome(
   ctx.moveTo(originX + cx, originY + cTop);
   ctx.lineTo(originX + cx, originY + cTop + cHeight);
   ctx.stroke();
+  ctx.restore();
+}
+
+/**
+ * The editing chrome of path-bound text: a highlight behind each selected
+ * character and the blinking caret, both following the path. `layout` is
+ * the last path render's, relative to the layer texture, which sits at
+ * (`originX`, `originY`) in document space.
+ */
+export function renderPathTextEditOverlay(
+  ctx: CanvasRenderingContext2D,
+  editing: TextEditingState,
+  layout: PathTextLayout,
+  originX: number,
+  originY: number,
+  zoom: number,
+  cursorBlinkPhase: number,
+): void {
+  ctx.save();
+  ctx.translate(originX, originY);
+
+  const anchor = editing.selectionAnchor;
+  if (anchor !== null && anchor !== editing.cursorPos) {
+    const polygons = pathTextSelectionPolygons(
+      layout, Math.min(anchor, editing.cursorPos), Math.max(anchor, editing.cursorPos),
+    );
+    ctx.fillStyle = SELECTION_COLOR;
+    ctx.beginPath();
+    for (const polygon of polygons) {
+      polygon.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
+      ctx.closePath();
+    }
+    ctx.fill();
+  }
+
+  const caret = cursorBlinkPhase % 60 < 30 ? pathTextCaret(layout, editing.cursorPos) : null;
+  if (caret) {
+    ctx.strokeStyle = CURSOR_COLOR;
+    ctx.lineWidth = 1.5 / zoom;
+    ctx.setLineDash([]);
+    ctx.beginPath();
+    ctx.moveTo(caret[0].x, caret[0].y);
+    ctx.lineTo(caret[1].x, caret[1].y);
+    ctx.stroke();
+  }
   ctx.restore();
 }

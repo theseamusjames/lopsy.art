@@ -25,6 +25,7 @@ import {
   type GlyphInkRect,
   type PlacedGlyphBox,
 } from './path-text-geometry';
+import { offsetPathTextLayout, type PathTextLayout } from './path-text-caret';
 import { canvasColorSpace, contextOptions } from '../../engine/color-space';
 import { canvasColorString } from '../../utils/canvas-color';
 import { withEngineFace } from '../../utils/engine-font-faces';
@@ -42,6 +43,8 @@ export interface PathTextRenderResult {
   y: number;
   /** Each inked glyph's box, relative to the texture's top-left. */
   glyphBoxes: PlacedGlyphBox[];
+  /** Every placed character, relative to the texture's top-left, for the edit caret and selection. */
+  layout: PathTextLayout;
 }
 
 let scratchCanvas: HTMLCanvasElement | null = null;
@@ -166,8 +169,14 @@ export function renderTextOnPath(
 
   const glyphWidths: number[] = [];
   const inkRects: (GlyphInkRect | null)[] = [];
+  // The line's extent for the edit caret and selection: the font's, so they
+  // keep one height whatever the characters selected.
+  let ascent = 0;
+  let descent = 0;
   for (const char of text) {
     const metrics = measureCtx.measureText(char);
+    ascent = Math.max(ascent, metrics.fontBoundingBoxAscent || 0);
+    descent = Math.max(descent, metrics.fontBoundingBoxDescent || 0);
     const advance = metrics.width + letterSpacing;
     glyphWidths.push(advance);
     inkRects.push(glyphInkRect(metrics, advance));
@@ -175,6 +184,18 @@ export function renderTextOnPath(
 
   const placements = placeTextOnPath(text, glyphWidths, anchors, pathClosed, fontSize, layer.textAlign);
   if (placements.length === 0) return null;
+
+  const docLayout: PathTextLayout = {
+    cells: placements.map((p) => ({
+      charIndex: p.charIndex,
+      x: p.x,
+      y: p.y,
+      rotation: p.rotation,
+      advance: glyphWidths[p.charIndex] ?? fontSize * 0.6,
+    })),
+    ascent: ascent || fontSize * 0.8,
+    descent: descent || fontSize * 0.2,
+  };
 
   // Sizing the texture to the glyphs' ink (not a font size of padding around
   // each one) keeps the Text tool's hit box and hover outline on the type.
@@ -211,6 +232,7 @@ export function renderTextOnPath(
     x: bounds.x,
     y: bounds.y,
     glyphBoxes: offsetGlyphBoxes(docBoxes, -bounds.x, -bounds.y),
+    layout: offsetPathTextLayout(docLayout, -bounds.x, -bounds.y),
   };
 }
 

@@ -975,7 +975,7 @@ describe('path-bound text and web font loading (#823)', () => {
     const engine = makeFakeEngine();
     vi.mocked(bridge.uploadLayerPixels).mockClear();
     vi.mocked(renderTextOnPathMock).mockReturnValueOnce({
-      pixels: new Uint8Array(4), width: 1, height: 1, x: 23, y: 198, glyphBoxes: [],
+      pixels: new Uint8Array(4), width: 1, height: 1, x: 23, y: 198, glyphBoxes: [], layout: { cells: [], ascent: 0, descent: 0 },
     });
     const moved = { ...makePathText('Inter'), x: 54, y: 218, pathAnchorX: 34, pathAnchorY: 218 };
     const onPositionChange = vi.fn();
@@ -988,7 +988,7 @@ describe('path-bound text and web font loading (#823)', () => {
     fonts.loaded = true;
     const engine = makeFakeEngine();
     vi.mocked(renderTextOnPathMock).mockReturnValueOnce({
-      pixels: new Uint8Array(4), width: 1, height: 1, x: 34, y: 218, glyphBoxes: [],
+      pixels: new Uint8Array(4), width: 1, height: 1, x: 34, y: 218, glyphBoxes: [], layout: { cells: [], ascent: 0, descent: 0 },
     });
     const justBound = { ...makePathText('Inter'), x: 100, y: 100 };
     const onPositionChange = vi.fn();
