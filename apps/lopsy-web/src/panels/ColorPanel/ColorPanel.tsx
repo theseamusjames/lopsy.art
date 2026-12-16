@@ -8,6 +8,8 @@ import { rgbToHex6 } from '../../utils/color';
 import { cleanHexText, parseHexInput } from '../../components/ColorPicker/hex-input';
 import { useToolSettingsStore } from '../../app/tool-settings-store';
 import { useEditorStore } from '../../app/editor-store';
+import { useUIStore } from '../../app/ui-store';
+import { applyTextColor, editedTextRange, textColorDisplay } from '../../tools/text/apply-text-color';
 import { convertColorToDocMode } from '../../utils/color-mode';
 import { rgbToLab, labToRgb, rgbToCmyk, cmykToRgb } from '../../utils/color-spaces';
 import type { Color } from '../../types';
@@ -27,15 +29,24 @@ export function ColorPanel() {
   const onSwap = useToolSettingsStore((s) => s.swapColors);
   const colorMode = useEditorStore((s) => s.document.colorMode);
   const indexedPalette = useEditorStore((s) => s.document.indexedPalette);
+  const textEditing = useUIStore((s) => s.textEditing);
   const [hexInput, setHexInput] = useState(colorToHex(foregroundColor));
   const [editingBg, setEditingBg] = useState(false);
+  // With a text range selected mid-edit, the foreground controls show and
+  // set that range's colour, as the options bar's Text color swatch does,
+  // rather than the text's base colour (#2042).
+  const textRangeTarget = !editingBg && editedTextRange(textEditing) !== null;
+  const textRangeColor = useMemo(
+    () => (textRangeTarget && textEditing ? textColorDisplay(textEditing, null, foregroundColor).pickerColor : null),
+    [textRangeTarget, textEditing, foregroundColor],
+  );
 
   const isGrayscale = colorMode === 'grayscale';
   const isIndexed = colorMode === 'indexed';
   const isLab = colorMode === 'lab';
   const isCmyk = colorMode === 'cmyk';
-  const activeColor = editingBg ? backgroundColor : foregroundColor;
-  const setActiveColor = editingBg ? onBackgroundChange : onForegroundChange;
+  const activeColor = editingBg ? backgroundColor : (textRangeColor ?? foregroundColor);
+  const setActiveColor = editingBg ? onBackgroundChange : textRangeTarget ? applyTextColor : onForegroundChange;
   // Lab and CMYK documents store sRGB but edit in their own units, so the
   // sliders derive from the active color on every render.
   const lab = useMemo(() => rgbToLab(activeColor), [activeColor]);

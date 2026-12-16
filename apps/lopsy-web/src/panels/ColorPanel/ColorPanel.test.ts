@@ -74,4 +74,58 @@ describe('ColorPanel', () => {
     setText('123456');
     expect(fg()).toEqual({ r: 0x12, g: 0x34, b: 0x56 });
   });
+
+  // #2042: with a text range selected mid-edit, a Color panel pick recoloured
+  // the whole text (it set the foreground, the text's base colour) instead of
+  // the range, as the options bar's Text color swatch does.
+  it('recolours just the selected text range while editing, and shows its colour', async () => {
+    const [{ act, createElement }, { createRoot }, { ColorPanel }] = mods;
+    const { useToolSettingsStore } = await import('../../app/tool-settings-store');
+    const { useUIStore } = await import('../../app/ui-store');
+    const red = { r: 0xcc, g: 0x33, b: 0, a: 1 };
+    act(() => useToolSettingsStore.getState().setForegroundColor(red));
+    act(() =>
+      useUIStore.getState().startTextEditing({
+        layerId: 'text-1',
+        bounds: { x: 0, y: 0, width: null, height: null },
+        text: 'HELLO WORLD',
+        cursorPos: 6,
+        selectionAnchor: 11,
+        isNew: false,
+        originalVisible: true,
+        colorSpans: [],
+      }),
+    );
+    try {
+      container = document.createElement('div');
+      document.body.appendChild(container);
+      root = createRoot(container);
+      act(() => root!.render(createElement(ColorPanel)));
+      const field = container.querySelector<HTMLInputElement>('input[aria-label="Hex color value"]')!;
+      expect(field.value.toLowerCase()).toBe('cc3300');
+
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+      act(() => {
+        setter.call(field, '0066FF');
+        field.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      act(() => field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })));
+
+      const { r, g, b } = useToolSettingsStore.getState().foregroundColor;
+      expect({ r, g, b }).toEqual({ r: 0xcc, g: 0x33, b: 0 });
+      const spans = useUIStore.getState().textEditing?.colorSpans ?? [];
+      expect(spans.map((s) => [s.start, s.end, s.color.r, s.color.g, s.color.b])).toEqual([[6, 11, 0, 0x66, 0xff]]);
+      // The field shows the range's colour, not the base.
+      expect(field.value.toLowerCase()).toBe('0066ff');
+
+      // With no selection, the panel goes back to editing the foreground.
+      act(() => {
+        const editing = useUIStore.getState().textEditing!;
+        useUIStore.getState().startTextEditing({ ...editing, selectionAnchor: null });
+      });
+      expect(field.value.toLowerCase()).toBe('cc3300');
+    } finally {
+      act(() => useUIStore.getState().cancelTextEditing());
+    }
+  });
 });
