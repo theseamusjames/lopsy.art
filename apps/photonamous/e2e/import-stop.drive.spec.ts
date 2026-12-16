@@ -47,9 +47,20 @@ async function originalsInDrive(drive: FakeDrive): Promise<number> {
 test('Stop mid-way through a large import: at once, the imported stay, nothing more arrives', async ({ page }) => {
   const drive = await routeFakeDrive(page.context());
   await page.addInitScript(gisStubInitScript());
-  // Every upload takes a while, as a large RAW does.
+  // Every upload takes a while, as a large RAW does: the wait stands for the body being sent. Stop aborts the uploads of
+  // originals at once, so one still held here when Stop is pressed was cut off mid-way and never reaches Drive; passed
+  // on, it would land after Stop's clean-up had looked for what the stopped uploads left. (Previews still land.)
+  let isStopPressed = false;
+  let originalsHeld = 0;
   await page.context().route(UPLOADS, async (route: Route) => {
+    const isOriginal = route.request().postDataBuffer()?.includes('"lp.role":"original"') ?? false;
+    if (isOriginal) originalsHeld++;
     await new Promise((resolve) => setTimeout(resolve, 400));
+    if (isOriginal) originalsHeld--;
+    if (isOriginal && isStopPressed) {
+      await route.abort('aborted').catch(() => undefined);
+      return;
+    }
     await route.fallback().catch(() => undefined);
   });
   await signIn(page);
@@ -58,6 +69,9 @@ test('Stop mid-way through a large import: at once, the imported stay, nothing m
   await expect.poll(() => tiles(page).count(), { timeout: 60_000 }).toBeGreaterThanOrEqual(4);
 
   const strip = importStrip(page);
+  // Stopped while an original is on its way.
+  await expect.poll(() => originalsHeld, { timeout: 30_000, intervals: [10] }).toBeGreaterThan(0);
+  isStopPressed = true;
   await strip.getByRole('button', { name: 'Stop' }).click();
   // It shows at once, and ends promptly with what came in and what did not.
   await expect(strip).toContainText(/Stopping the import…|Import stopped/, { timeout: 1_000 });
