@@ -179,11 +179,14 @@ function editingLayoutPoint(editing: TextEditingState, canvasPos: Point): Point 
 function hitTestOffset(editing: TextEditingState, canvasPos: Point): number {
   // Path-bound text: the nearest placed character on the path, not the
   // engine's straight-line layout, so the click lands where the caret shows.
+  // Before its first path render it has no layout, and the caret goes to the end.
   const layer = useEditorStore.getState().document.layers.find((l) => l.id === editing.layerId);
-  const pathLayout = layer?.type === 'text' && layer.pathId ? getPathTextLayout(layer.id) : null;
-  if (layer && pathLayout) {
-    const offset = pathTextOffsetAt(pathLayout, { x: canvasPos.x - layer.x, y: canvasPos.y - layer.y });
-    if (offset !== null) return Math.min(offset, editing.text.length);
+  if (layer?.type === 'text' && layer.pathId) {
+    const pathLayout = getPathTextLayout(layer.id);
+    const offset = pathLayout
+      ? pathTextOffsetAt(pathLayout, { x: canvasPos.x - layer.x, y: canvasPos.y - layer.y })
+      : null;
+    return offset === null ? editing.text.length : Math.min(offset, editing.text.length);
   }
   const engine = getEngine();
   if (!engine) return editing.text.length;
