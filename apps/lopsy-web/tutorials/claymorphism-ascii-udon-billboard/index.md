@@ -11,6 +11,7 @@ cover: cover.jpg
 coverAlt: Lopsy with the finished Nami Udon billboard open. A coral clay bowl of wavy noodles sits in front of a mint circle on the left, and NAMI UDON, Slurp the wave. and a mint EXIT 14 pill with a plum arrow fill the right. The Layers panel lists Grain and the Message, Bowl and Backdrop groups.
 finished: finished-nami-udon-billboard.webp
 finishedAlt: The finished Nami Udon billboard, a wide peach board patterned with faint tildes. On the left, a puffy coral bowl holds a pile of thick wavy udon made of fused ~ characters, with a soft-boiled egg, a scalloped naruto with a pink spiral, green scallion rings, a rounded nori sheet, two white steam plumes made of tildes, and two chopsticks lifting a pair of strands. The bowl's band reads NAMI ~ UDON in cream, and a ring of ASCII characters circles the mint disc behind it. On the right, NAMI UDON in chunky plum letters, Slurp the wave. in bold plum, a mint pill reading EXIT 14 and a long plum arrow lined with lilac > chevrons.
+project: tutorials/claymorphism-ascii-udon-billboard/bdce902960a3/claymorphism-ascii-udon-billboard.lopsy
 ---
 
 Claymorphism makes flat shapes look as if they were pressed out of soft modelling clay. Every shape is puffy and matte, lit from the top left, with a soft coloured shadow under it and a pale rim of light just inside its edge. Pastel colours and big rounded corners finish the look.
