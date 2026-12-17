@@ -38,12 +38,24 @@ fn fs_main(@location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {
     // Healing: preserve source texture, match destination color
     // healed = source - srcMean + dstMean
     let srcMean = textureLoad(u_meanTex, vec2<i32>(0, 0), 0).rgb;
-    let dstMean = textureLoad(u_meanTex, vec2<i32>(1, 0), 0).rgb;
-    let healed = clamp(src.rgb - srcMean + dstMean, vec3<f32>(0.0), vec3<f32>(1.0));
+    let dstMeanTexel = textureLoad(u_meanTex, vec2<i32>(1, 0), 0);
+    // A mean texel's alpha is 0 when none of its taps was opaque. Over empty
+    // pixels there is no tone to match, and a mean of 0 would turn the source
+    // into its own negative offset (near black), so the tone falls back to the
+    // source's own: those pixels take the source as the Clone Stamp would.
+    let dstMean = select(srcMean, dstMeanTexel.rgb, dstMeanTexel.a > 0.0);
+    let tone = mix(srcMean, dstMean, existing.a);
+    let healed = clamp(src.rgb - srcMean + tone, vec3<f32>(0.0), vec3<f32>(1.0));
 
-    // Blend healed onto existing using stamp * opacity
+    // "Over" with stamp * opacity as the healed colour's coverage. The layer
+    // holds straight alpha, so compose premultiplied and divide back out: a
+    // soft edge over empty pixels stays the healed colour, thinner, instead
+    // of darkening toward the transparent pixels' black RGB.
     let a = src.a * stamp * params.u_opacity;
-    let blended = healed * a + existing.rgb * (1.0 - a);
     let outA = a + existing.a * (1.0 - a);
-    return vec4<f32>(blended, outA);
+    if (outA < 1e-6) {
+        return vec4<f32>(0.0);
+    }
+    let premul = healed * a + existing.rgb * existing.a * (1.0 - a);
+    return vec4<f32>(premul / outA, outA);
 }
