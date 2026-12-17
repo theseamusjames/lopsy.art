@@ -52,9 +52,13 @@ describe('the editor page, as a crawler that runs no scripts reads it', () => {
     expect(new Set(features).size).toBe(features.length);
   });
 
-  it('says the site tagline in every description, in the fallback and in llms.txt, but in no title', () => {
-    const descriptions = [...html.matchAll(/<meta (?:name|property)="(?:og:|twitter:)?description" content="([^"]*)"/g)];
-    expect(descriptions).toHaveLength(3);
+  it('gives search engines one description, which need not say the tagline', () => {
+    expect(only(/<meta name="description" content="([^"]*)"/g).trim()).not.toBe('');
+  });
+
+  it('says the site tagline in the link-preview descriptions, in the fallback and in llms.txt, but in no title', () => {
+    const descriptions = [...html.matchAll(/<meta (?:name|property)="(?:og:|twitter:)description" content="([^"]*)"/g)];
+    expect(descriptions).toHaveLength(2);
     for (const description of descriptions) expect(saysTagline(description[1] ?? '')).toBe(true);
 
     const app = JSON.parse(only(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)) as { description: string };
