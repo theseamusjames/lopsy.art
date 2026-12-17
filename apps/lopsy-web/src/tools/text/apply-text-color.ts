@@ -26,6 +26,17 @@ function selectionOf(editing: TextEditingState): [number, number] {
 }
 
 /**
+ * The range a foreground pick recolours instead of the foreground: set while
+ * editing text with a non-empty selection, so the Color panel's foreground
+ * controls act on the selected range as the Text color swatch does (#2042).
+ */
+export function editedTextRange(editing: TextEditingState | null): [number, number] | null {
+  if (!editing) return null;
+  const [start, end] = selectionOf(editing);
+  return start < end ? [start, end] : null;
+}
+
+/**
  * The colour the control shows for the current target:
  * - while editing, the selected range (or the whole text with no selection),
  *   over the foreground colour, which is the base colour while editing;

@@ -167,6 +167,16 @@ readback_export! {
     }
 }
 
+deferred_readback_export! {
+    /// `getLayerContentBounds` for a reader that changes nothing with it
+    /// (the Layers-panel thumbnail): answers later on WebGL too, so it never
+    /// blocks on the GPU's backlog (#2045). Wrap with `'any-time'`.
+    #[wasm_bindgen(js_name = "readLayerContentBoundsLater")]
+    pub fn read_layer_content_bounds_later(engine, layer_id: &str) -> Vec<i32> {
+        read(lopsy_engine::commands::layer::read_layer_content_bounds(engine, layer_id))
+    }
+}
+
 #[wasm_bindgen(js_name = "bakeLayerEffects")]
 pub fn bake_layer_effects(engine: &mut Engine, layer_id: &str, bake_mask: bool) -> Result<(), JsError> {
     lopsy_engine::commands::layer::bake_layer_effects(&mut engine.inner, layer_id, bake_mask).map_err(|e| JsError::new(&e))

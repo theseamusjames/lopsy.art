@@ -52,7 +52,10 @@ export function LayerThumbnail({ layerId }: LayerThumbnailProps) {
       const scale = Math.min(THUMB_SIZE / thumb.width, THUMB_SIZE / thumb.height);
       const w = thumb.width * scale;
       const h = thumb.height * scale;
-      ctx.drawImage(tempCanvas, (THUMB_SIZE - w) / 2, (THUMB_SIZE - h) / 2, w, h);
+      // On whole pixels: at a half-pixel offset a one-pixel strip (a thin
+      // stroke's thumbnail) came out at half strength, on one row or two
+      // depending on the browser's canvas backend.
+      ctx.drawImage(tempCanvas, Math.round((THUMB_SIZE - w) / 2), Math.round((THUMB_SIZE - h) / 2), w, h);
     };
 
     // The readback is expensive — a synchronous glReadPixels forces a

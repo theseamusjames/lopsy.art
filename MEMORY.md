@@ -1533,3 +1533,16 @@ TypeScript follows to the WebGL build when the wgpu one is not built
   `measureText` advances.
 - jsdom drops vendor properties set through `style.setProperty`; set the
   `style` attribute to test them.
+
+## `gpu::deferred` defers only the reads its start block begins
+`deferred_readback_export!` wraps the export's start block in
+`gpu::deferred`, which sets a flag only while that block runs. A
+`Read` the block starts (`read(command(engine, ..))`) goes into a
+pixel-pack buffer behind a fence. An `async fn` command wrapped with
+`task(|cx| ..)` starts its reads at the task's first poll, after the
+block has returned, so on WebGL they are still synchronous `readPixels`.
+A deferred export must return a `Read` started in the block, as
+`readLayerContentBoundsLater` does (#2045). To tell the two apart in a
+browser test, hook `WebGL2RenderingContext.prototype.readPixels`: the
+deferred form passes a numeric offset as its 7th argument, the
+synchronous form an array (`e2e/thumbnail-bounds-deferred-2045.spec.ts`).

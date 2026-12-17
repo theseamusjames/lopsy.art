@@ -102,6 +102,7 @@ import {
   committedTextLayerName,
 } from './text-interaction';
 import { DEFAULT_EFFECTS } from '../../layers/layer-model';
+import { clearPathTextGlyphBoxes, setPathTextGlyphBoxes } from './path-text-hit-boxes';
 import { discardDeferredHistoryEntry } from '../../app/store/deferred-history';
 import type { InteractionContext, InteractionState } from '../../app/interactions/interaction-types';
 import { DEFAULT_TRANSFORM_FIELDS } from '../../app/interactions/interaction-types';
@@ -335,12 +336,34 @@ describe('text down — clicking an existing text layer', () => {
     expect(editing.selectionAnchor).toBeNull();
   });
 
-  it('keeps the caret at the end of path text on entry', () => {
+  it('keeps the caret at the end of path text that has no path layout yet', () => {
     editorState.document.layers = [makeTextLayer({ pathId: 'path-1' })];
     textHitPosition.mockReturnValue(1);
     handleTextDown(makeCtx({ canvasPos: { x: 110, y: 60 } }));
     expect(textHitPosition).not.toHaveBeenCalled();
     expect(uiState.startTextEditing.mock.calls[0]![0].cursorPos).toBe(5);
+  });
+
+  // #2043: the entering click places the caret on the path layout, never on
+  // the engine's straight-line one.
+  it('places the caret of path text on its path layout on entry', () => {
+    const layer = makeTextLayer({ pathId: 'path-1' });
+    editorState.document.layers = [layer];
+    textHitPosition.mockReturnValue(4);
+    // Five 10-px characters going straight down from the texture's top-left.
+    setPathTextGlyphBoxes(layer.id, [{ left: -5, right: 5, top: -8, bottom: 2, x: 5, y: 25, rotation: 0 }], {
+      cells: [0, 1, 2, 3, 4].map((i) => ({ charIndex: i, x: 5, y: 5 + i * 10, rotation: Math.PI / 2, advance: 10 })),
+      ascent: 8,
+      descent: 2,
+    });
+    try {
+      // 13 px down the layer: past the middle of character 1, so before character 2.
+      handleTextDown(makeCtx({ canvasPos: { x: layer.x + 5, y: layer.y + 17 } }));
+      expect(textHitPosition).not.toHaveBeenCalled();
+      expect(uiState.startTextEditing.mock.calls[0]![0].cursorPos).toBe(2);
+    } finally {
+      clearPathTextGlyphBoxes(layer.id);
+    }
   });
 
   it('uses the raw layer position when no engine is available', () => {

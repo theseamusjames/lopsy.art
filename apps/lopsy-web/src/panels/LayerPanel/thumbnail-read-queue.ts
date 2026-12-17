@@ -1,23 +1,24 @@
 /**
  * Coalescing idle-time queue for GPU thumbnail readbacks.
  *
- * Thumbnail readbacks (`readLayerThumbnail`, `readChannelThumbnail`) are
- * synchronous `glReadPixels` calls. The bytes are tiny — a 24×24 thumb
- * is 2304 bytes — but the read forces a GPU pipeline flush, so it blocks
- * on every queued draw call the compositor still has in flight. Firing
- * one from a `useEffect` that reacts to a pixel-version bump lands the
- * stall on the frame right after the user lifts the pen (#741). Firing
- * five (ChannelsPanel: RGB + R/G/B/A) at once pays it five times over
- * (#747).
+ * Thumbnail readbacks (`readLayerThumbnail`, `readChannelThumbnail`, and
+ * the content rect a layer thumbnail is cut to) answer later on WebGL too:
+ * each goes into a pixel-pack buffer behind a fence and resolves once the
+ * GPU has caught up (#1767, #2045), so none of them blocks the main thread
+ * on the draws the compositor still has in flight. They used to be
+ * synchronous `glReadPixels` calls, and one fired from a `useEffect` that
+ * reacts to a pixel-version bump landed a stall on the frame right after
+ * the user lifted the pen (#741); five at once (ChannelsPanel: RGB +
+ * R/G/B/A) paid it five times over (#747). A reader added here must keep
+ * to deferred reads.
  *
  * This module batches those requests. The caller supplies a stable
  * `key` (used to dedup — for a layer thumbnail the layer id is enough;
  * for a channel thumbnail the key must include the channel) and a
  * reader function. When the browser is idle (or after a short timeout
  * on browsers without `requestIdleCallback`), every queued reader is
- * invoked in a single tick. The first read pays the pipeline sync; the
- * rest complete in a fraction of a millisecond because the GPU is
- * already drained.
+ * invoked in a single tick, so one burst of edits costs one batch of
+ * reads.
  */
 
 import { EngineGoneError } from '@lopsy/engine-web/readback-order';

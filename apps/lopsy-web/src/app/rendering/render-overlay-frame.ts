@@ -15,11 +15,11 @@ import { getMarqueePreview } from '../../tools/marquee/marquee-preview';
 import { createTransformState, type TransformState } from '../../tools/transform/transform';
 import { renderMeshWarpOverlay } from './render-mesh-warp';
 import { renderPathOverlay, renderLassoPreview, renderCropPreview, renderGradientPreview, renderPaintLinePreview, renderBrushCursor, renderStampSourcePreview, renderSymmetryCenter, renderPerspectiveCropOverlay } from './render-overlays';
-import { renderTextDragOverlay, renderTextEditOverlay, renderTextHoverBounds, renderTextHoverFrame } from './render-text-overlay';
+import { renderPathTextEditOverlay, renderTextDragOverlay, renderTextEditOverlay, renderTextHoverBounds, renderTextHoverFrame } from './render-text-overlay';
 import { measureTextFrame } from '../../engine-wasm/engine-sync';
 import { frameCorners } from '../../tools/text/text-transform';
 import { hitTestTextLayer } from '../../tools/text/text-hit-test';
-import { getPathTextGlyphBoxes } from '../../tools/text/path-text-hit-boxes';
+import { getPathTextGlyphBoxes, getPathTextLayout } from '../../tools/text/path-text-hit-boxes';
 import { engineRenderedSize } from '../../tools/text/text-geometry';
 import { renderGuides, renderGuidePreview, renderGuideRulerOverlays, renderGuideColorSwatch, renderSnapLines } from './render-guides';
 import { renderTiltShiftOverlay } from './render-tilt-shift-overlay';
@@ -80,8 +80,10 @@ export function renderOverlayFrame(overlayCanvas: HTMLCanvasElement, antPhase: n
   // The Move tool's handles around a live text layer replace the selection's.
   const textTransformTarget = getTextTransformTarget();
 
-  const editingLayerIsPathText = textEditing
-    && layers.some((l) => l.id === textEditing.layerId && l.type === 'text' && (l as TextLayer).pathId);
+  const editingPathTextLayer = textEditing
+    ? layers.find((l): l is TextLayer => l.id === textEditing.layerId && l.type === 'text' && !!(l as TextLayer).pathId)
+    : undefined;
+  const editingLayerIsPathText = !!editingPathTextLayer;
 
   const overlayCtx = overlayCanvas.getContext('2d', contextOptions);
   if (!overlayCtx) return;
@@ -173,6 +175,15 @@ export function renderOverlayFrame(overlayCanvas: HTMLCanvasElement, antPhase: n
       const texH = dims?.[1] ?? hoveredText.fontSize * hoveredText.lineHeight * (hoveredText.text.split('\n').length || 1);
       renderTextHoverBounds(overlayCtx, hoveredText, viewport.zoom, texW, texH);
     }
+  }
+  // Path-bound text is laid out along its path, not by the engine's
+  // straight-line layout, so its caret and highlight come from the path
+  // render's placed characters (#2043).
+  const pathTextLayout = editingPathTextLayer ? getPathTextLayout(editingPathTextLayer.id) : null;
+  if (textEditing && editingPathTextLayer && pathTextLayout) {
+    renderPathTextEditOverlay(
+      overlayCtx, textEditing, pathTextLayout, editingPathTextLayer.x, editingPathTextLayer.y, viewport.zoom, antPhase,
+    );
   }
   if (textEditing && !editingLayerIsPathText) {
     const text = toolState.settings.text;
