@@ -130,9 +130,14 @@ test('#1018: a scale drag past the canvas does no per-move thumbnail readback', 
   // triggered a readback. At most the one thumbnail refresh the
   // pointer-down's float lift queued: the 24 px thumbnail, and the layer's
   // content bounds it is read from (a row and a column profile, #2028).
+  // That bounds read answers later (#2045) and is read again, up to
+  // STALE_RECT_RETRIES (3) times, when the layer changed while it was out —
+  // which the growing float does — so it may take up to four pairs. The
+  // count is bounded whatever the number of moves.
   const thumbnailReads = readsDuringDrag.filter((r) => r.w <= 24 && r.h <= 24);
   expect(thumbnailReads.length).toBeLessThanOrEqual(1);
-  expect(readsDuringDrag.length).toBeLessThanOrEqual(3);
+  const boundsReads = readsDuringDrag.length - thumbnailReads.length;
+  expect(boundsReads).toBeLessThanOrEqual(2 * 4);
 
   await page.keyboard.press('Enter');
   await page.keyboard.press('Control+d');
