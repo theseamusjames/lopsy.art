@@ -1,4 +1,5 @@
-//! Shared stroke pipeline of the coverage tools, Dodge / Burn and Sponge.
+//! Shared stroke pipeline of the coverage tools, Dodge / Burn, Sponge and
+//! the Eraser.
 //!
 //! A stroke MAX-accumulates each dab's strength into a per-stroke coverage
 //! texture; the compositor previews `apply(layer, coverage)` every frame,
@@ -22,6 +23,7 @@ use crate::gpu::params::brush::{CoverageApplyParams, DodgeBurnDabParams};
 pub enum CoverageTool {
     DodgeBurn,
     Sponge,
+    Eraser,
 }
 
 impl CoverageTool {
@@ -29,6 +31,7 @@ impl CoverageTool {
         match self {
             Self::DodgeBurn => &shaders.dodge_burn,
             Self::Sponge => &shaders.sponge,
+            Self::Eraser => &shaders.eraser_apply,
         }
     }
 
@@ -36,6 +39,7 @@ impl CoverageTool {
         match self {
             Self::DodgeBurn => &engine.brush.stroke_dodge_textures,
             Self::Sponge => &engine.brush.stroke_sponge_textures,
+            Self::Eraser => &engine.brush.stroke_eraser_textures,
         }
     }
 
@@ -57,6 +61,11 @@ impl CoverageTool {
                 &mut engine.brush.stroke_sponge_textures,
                 &mut engine.brush.stroke_sponge_preview_textures,
                 &mut engine.brush.stroke_sponge_modes,
+            ),
+            Self::Eraser => (
+                &mut engine.brush.stroke_eraser_textures,
+                &mut engine.brush.stroke_eraser_preview_textures,
+                &mut engine.brush.stroke_eraser_modes,
             ),
         }
     }
@@ -109,6 +118,25 @@ pub(crate) fn begin_stroke(
     }
     engine.needs_recomposite = true;
     Ok(())
+}
+
+/// The coverage texture of `tool`'s stroke in progress on `layer_id`.
+pub(crate) fn coverage_texture(
+    engine: &EngineInner,
+    layer_id: &str,
+    tool: CoverageTool,
+) -> Option<TextureHandle> {
+    tool.coverage(engine).get(layer_id).copied()
+}
+
+/// Record texels a tool drew into the stroke's coverage texture with its
+/// own dab shader, so the preview and the bake cover them.
+pub(crate) fn note_touched(engine: &mut EngineInner, layer_id: &str, touched: Option<Rect>) {
+    if let Some(state) = engine.coverage_strokes.get_mut(layer_id) {
+        state.stroke.add(touched);
+        state.preview_pending.add(touched);
+    }
+    engine.needs_recomposite = true;
 }
 
 /// MAX-accumulate each dab's scalar strength (stamp × `strength`) into the

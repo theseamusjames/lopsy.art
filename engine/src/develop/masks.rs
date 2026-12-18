@@ -186,8 +186,9 @@ impl StageOne<'_> {
 /// - a brush, pencil or eraser stroke in progress (`brush.stroke_textures`:
 ///   `composite` merges it with its layer for the effects, or blends it
 ///   over the layer after it, "Active stroke texture"; never in an export);
-/// - a Dodge and Burn or Sponge stroke in progress
-///   (`brush.stroke_dodge_textures`, `brush.stroke_sponge_textures`:
+/// - a Dodge and Burn, Sponge or Eraser stroke in progress
+///   (`brush.stroke_dodge_textures`, `brush.stroke_sponge_textures`,
+///   `brush.stroke_eraser_textures`:
 ///   `coverage_stroke_gpu::render_preview` drawn in the layer's place);
 /// - a layer's mask being edited (`mask_edit_layer_id`: `composite` draws
 ///   that layer without its mask and the blue overlay into the composite,
@@ -229,6 +230,7 @@ pub(crate) fn stage_one_is_described(engine: &EngineInner) -> bool {
     brush.stroke_textures.is_empty()
         && brush.stroke_dodge_textures.is_empty()
         && brush.stroke_sponge_textures.is_empty()
+        && brush.stroke_eraser_textures.is_empty()
         && engine.mask_edit_layer_id.is_none()
         && engine.mask_filter_target.is_none()
         && engine.groups.adjustments.is_empty()

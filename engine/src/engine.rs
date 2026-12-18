@@ -161,6 +161,12 @@ pub struct BrushState {
     pub stroke_sponge_textures: HashMap<String, TextureHandle>,
     pub stroke_sponge_preview_textures: HashMap<String, TextureHandle>,
     pub stroke_sponge_modes: HashMap<String, u32>,
+    /// An eraser stroke's coverage: the most each texel has been erased by
+    /// any one dab of the stroke, so the Opacity is a ceiling, as the
+    /// brush's is, rather than compounding dab by dab.
+    pub stroke_eraser_textures: HashMap<String, TextureHandle>,
+    pub stroke_eraser_preview_textures: HashMap<String, TextureHandle>,
+    pub stroke_eraser_modes: HashMap<String, u32>,
     pub tip_texture: Option<TextureHandle>,
     pub tip_width: u32,
     pub tip_height: u32,
@@ -532,6 +538,9 @@ impl EngineInner {
                 stroke_sponge_textures: HashMap::new(),
                 stroke_sponge_preview_textures: HashMap::new(),
                 stroke_sponge_modes: HashMap::new(),
+                stroke_eraser_textures: HashMap::new(),
+                stroke_eraser_preview_textures: HashMap::new(),
+                stroke_eraser_modes: HashMap::new(),
                 tip_texture: None,
                 tip_width: 0,
                 tip_height: 0,
@@ -874,6 +883,13 @@ impl EngineInner {
             self.texture_pool.release(tex);
         }
         self.brush.stroke_sponge_modes.clear();
+        for (_, tex) in self.brush.stroke_eraser_textures.drain() {
+            self.texture_pool.release(tex);
+        }
+        for (_, tex) in self.brush.stroke_eraser_preview_textures.drain() {
+            self.texture_pool.release(tex);
+        }
+        self.brush.stroke_eraser_modes.clear();
         self.coverage_strokes.clear();
         self.overlays.stamp_preview = None;
         // Brush tip

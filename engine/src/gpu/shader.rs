@@ -130,6 +130,7 @@ const BRUSH_DAB_CIRCLE_FRAG: &str = translated!("brush/brush_dab_circle");
 const BRUSH_DAB_ALPHA_FRAG: &str = translated!("brush/brush_dab_alpha");
 const BRUSH_DAB_COLOR_FRAG: &str = translated!("brush/brush_dab_color");
 pub const ERASER_DAB_FRAG: &str = translated!("brush/eraser_dab");
+pub const ERASER_APPLY_FRAG: &str = translated!("brush/eraser_apply");
 pub const PENCIL_DAB_FRAG: &str = translated!("brush/pencil_dab");
 pub const QUICK_MASK_DAB_FRAG: &str = translated!("brush/quick_mask_dab");
 pub const CONTENT_BOUNDS_REDUCE_FRAG: &str = translated!("content_bounds_reduce");
@@ -319,6 +320,7 @@ typed_shaders! {
     FLOOD_FILL_APPLY: params::shape::FloodFillApplyParams = FLOOD_FILL_APPLY_FRAG;
     BUCKET_FILL_COLOR_MATCH: params::shape::BucketFillColorMatchParams = BUCKET_FILL_COLOR_MATCH_FRAG;
     ERASER_DAB: params::brush::EraserDabParams = ERASER_DAB_FRAG;
+    ERASER_APPLY: params::brush::CoverageApplyParams = ERASER_APPLY_FRAG;
     PENCIL_DAB: params::brush::PencilDabParams = PENCIL_DAB_FRAG;
     QUICK_MASK_DAB: params::brush::QuickMaskDabParams = QUICK_MASK_DAB_FRAG;
     DODGE_BURN: params::brush::CoverageApplyParams = DODGE_BURN_FRAG;
@@ -471,6 +473,7 @@ pub struct ShaderPrograms {
     pub brush_dab_alpha: ShaderProgram<params::brush::BrushDabParams>,
     pub brush_dab_color: ShaderProgram<params::brush::BrushDabParams>,
     pub eraser_dab: ShaderProgram<params::brush::EraserDabParams>,
+    pub eraser_apply: ShaderProgram<params::brush::CoverageApplyParams>,
     pub pencil_dab: ShaderProgram<params::brush::PencilDabParams>,
     pub quick_mask_dab: ShaderProgram<params::brush::QuickMaskDabParams>,
     pub content_bounds_reduce: ShaderProgram<params::core::ContentBoundsReduceParams>,
@@ -826,6 +829,7 @@ impl ShaderPrograms {
             brush_dab_alpha: compile(linker, &BRUSH_DAB_ALPHA)?,
             brush_dab_color: compile(linker, &BRUSH_DAB_COLOR)?,
             eraser_dab: compile(linker, &ERASER_DAB)?,
+            eraser_apply: compile(linker, &ERASER_APPLY)?,
             pencil_dab: compile(linker, &PENCIL_DAB)?,
             quick_mask_dab: compile(linker, &QUICK_MASK_DAB)?,
             content_bounds_reduce: compile(linker, &CONTENT_BOUNDS_REDUCE)?,
