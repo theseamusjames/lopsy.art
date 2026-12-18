@@ -1,4 +1,6 @@
+use lopsy_core::dab_rect::{dab_rect, DirtyRect};
 use lopsy_core::geometry::Rect;
+use crate::document::paint::coverage_stroke_gpu::{self as coverage, CoverageTool};
 use crate::engine::EngineInner;
 use crate::gpu::pass::{Blend, Target};
 use crate::gpu::texture_pool::TextureHandle;
@@ -19,6 +21,8 @@ fn layer_offset(engine: &EngineInner, layer_id: &str) -> (f32, f32) {
 }
 
 pub fn begin_stroke(engine: &mut EngineInner, layer_id: &str) -> Result<(), String> {
+    // An eraser stroke that never reached `end_stroke` is baked, not lost.
+    coverage::end_stroke(engine, layer_id, CoverageTool::Eraser);
     engine.ensure_layer_full_size(layer_id)?;
 
     // Track whether this stroke should apply the brush texture during compositing.
@@ -332,25 +336,53 @@ pub fn apply_eraser_dab(
     apply_eraser_dab_batch(engine, layer_id, &[cx, cy], size, hardness, opacity);
 }
 
+/// Erase along `points`. Inside a stroke (between `begin_stroke` and
+/// `end_stroke`) each dab MAX-accumulates `stamp × opacity` into the
+/// stroke's coverage (`coverage_stroke_gpu`, `CoverageTool::Eraser`), and
+/// the layer is erased by that coverage once, at `end_stroke`: overlapping
+/// dabs never erase a texel by more than the Opacity, as the brush never
+/// paints past it. Outside a stroke the batch is its own stroke.
 pub fn apply_eraser_dab_batch(
     engine: &mut EngineInner,
     layer_id: &str,
     points: &[f64],
     size: f32, hardness: f32, opacity: f32,
 ) {
-    let tex_handle = match engine.layer_textures.get(layer_id) {
-        Some(&h) => h,
-        None => return,
+    let has_coverage = coverage::coverage_texture(engine, layer_id, CoverageTool::Eraser).is_some();
+    let in_stroke = has_coverage || engine.brush.stroke_textures.contains_key(layer_id);
+    if !has_coverage {
+        // The eraser draws into coverage, not the brush's stroke texture
+        // `begin_stroke` made for it.
+        if let Some(stroke_tex) = engine.brush.stroke_textures.remove(layer_id) {
+            engine.texture_pool.release(stroke_tex);
+        }
+        engine.brush.stroke_use_brush_texture.remove(layer_id);
+        if coverage::begin_stroke(engine, layer_id, 0, CoverageTool::Eraser).is_err() {
+            return;
+        }
+    }
+
+    accumulate_eraser_dabs(engine, layer_id, points, size, hardness, opacity);
+
+    if !in_stroke {
+        coverage::end_stroke(engine, layer_id, CoverageTool::Eraser);
+    }
+}
+
+fn accumulate_eraser_dabs(
+    engine: &mut EngineInner,
+    layer_id: &str,
+    points: &[f64],
+    size: f32, hardness: f32, opacity: f32,
+) {
+    let Some(coverage_tex) = coverage::coverage_texture(engine, layer_id, CoverageTool::Eraser) else {
+        return;
     };
-    let (w, h) = engine.texture_pool.get_size(tex_handle).unwrap_or((1, 1));
-    if !engine.texture_pool.contains(tex_handle) {
+    if !engine.texture_pool.contains(coverage_tex) {
         return;
     }
-    // This pass renders at the layer's size and blits the whole scratch
-    // back, so scratch must match the layer exactly (see ensure_scratch_size).
-    if engine.ensure_scratch_size(w, h).is_err() { return; }
+    let (w, h) = engine.texture_pool.get_size(coverage_tex).unwrap_or((1, 1));
 
-    // Generate stamp
     let stamp_size = size.ceil() as u32;
     if stamp_size == 0 { return; }
     let stamp = lopsy_core::brush::generate_brush_stamp(stamp_size, hardness);
@@ -367,45 +399,48 @@ pub fn apply_eraser_dab_batch(
         Ok(h) => h,
         Err(_) => return,
     };
-    let _ = engine.texture_pool.upload_rgba(stamp_tex, 0, 0, stamp_size, stamp_size, &stamp_rgba,
-    );
+    let _ = engine.texture_pool.upload_rgba(stamp_tex, 0, 0, stamp_size, stamp_size, &stamp_rgba);
 
     let has_sel = engine.selection_mask_texture.is_some();
     let (layer_ox, layer_oy) = layer_offset(engine, layer_id);
+    let params = EraserDabParams {
+        opacity,
+        center: match points {
+            [x, y, ..] => [*x as f32, *y as f32],
+            _ => [0.0, 0.0],
+        },
+        size,
+        tex_size: [w as f32, h as f32],
+        has_selection: i32::from(has_sel),
+        doc_size: [engine.doc_width as f32, engine.doc_height as f32],
+        layer_offset: [layer_ox, layer_oy],
+    };
 
-    for chunk in points.chunks(2) {
-        if chunk.len() < 2 { break; }
-
-        // Render to scratch
-        let mut pass = engine.pass(&engine.shaders.eraser_dab, EraserDabParams {
-            opacity,
-            center: [chunk[0] as f32, chunk[1] as f32],
-            size,
-            tex_size: [w as f32, h as f32],
-            has_selection: i32::from(has_sel),
-            doc_size: [engine.doc_width as f32, engine.doc_height as f32],
-            layer_offset: [layer_ox, layer_oy],
-        })
-            .texture("u_stampTex", stamp_tex)
-            .texture("u_layerTex", tex_handle);
+    let mut touched = DirtyRect::default();
+    {
+        let mut pass = engine.pass(&engine.shaders.eraser_dab, params)
+            .texture("u_stampTex", stamp_tex);
         if let Some(mask) = live_texture(engine, engine.selection_mask_texture) {
             pass = pass.texture("u_selectionMask", mask);
         }
-        let _ = pass.viewport(0, 0, w as i32, h as i32)
-            .draw(Target::Framebuffer(engine.scratch_fbo_a));
-
-        // Copy scratch A -> layer
-        let _ = engine.pass(&engine.shaders.blit, ())
-            .texture("u_tex", engine.scratch_texture_a)
-            .viewport(0, 0, w as i32, h as i32)
-            .draw(Target::Texture(tex_handle));
+        if let Some(mut dabs) = pass.blend(Blend::Max).begin(Target::Texture(coverage_tex)) {
+            for chunk in points.chunks_exact(2) {
+                let (cx, cy) = (chunk[0] as f32, chunk[1] as f32);
+                let Some(rect) = dab_rect(cx, cy, size, w, h) else { continue };
+                touched.add(Some(rect));
+                dabs.set(&EraserDabParams { center: [cx, cy], ..params });
+                dabs.draw_in(rect);
+            }
+            dabs.end();
+        }
     }
 
     engine.texture_pool.release(stamp_tex);
-    engine.mark_layer_dirty(layer_id);
+    coverage::note_touched(engine, layer_id, touched.get());
 }
 
 pub fn end_stroke(engine: &mut EngineInner, layer_id: &str) {
+    coverage::end_stroke(engine, layer_id, CoverageTool::Eraser);
     let _stroke_opacity = engine.brush.stroke_opacity.remove(layer_id).unwrap_or(1.0);
 
     engine.brush.stroke_use_brush_texture.remove(layer_id);

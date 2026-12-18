@@ -39,7 +39,7 @@ uniforms! {
 }
 
 uniforms! {
-    /// `brush/dodge_burn.wgsl` and `brush/sponge.wgsl`: apply a stroke's coverage to the layer.
+    /// `brush/dodge_burn.wgsl`, `brush/sponge.wgsl` and `brush/eraser_apply.wgsl`: apply a stroke's coverage to the layer.
     pub struct CoverageApplyParams {
         pub mode: i32,
         pub exposure: f32,

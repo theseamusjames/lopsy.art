@@ -400,7 +400,7 @@ pub fn composite(engine: &mut EngineInner) -> Result<(), String> {
 
         // --- Color overlay + blend layer onto composite ---
         let overlay_desc = color_overlay.as_ref();
-        // If an in-progress dodge/burn stroke exists for this layer, render
+        // If an in-progress dodge/burn, sponge or eraser stroke exists for this layer, render
         // the preview (layer + coverage via dodge/burn shader) into the
         // per-stroke preview texture and composite that instead of the raw
         // layer. This way the stroke is non-destructive until `endStroke`
@@ -410,6 +410,9 @@ pub fn composite(engine: &mut EngineInner) -> Result<(), String> {
                 .map(|h| (h, tw, th))
         } else if engine.brush.stroke_sponge_textures.contains_key(&layer_id) {
             coverage_stroke_gpu::render_preview(engine, &layer_id, effect_tex_handle, tw, th, CoverageTool::Sponge)
+                .map(|h| (h, tw, th))
+        } else if engine.brush.stroke_eraser_textures.contains_key(&layer_id) {
+            coverage_stroke_gpu::render_preview(engine, &layer_id, effect_tex_handle, tw, th, CoverageTool::Eraser)
                 .map(|h| (h, tw, th))
         } else if merged_handle.is_some() {
             Some((effect_tex_handle, tw, th))
