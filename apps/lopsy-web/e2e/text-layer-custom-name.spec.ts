@@ -52,7 +52,8 @@ async function createHelloWorld(page: Page): Promise<LayerInfo> {
 async function recolorText(page: Page, hex: { r: number; g: number; b: number }): Promise<void> {
   await selectTextTool(page);
   await clickAtDoc(page, 160, 225);
-  await page.keyboard.press('ControlOrMeta+a');
+  // No selection: a foreground pick sets the base colour of the whole text.
+  // With a range selected it would recolour just that range (#2042).
   await setForegroundColor(page, hex.r, hex.g, hex.b);
   await page.keyboard.press('Tab');
   await page.waitForTimeout(150);
