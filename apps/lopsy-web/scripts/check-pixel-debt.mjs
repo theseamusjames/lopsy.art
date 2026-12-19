@@ -95,6 +95,7 @@ const LOPSY_ALLOWLIST = {
   'src/panels/LayerPanel/LayerPanel.test.ts': 1,             // replacement mask bytes for updateLayerMaskData
   'src/panels/LayerPanel/layer-selection.test.ts': 4,        // layer-alpha fixture for selectLayerAlpha, +3: late-read fixtures
   'src/panels/LayerPanel/thumbnail-read-queue.test.ts': 1,   // fixture buffer for mocked readback
+  'src/panels/PathsPanel/path-to-selection.test.ts': 1,     // #2059 fake 2D-context ImageData fixture
   'src/layers/mask-remap.test.ts': 1,                  // #1357 fixture mask
   'src/selection/selection-to-path.test.ts': 2,
   'src/selection/selection.test.ts': 21,               // +2: #1038 grow/shrink circle and rect fixtures, +2: combine-mode fixtures

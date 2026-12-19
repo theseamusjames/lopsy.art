@@ -248,6 +248,27 @@ test.describe('the Pen tool, Paths panel and Path menu, and the path commands', 
     expect((await historyLabels(page)).slice(-2)).toEqual(['Path to Selection', 'Fill']);
   });
 
+  // #2059: Path to Selection set the bounds to the whole canvas, so the Move
+  // tool showed no transform handles or transform-mode buttons for it.
+  test('Path to Selection frames the selection on the path, so the Move tool shows its transform', async ({ page }) => {
+    await freshDocument(page);
+    const corner = (x: number, y: number) => ({ point: { x, y } });
+    await run(page, { op: 'path.add', anchors: [corner(40, 30), corner(140, 30), corner(140, 105), corner(40, 105)], closed: true });
+    await showPathsPanel(page);
+    await page.getByRole('button', { name: 'Path to Selection', exact: true }).click();
+    await settle(page);
+    await pressKey(page, 'v');
+    const { selection, transform } = await page.evaluate(() => {
+      const w = window as unknown as Record<string, { getState: () => Record<string, unknown> }>;
+      const sel = w.__editorStore!.getState().selection as { bounds: unknown };
+      const t = w.__uiStore!.getState().transform as { originalBounds: unknown } | null;
+      return { selection: sel.bounds, transform: t?.originalBounds ?? null };
+    });
+    expect(selection).toEqual({ x: 40, y: 30, width: 100, height: 75 });
+    expect(transform).toEqual(selection);
+    await expect(page.locator('button:has-text("Skew")')).toBeVisible();
+  });
+
   test('path.stroke refuses a group with the dialog\'s toast text, and no selected path', async ({ page }) => {
     await freshDocument(page);
     expect((await runError(page, { op: 'path.stroke' })).message).toBe('No path is selected: pass path, or select one with path.select.');

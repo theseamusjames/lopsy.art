@@ -1,6 +1,9 @@
 import type { StoredPath } from '../../types/paths';
 import { useEditorStore } from '../../app/editor-store';
+import { useUIStore } from '../../app/ui-store';
 import { contextOptions } from '../../engine/color-space';
+import { selectionBounds } from '../../selection/selection';
+import { createTransformState } from '../../tools/transform/transform';
 
 export function pathToSelection(path: StoredPath): void {
   const editorState = useEditorStore.getState();
@@ -48,11 +51,11 @@ export function pathToSelection(path: StoredPath): void {
     mask[i] = imageData.data[i * 4 + 3] ?? 0;
   }
 
+  // Bounds-driven tools (the Move tool's transform handles, Crop, Define
+  // Pattern) read the rect, so it has to frame what the mask covers (#2059).
+  const rect = selectionBounds(mask, docW, docH)
+    ?? { x: 0, y: 0, width: docW, height: docH };
   editorState.pushHistoryMetadata('Path to Selection');
-  editorState.setSelection(
-    { x: 0, y: 0, width: docW, height: docH },
-    mask,
-    docW,
-    docH,
-  );
+  editorState.setSelection(rect, mask, docW, docH);
+  useUIStore.getState().setTransform(createTransformState(rect));
 }
