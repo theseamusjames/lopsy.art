@@ -960,6 +960,81 @@ describe('path-bound text and web font loading (#823)', () => {
     expect(renderTextOnPathMock).toHaveBeenCalledTimes(2);
   });
 
+  // #2064: a Text color drag re-rasterized and re-uploaded large path text on every pointer-move.
+  it('re-renders path text at the pace its cost allows during a colour drag, and the final colour after it', async () => {
+    const { pathTextThrottle } = await import('./path-text-throttle');
+    fonts.loaded = true;
+    vi.useFakeTimers();
+    let clock = 0;
+    const now = vi.spyOn(performance, 'now').mockImplementation(() => clock);
+    try {
+      const engine = makeFakeEngine();
+      const requestFrame = vi.fn();
+      // Each raster of this large text costs 100 ms.
+      vi.mocked(renderTextOnPathMock).mockImplementation(() => {
+        clock += 100;
+        return { pixels: new Uint8Array(4), width: 1, height: 1, x: 0, y: 0, glyphBoxes: [], layout: { cells: [], ascent: 0, descent: 0 } };
+      });
+      const base = makePathText('Inter');
+      const frame = (r: number) =>
+        sync.syncPathTextLayers(engine, [{ ...base, color: { r, g: 0, b: 0, a: 1 } }], [path], 200, 100, null, () => undefined, requestFrame);
+
+      pathTextThrottle.begin();
+      // 30 moves, one a frame.
+      for (let move = 0; move < 30; move++) {
+        frame(move * 8);
+        clock += 16;
+      }
+      const duringDrag = vi.mocked(renderTextOnPathMock).mock.calls.length;
+      // 30 frames of 16 ms plus the renders' own time: far fewer renders than moves.
+      expect(duringDrag).toBeGreaterThan(1);
+      expect(duringDrag).toBeLessThanOrEqual(8);
+      // A held-back colour asks for its frame once, not once a move.
+      expect(requestFrame.mock.calls.length + vi.getTimerCount()).toBeLessThanOrEqual(duringDrag + 1);
+
+      pathTextThrottle.end();
+      frame(29 * 8);
+      const calls = vi.mocked(renderTextOnPathMock).mock.calls;
+      expect(calls[calls.length - 1]?.[0]).toMatchObject({ color: { r: 29 * 8 } });
+    } finally {
+      pathTextThrottle.reset();
+      now.mockRestore();
+      vi.mocked(renderTextOnPathMock).mockReset();
+      vi.mocked(renderTextOnPathMock).mockImplementation(() => ({ pixels: new Uint8Array(4), width: 1, height: 1, x: 0, y: 0, glyphBoxes: [], layout: { cells: [], ascent: 0, descent: 0 } }));
+      vi.useRealTimers();
+    }
+  });
+
+  it('asks for a frame when a held-back render is due', async () => {
+    const { pathTextThrottle } = await import('./path-text-throttle');
+    fonts.loaded = true;
+    vi.useFakeTimers();
+    let clock = 0;
+    const now = vi.spyOn(performance, 'now').mockImplementation(() => clock);
+    try {
+      const engine = makeFakeEngine();
+      const requestFrame = vi.fn();
+      vi.mocked(renderTextOnPathMock).mockImplementation(() => {
+        clock += 100;
+        return { pixels: new Uint8Array(4), width: 1, height: 1, x: 0, y: 0, glyphBoxes: [], layout: { cells: [], ascent: 0, descent: 0 } };
+      });
+      const base = makePathText('Inter');
+      pathTextThrottle.begin();
+      sync.syncPathTextLayers(engine, [{ ...base, color: { r: 1, g: 0, b: 0, a: 1 } }], [path], 200, 100, null, () => undefined, requestFrame);
+      sync.syncPathTextLayers(engine, [{ ...base, color: { r: 2, g: 0, b: 0, a: 1 } }], [path], 200, 100, null, () => undefined, requestFrame);
+      expect(renderTextOnPathMock).toHaveBeenCalledTimes(1);
+      expect(requestFrame).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(300);
+      expect(requestFrame).toHaveBeenCalledTimes(1);
+    } finally {
+      pathTextThrottle.reset();
+      now.mockRestore();
+      vi.mocked(renderTextOnPathMock).mockReset();
+      vi.mocked(renderTextOnPathMock).mockImplementation(() => ({ pixels: new Uint8Array(4), width: 1, height: 1, x: 0, y: 0, glyphBoxes: [], layout: { cells: [], ascent: 0, descent: 0 } }));
+      vi.useRealTimers();
+    }
+  });
+
   it('does not ask for a redraw when the font was already loaded', () => {
     fonts.loaded = true;
     const engine = makeFakeEngine();

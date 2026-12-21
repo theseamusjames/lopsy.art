@@ -132,6 +132,7 @@ import { clearPathTextGlyphBoxes, setPathTextGlyphBoxes } from '../tools/text/pa
 import { alignmentAnchorShift, blockWidthFromGlyphs, isPointTextLayout } from '../tools/text/point-text-align';
 import { ensureFontFacesLoaded, parseFontFamilyList } from '../utils/font-face-readiness';
 import { getTracked, markPathTextFontRedrawn } from './sync-state';
+import { pathTextThrottle } from './path-text-throttle';
 import { textLayoutGeneration } from './text-layout-generation';
 import { syncLayers } from './sync-layers';
 
@@ -1025,6 +1026,11 @@ export function flushLayerSync(state: {
  * loading. When that happens the layer's cache entry is dropped once the
  * font finishes loading and `onFontsSettled` is called so the caller can
  * schedule the frame that redraws it.
+ *
+ * During a picker or slider drag (`pathTextThrottle`'s burst) a changed
+ * layer is re-rendered at most once per interval its last render's cost
+ * sets (#2064); one it skips is drawn later, when `onFontsSettled` is called
+ * again to ask for that frame.
  */
 export function syncPathTextLayers(
   engine: Engine,
@@ -1080,6 +1086,13 @@ export function syncPathTextLayers(
 
     if (tracked.pathTextKeys.get(layer.id) === key) continue;
 
+    const startedAt = performance.now();
+    const wait = pathTextThrottle.waitFor(layer.id, startedAt);
+    if (wait > 0) {
+      deferPathTextRender(layer.id, wait, onFontsSettled);
+      continue;
+    }
+
     const layerWithLiveText = liveText !== layer.text || liveSpans !== layer.colorSpans
       ? { ...layer, text: liveText, colorSpans: liveSpans }
       : layer;
@@ -1099,6 +1112,7 @@ export function syncPathTextLayers(
       onPositionChange(layer.id, 0, 0, 0, 0);
     }
     tracked.pathTextKeys.set(layer.id, key);
+    pathTextThrottle.recordRender(layer.id, startedAt, performance.now() - startedAt, result?.pixels.byteLength ?? 0);
 
     ensureFontFacesLoaded(pathTextFont(layerWithLiveText), liveText, () => {
       pathTextKeys.delete(layer.id);
@@ -1106,6 +1120,18 @@ export function syncPathTextLayers(
       onFontsSettled?.();
     });
   }
+}
+
+/** Layers whose throttled re-render has a frame asked for already, so a burst of moves asks once. */
+const deferredPathText = new Set<string>();
+
+function deferPathTextRender(layerId: string, wait: number, requestFrame: (() => void) | undefined): void {
+  if (!requestFrame || deferredPathText.has(layerId)) return;
+  deferredPathText.add(layerId);
+  setTimeout(() => {
+    deferredPathText.delete(layerId);
+    requestFrame();
+  }, Math.ceil(wait));
 }
 
 /**

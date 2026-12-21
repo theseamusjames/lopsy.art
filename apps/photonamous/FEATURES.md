@@ -2394,7 +2394,10 @@ never talks to Google. Lopsy's side is in `apps/lopsy-web/FEATURES.md`
   it, and with WebGL otherwise, in the same visit and with nothing for
   the user to do. When WebGPU is offered but fails to start, the editor
   changes to WebGL at once, and the browser tab keeps using WebGL until
-  it is closed. When the graphics processor stops while a photo is open
+  it is closed. That holds after WebGPU has been in use too: when the
+  browser can no longer make WebGPU canvases (as when Safari on iOS stops
+  its graphics process), the editor and the exports change to WebGL once
+  the engines that lost the GPU have been let go. When the graphics processor stops while a photo is open
   (a driver reset, a GPU crash), the Edit view starts the editor again
   and loads the photo again, and says "The graphics processor was
   reset"; if it cannot, it says so. The edit is never lost: it is in the

@@ -17,6 +17,7 @@ import { findFontEntry, loadLocalFontToEngine } from '../../app/local-fonts-stor
 import { extractFamilyName, loadGoogleFont, loadFontBinaryToEngine } from '../../utils/font-loader';
 import { coalesceToAnimationFrame } from '../../utils/raf-coalesce';
 import { clearJsPixelData } from '../../app/store/clear-js-pixel-data';
+import { pathTextThrottle } from '../../engine-wasm/path-text-throttle';
 import type { TextSettings } from './text-settings';
 import type { TextAlign, TextLayer } from '../../types';
 import { placementProps } from './text-transform';
@@ -84,6 +85,8 @@ export function pushTextLayerHistory(): TextLayer | null {
  * {@link applyDiscreteTextSetting} instead.
  */
 export function beginTextLayerHistory(): void {
+  // Path text re-renders on the CPU: a drag re-renders it at the pace its cost allows, not on every move (#2064).
+  pathTextThrottle.begin();
   const layer = pushTextLayerHistory();
   if (!layer) return;
 
@@ -109,6 +112,10 @@ export function endTextLayerHistory(): void {
   rerenderCoalesced.flush();
   if (dragAnchor) clearJsPixelData(dragAnchor.layerId);
   dragAnchor = null;
+  if (!pathTextThrottle.isInBurst) return;
+  pathTextThrottle.end();
+  // A path-text render the burst held back is drawn on the next frame, with the final value.
+  useEditorStore.getState().notifyRender();
 }
 
 /**
