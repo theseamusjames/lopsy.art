@@ -88,9 +88,8 @@ import type {
   RenderedForTest,
   ToneValues,
 } from './develop-engine-api';
-import { EngineLostError, GPU_LOST_EVENT, freeQuietly, lostEngineId, startEngine } from './engine-start';
+import { EngineLostError, GPU_LOST_EVENT, freeQuietly, lostEngineId, releaseEngine, startEngine } from './engine-start';
 import {
-  freeEngine,
   readDevelopHistogram,
   readDevelopHueShares,
   readAutoMonochromeMix,
@@ -2409,6 +2408,6 @@ class PhotoEngine implements DevelopEngine {
     this.frames.cancel();
     this.gpuWork.dispose();
     this.screen.dispose();
-    freeEngine(this.engine);
+    releaseEngine(this.engine);
   }
 }

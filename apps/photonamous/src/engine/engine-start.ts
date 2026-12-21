@@ -74,19 +74,66 @@ export class EngineLostError extends Error {
   }
 }
 
-/** wgpu engines being started, and whether one ever started, in this page load. */
+/** wgpu engines being started, and those started and not yet freed (`releaseEngine`), in this page load. */
 const wgpuStarts = new Set<Promise<unknown>>();
-let hasStartedWgpu = false;
+const liveWgpu = new Set<Engine>();
+/** Told each time `liveWgpu` empties. */
+const freedWaiters = new Set<() => void>();
+
+/**
+ * How long a wgpu engine that fails to start waits for the page's other
+ * wgpu engines to be freed before it gives up on changing to WebGL. When
+ * the browser's GPU process is gone (on iOS, WebKit's can end, likely
+ * under memory pressure, and the page then gets no WebGPU canvas context
+ * until it is reloaded: `getContext()` returns null), every device is lost at once and each engine's owner frees
+ * it on the loss: the Edit view's at once, an export renderer's when no
+ * render of it is under way.
+ */
+export const WGPU_FREED_WAIT_MS = 3000;
+
+/** Resolves true once no wgpu engine is live, false when one still is after `ms`. */
+function whenWgpuFreed(ms: number): Promise<boolean> {
+  if (liveWgpu.size === 0) return Promise.resolve(true);
+  return new Promise((resolve) => {
+    const done = (freed: boolean) => {
+      clearTimeout(timer);
+      freedWaiters.delete(onFreed);
+      resolve(freed);
+    };
+    const onFreed = () => done(true);
+    const timer = setTimeout(() => done(liveWgpu.size === 0), ms);
+    freedWaiters.add(onFreed);
+  });
+}
+
+/**
+ * Frees an engine (wasm.ts `freeEngine`) and stops counting it as a live
+ * wgpu engine. Every engine `startEngine` made is freed through this.
+ */
+export function releaseEngine(engine: Engine): void {
+  try {
+    freeEngine(engine);
+  } finally {
+    if (liveWgpu.delete(engine) && liveWgpu.size === 0) {
+      for (const waiter of [...freedWaiters]) waiter();
+    }
+  }
+}
 
 /**
  * Whether the page can change to WebGL after a wgpu engine failed to
- * start, and does. Only while no wgpu engine exists: the WebGL build
+ * start, and does. Only once no wgpu engine is live: the WebGL build
  * cannot drive one, and every engine call would go to it from then on.
+ * An engine started earlier and freed since is no obstacle, which is how
+ * a page whose GPU process went away recovers on WebGL (issue #2056).
  */
 async function changeToWebgl(): Promise<boolean> {
   markWgpuFailed();
   await Promise.allSettled([...wgpuStarts]);
-  if (hasStartedWgpu) return false;
+  if (!(await whenWgpuFreed(WGPU_FREED_WAIT_MS))) return false;
+  // An engine that started while this waited would be driven by the wrong build.
+  await Promise.allSettled([...wgpuStarts]);
+  if (liveWgpu.size > 0) return false;
   const changed = await fallBackToWebgl();
   // The page runs the WebGL build from now on: that one's wasm is what offline use needs.
   if (changed) keepForOffline(wasmUrlFor(rendererName()));
@@ -105,7 +152,7 @@ export async function startEngine(canvas: HTMLCanvasElement): Promise<Engine> {
   wgpuStarts.add(start);
   try {
     const engine = await start;
-    hasStartedWgpu = true;
+    liveWgpu.add(engine);
     return engine;
   } catch (err) {
     wgpuStarts.delete(start);
@@ -119,7 +166,7 @@ export async function startEngine(canvas: HTMLCanvasElement): Promise<Engine> {
 /** Frees an engine whose start failed; a second failure while freeing it must not hide the first. */
 export function freeQuietly(engine: Engine): void {
   try {
-    freeEngine(engine);
+    releaseEngine(engine);
   } catch (err) {
     console.warn('Photonamous: an engine that failed to start could not be freed', err);
   }

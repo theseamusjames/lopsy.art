@@ -200,21 +200,37 @@ export function createEngineExportRenderer(options: EngineExportRendererOptions)
   let isDisposed = false;
   let pending = 0;
 
+  /** Set when the engine's GPU was lost during a render: it is let go once the queue is empty. */
+  let isEngineLost = false;
+
   const release = () => {
     if (idleTimer) clearTimeout(idleTimer);
     idleTimer = null;
     const current = engine;
     engine = null;
     loadedPhoto = null;
+    isEngineLost = false;
     current?.then((e) => e.dispose()).catch(() => undefined);
   };
 
   const getEngine = (): Promise<DevelopEngine> => {
     if (!engine) {
-      engine = create(hiddenCanvas());
-      engine.catch(() => {
-        engine = null;
-      });
+      const made = create(hiddenCanvas());
+      engine = made;
+      made.then(
+        (e) => {
+          // A lost engine is let go at once, not after the idle: until every wgpu engine is freed the page cannot
+          // change to WebGL (engine-start.ts `changeToWebgl`), and one whose GPU process is gone never draws again.
+          e.onLost(() => {
+            if (engine !== made) return;
+            if (pending === 0) release();
+            else isEngineLost = true;
+          });
+        },
+        () => {
+          if (engine === made) engine = null;
+        },
+      );
     }
     return engine;
   };
@@ -486,7 +502,9 @@ export function createEngineExportRenderer(options: EngineExportRendererOptions)
     const job = queue.then(work);
     queue = job.catch(() => undefined).then(() => {
       pending--;
-      if (!isDisposed && pending === 0) idleTimer = setTimeout(release, idleMs);
+      if (isDisposed || pending > 0) return;
+      if (isEngineLost) release();
+      else idleTimer = setTimeout(release, idleMs);
     });
     return job;
   };

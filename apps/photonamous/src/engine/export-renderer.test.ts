@@ -29,6 +29,8 @@ interface FakeEngine {
   limit: number;
   /** Long edges asked of `renderPreviews`, one call after another. */
   previews: number[];
+  /** Marks the engine lost and tells its `onLost` listeners, as the GPU's loss does. */
+  lose(): void;
 }
 
 function fakeEngine(): FakeEngine {
@@ -45,7 +47,12 @@ function fakeEngine(): FakeEngine {
     limit: 16384,
     previews: [],
     engine: undefined as unknown as DevelopEngine,
+    lose: () => {
+      fake.isLost = true;
+      for (const listener of [...lostListeners]) listener();
+    },
   };
+  const lostListeners = new Set<() => void>();
   const engine: Partial<DevelopEngine> = {
     setGrainSeed: () => undefined,
     load: async (source, _format, facts, _onProgress, options) => {
@@ -77,6 +84,10 @@ function fakeEngine(): FakeEngine {
       return new Blob(['x'], { type: options.format === 'png' ? 'image/png' : 'image/jpeg' });
     },
     isLost: () => fake.isLost,
+    onLost: (listener) => {
+      lostListeners.add(listener);
+      return () => lostListeners.delete(listener);
+    },
     dispose: () => {
       fake.isDisposed = true;
     },
@@ -315,6 +326,44 @@ describe('createEngineExportRenderer', () => {
     expect(first?.isDisposed).toBe(true);
     expect(fakes[1]?.loads).toEqual(['a']);
     expect(fakes[1]?.exports).toHaveLength(1);
+  });
+
+  it('lets an engine go as soon as its GPU is lost, not after the idle (#2056)', async () => {
+    const r = renderer();
+    const signal = new AbortController().signal;
+    await r.render(assetA, harnessVersion(assetA), DEFAULT_EXPORT_SETTINGS, signal);
+    const [first] = fakes;
+    first?.lose();
+    await Promise.resolve();
+    await Promise.resolve();
+    // Freed without a timer running: the page can change to WebGL only once every wgpu engine is freed.
+    expect(first?.isDisposed).toBe(true);
+    await r.render(assetA, harnessVersion(assetA, warm), DEFAULT_EXPORT_SETTINGS, signal);
+    expect(fakes).toHaveLength(2);
+    expect(fakes[1]?.loads).toEqual(['a']);
+  });
+
+  it('lets an engine lost during a render go once the render ends', async () => {
+    let finish: (() => void) | null = null;
+    const r = renderer();
+    const signal = new AbortController().signal;
+    loadOriginal.mockImplementationOnce(
+      (asset: { id: string }) =>
+        new Promise<Blob>((resolve) => {
+          finish = () => resolve(new Blob([asset.id]));
+        }),
+    );
+    const job = r.render(assetA, harnessVersion(assetA), DEFAULT_EXPORT_SETTINGS, signal);
+    await vi.waitFor(() => expect(finish).not.toBeNull());
+    const [first] = fakes;
+    first?.lose();
+    await Promise.resolve();
+    expect(first?.isDisposed).toBe(false);
+    (finish as (() => void) | null)?.();
+    await job.catch(() => undefined);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(first?.isDisposed).toBe(true);
   });
 
   it('reuses one engine and one decode for versions of the same photo', async () => {

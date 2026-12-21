@@ -36,7 +36,10 @@ by path in `vite.config.ts`: Vite's config loader leaves a package import
 to Node, which cannot load its TypeScript), given this
 app's choice module, `src/engine/renderer-choice.ts` (`?renderer=`, else
 `PHOTONAMOUS_RENDERER`, else WebGPU where the browser offers an adapter;
-a wgpu engine that fails to start changes the page to WebGL at once). On
+a wgpu engine that fails to start changes the page to WebGL at once, or,
+when wgpu engines were made before it, once every one is freed:
+`engine-start.ts` counts them, so free every engine through
+`releaseEngine` and let a lost one go without waiting for an idle). On
 the wgpu build `createEngine` returns a Promise and readbacks answer
 later, and the glue's declarations are the WebGL build's: import
 `createEngine`, `rendererName` and the readbacks from `src/engine/wasm.ts`,
