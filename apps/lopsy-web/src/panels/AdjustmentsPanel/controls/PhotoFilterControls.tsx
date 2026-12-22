@@ -1,9 +1,11 @@
+import { useId } from 'react';
 import { Slider } from '@lopsy/ui/Slider';
 import type { PhotoFilterNode } from '../../../types/adjustment-nodes';
 import type { NodeControlProps } from './types';
 import styles from '../AdjustmentsPanel.module.css';
 
 export function PhotoFilterControls({ node, onChange }: NodeControlProps<PhotoFilterNode>) {
+  const colorId = useId();
   const toHex = (c: { r: number; g: number; b: number }) =>
     '#' + [c.r, c.g, c.b].map((v) => v.toString(16).padStart(2, '0')).join('');
   const fromHex = (hex: string): { r: number; g: number; b: number } => ({
@@ -14,8 +16,9 @@ export function PhotoFilterControls({ node, onChange }: NodeControlProps<PhotoFi
   return (
     <div className={styles.sliders}>
       <div className={styles.colorRow}>
-        <label className={styles.colorLabel}>Filter color</label>
+        <label className={styles.colorLabel} htmlFor={colorId}>Filter color</label>
         <input
+          id={colorId}
           type="color"
           className={styles.colorSwatch}
           value={toHex(node.color)}

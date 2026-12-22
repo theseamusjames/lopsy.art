@@ -1,4 +1,4 @@
-import { useState, useCallback } from 'react';
+import { useId, useState, useCallback } from 'react';
 import { useEditorStore } from '../../app/editor-store';
 import { formatDimension, toPixels, type DimensionUnit } from '../../utils/dimension-units';
 import styles from './ImageSizeModal.module.css';
@@ -11,6 +11,7 @@ interface ImageSizeModalProps {
 }
 
 export function ImageSizeModal({ onClose }: ImageSizeModalProps) {
+  const fieldId = useId();
   const docWidth = useEditorStore((s) => s.document.width);
   const docHeight = useEditorStore((s) => s.document.height);
 
@@ -109,8 +110,9 @@ export function ImageSizeModal({ onClose }: ImageSizeModalProps) {
           </div>
           <div className={styles.fields}>
             <div className={styles.field}>
-              <label className={styles.fieldLabel}>Width</label>
+              <label className={styles.fieldLabel} htmlFor={`${fieldId}-width`}>Width</label>
               <input
+                id={`${fieldId}-width`}
                 className={styles.fieldInput}
                 type="number"
                 min="0.01"
@@ -121,8 +123,9 @@ export function ImageSizeModal({ onClose }: ImageSizeModalProps) {
               <span className={styles.pct}>{pctW}%</span>
             </div>
             <div className={styles.field}>
-              <label className={styles.fieldLabel}>Height</label>
+              <label className={styles.fieldLabel} htmlFor={`${fieldId}-height`}>Height</label>
               <input
+                id={`${fieldId}-height`}
                 className={styles.fieldInput}
                 type="number"
                 min="0.01"
@@ -133,8 +136,9 @@ export function ImageSizeModal({ onClose }: ImageSizeModalProps) {
               <span className={styles.pct}>{pctH}%</span>
             </div>
             <div className={styles.field}>
-              <label className={styles.fieldLabel}>Unit</label>
+              <label className={styles.fieldLabel} htmlFor={`${fieldId}-unit`}>Unit</label>
               <select
+                id={`${fieldId}-unit`}
                 className={styles.unitSelect}
                 aria-label="Unit"
                 value={unit}
@@ -147,8 +151,9 @@ export function ImageSizeModal({ onClose }: ImageSizeModalProps) {
           </div>
           {unit === 'in' && (
             <div className={styles.field}>
-              <label className={styles.fieldLabel}>Resolution (DPI)</label>
+              <label className={styles.fieldLabel} htmlFor={`${fieldId}-resolution-dpi`}>Resolution (DPI)</label>
               <input
+                id={`${fieldId}-resolution-dpi`}
                 className={styles.fieldInput}
                 type="number"
                 min="1"

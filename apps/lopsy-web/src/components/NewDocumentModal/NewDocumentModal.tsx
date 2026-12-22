@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect, useMemo } from 'react';
+import { useId, useState, useCallback, useEffect, useMemo } from 'react';
 import type { DocumentColorMode } from '../../types';
 import { BrandLinks } from '../BrandLinks/BrandLinks';
 import styles from './NewDocumentModal.module.css';
@@ -72,6 +72,7 @@ interface NewDocumentModalProps {
 }
 
 export function NewDocumentModal({ onCreateDocument, onOpenFile, onPasteClipboard, onCancel }: NewDocumentModalProps) {
+  const fieldId = useId();
   const [width, setWidth] = useState('1920');
   const [height, setHeight] = useState('1080');
   const [unit, setUnit] = useState<Unit>('px');
@@ -228,8 +229,9 @@ export function NewDocumentModal({ onCreateDocument, onOpenFile, onPasteClipboar
           <div className={styles.dimensions}>
             <div className={styles.dimensionRow}>
               <div className={styles.field}>
-                <label className={styles.fieldLabel}>Width</label>
+                <label className={styles.fieldLabel} htmlFor={`${fieldId}-width`}>Width</label>
                 <input
+                  id={`${fieldId}-width`}
                   className={styles.fieldInput}
                   type="number"
                   min="1"
@@ -239,8 +241,9 @@ export function NewDocumentModal({ onCreateDocument, onOpenFile, onPasteClipboar
                 />
               </div>
               <div className={styles.field}>
-                <label className={styles.fieldLabel}>Height</label>
+                <label className={styles.fieldLabel} htmlFor={`${fieldId}-height`}>Height</label>
                 <input
+                  id={`${fieldId}-height`}
                   className={styles.fieldInput}
                   type="number"
                   min="1"
@@ -250,8 +253,9 @@ export function NewDocumentModal({ onCreateDocument, onOpenFile, onPasteClipboar
                 />
               </div>
               <div className={styles.field}>
-                <label className={styles.fieldLabel}>Unit</label>
+                <label className={styles.fieldLabel} htmlFor={`${fieldId}-unit`}>Unit</label>
                 <select
+                  id={`${fieldId}-unit`}
                   className={styles.unitSelect}
                   value={unit}
                   onChange={(e) => handleUnitChange(e.target.value as Unit)}
@@ -271,8 +275,9 @@ export function NewDocumentModal({ onCreateDocument, onOpenFile, onPasteClipboar
             {unit === 'in' && (
               <div className={styles.dpiRow}>
                 <div className={styles.field}>
-                  <label className={styles.fieldLabel}>Resolution (DPI)</label>
+                  <label className={styles.fieldLabel} htmlFor={`${fieldId}-resolution-dpi`}>Resolution (DPI)</label>
                   <input
+                    id={`${fieldId}-resolution-dpi`}
                     className={styles.fieldInput}
                     type="number"
                     min="1"
@@ -286,8 +291,9 @@ export function NewDocumentModal({ onCreateDocument, onOpenFile, onPasteClipboar
 
             <div className={styles.dpiRow}>
               <div className={styles.field}>
-                <label className={styles.fieldLabel}>Color Mode</label>
+                <label className={styles.fieldLabel} htmlFor={`${fieldId}-color-mode`}>Color Mode</label>
                 <select
+                  id={`${fieldId}-color-mode`}
                   className={styles.unitSelect}
                   value={colorMode}
                   onChange={(e) => setColorMode(e.target.value as DocumentColorMode)}

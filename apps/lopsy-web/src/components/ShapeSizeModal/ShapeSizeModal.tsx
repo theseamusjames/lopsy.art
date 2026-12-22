@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect, useMemo, useRef } from 'react';
+import { useId, useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import { Button } from '@lopsy/ui/Button';
 import styles from './ShapeSizeModal.module.css';
 import { clampDocumentSide } from '../../utils/document-size';
@@ -10,6 +10,7 @@ interface ShapeSizeModalProps {
 }
 
 export function ShapeSizeModal({ onConfirm, onCancel }: ShapeSizeModalProps) {
+  const fieldId = useId();
   const [width, setWidth] = useState('200');
   const [height, setHeight] = useState('200');
   const widthRef = useRef<HTMLInputElement>(null);
@@ -44,8 +45,9 @@ export function ShapeSizeModal({ onConfirm, onCancel }: ShapeSizeModalProps) {
         <div className={styles.body}>
           <div className={styles.row}>
             <div className={styles.field}>
-              <label className={styles.fieldLabel}>Width</label>
+              <label className={styles.fieldLabel} htmlFor={`${fieldId}-width`}>Width</label>
               <input
+                id={`${fieldId}-width`}
                 ref={widthRef}
                 className={styles.fieldInput}
                 type="number"
@@ -56,8 +58,9 @@ export function ShapeSizeModal({ onConfirm, onCancel }: ShapeSizeModalProps) {
               />
             </div>
             <div className={styles.field}>
-              <label className={styles.fieldLabel}>Height</label>
+              <label className={styles.fieldLabel} htmlFor={`${fieldId}-height`}>Height</label>
               <input
+                id={`${fieldId}-height`}
                 className={styles.fieldInput}
                 type="number"
                 min="1"
