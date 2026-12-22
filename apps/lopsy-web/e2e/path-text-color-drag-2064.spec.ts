@@ -6,7 +6,10 @@
 //
 // Uploads are recorded by hooking WebGL2's texSubImage2D: a path-text
 // re-render uploads the ink box (megabytes); nothing else in this drag
-// uploads anything that large. Under SwiftShader each move already waits
+// uploads anything that large. The throttle paces by the render's 8-bit
+// RGBA bytes; on a float layer texture the engine converts them to halves
+// first, so the call carries twice that, and the spacing is checked against
+// the upload's width × height × 4. Under SwiftShader each move already waits
 // for a slow frame, so how many renders the throttle saves depends on the
 // machine (the unit tests in src/engine-wasm pin that); what this checks in
 // the browser is the real picker's burst, the spacing, and the final colour.
@@ -23,7 +26,8 @@ const UPLOAD_BYTES_PER_MS = 64 * 1024;
 
 interface Upload {
   at: number;
-  bytes: number;
+  /** The upload's width × height × 4: the RGBA8 bytes the throttle counts. */
+  rgba8Bytes: number;
 }
 
 declare global {
@@ -85,7 +89,10 @@ test.describe('#2064 text colour drag on path text', () => {
       const original = WebGL2RenderingContext.prototype.texSubImage2D;
       WebGL2RenderingContext.prototype.texSubImage2D = function (this: WebGL2RenderingContext, ...args: unknown[]) {
         const data = args.find((a): a is ArrayBufferView => ArrayBuffer.isView(a));
-        if (data && data.byteLength > threshold) window.__largeUploads?.push({ at: performance.now(), bytes: data.byteLength });
+        if (data && data.byteLength > threshold) {
+          const [, , , , width, height] = args;
+          window.__largeUploads?.push({ at: performance.now(), rgba8Bytes: Number(width) * Number(height) * 4 });
+        }
         return (original as (...a: unknown[]) => void).apply(this, args);
       } as typeof original;
     }, LARGE_UPLOAD_BYTES);
@@ -149,7 +156,7 @@ test.describe('#2064 text colour drag on path text', () => {
     // Each upload of the drag waits out the time its predecessor's bytes take (a little slack for the clock).
     for (let i = 1; i < duringDrag.length; i++) {
       const gap = duringDrag[i]!.at - duringDrag[i - 1]!.at;
-      expect(gap).toBeGreaterThanOrEqual(duringDrag[i - 1]!.bytes / UPLOAD_BYTES_PER_MS - 2);
+      expect(gap).toBeGreaterThanOrEqual(duringDrag[i - 1]!.rgba8Bytes / UPLOAD_BYTES_PER_MS - 2);
     }
 
     await colorButton.click();
