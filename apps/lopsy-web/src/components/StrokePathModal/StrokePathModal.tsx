@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect, useRef } from 'react';
+import { useId, useState, useCallback, useEffect, useRef } from 'react';
 import { useUIStore } from '../../app/ui-store';
 import { useEditorStore } from '../../app/editor-store';
 import { useToolSettingsStore } from '../../app/tool-settings-store';
@@ -8,6 +8,7 @@ import { clampStrokePathWidth, MAX_STROKE_PATH_WIDTH, MIN_STROKE_PATH_WIDTH } fr
 import styles from './StrokePathModal.module.css';
 
 export function StrokePathModal() {
+  const fieldId = useId();
   const strokeModalPathId = useUIStore((s) => (s.modal?.kind === 'strokePath' ? s.modal.pathId : null));
   const setStrokeModalPathId = useUIStore((s) => s.setStrokeModalPathId);
   const foregroundColor = useToolSettingsStore((s) => s.foregroundColor);
@@ -61,9 +62,10 @@ export function StrokePathModal() {
         </div>
         <div className={styles.body}>
           <div className={styles.field}>
-            <label className={styles.fieldLabel}>Width</label>
+            <label className={styles.fieldLabel} htmlFor={`${fieldId}-width`}>Width</label>
             <div className={styles.fieldRow}>
               <input
+                id={`${fieldId}-width`}
                 ref={widthRef}
                 className={styles.fieldInput}
                 type="number"
@@ -76,7 +78,7 @@ export function StrokePathModal() {
             </div>
           </div>
           <div className={styles.field}>
-            <label className={styles.fieldLabel}>Color</label>
+            <span className={styles.fieldLabel}>Color</span>
             <div className={styles.fieldRow}>
               <div className={styles.swatch} style={swatchStyle} />
               <span className={styles.unit}>Foreground</span>

@@ -1,4 +1,4 @@
-import { useState, useCallback } from 'react';
+import { useId, useState, useCallback } from 'react';
 import { useEditorStore } from '../../app/editor-store';
 import { formatDimension, toPixels, type DimensionUnit } from '../../utils/dimension-units';
 import styles from './CanvasSizeModal.module.css';
@@ -12,6 +12,7 @@ interface CanvasSizeModalProps {
 }
 
 export function CanvasSizeModal({ onClose }: CanvasSizeModalProps) {
+  const fieldId = useId();
   const docWidth = useEditorStore((s) => s.document.width);
   const docHeight = useEditorStore((s) => s.document.height);
 
@@ -75,8 +76,9 @@ export function CanvasSizeModal({ onClose }: CanvasSizeModalProps) {
           </div>
           <div className={styles.fields}>
             <div className={styles.field}>
-              <label className={styles.fieldLabel}>Width</label>
+              <label className={styles.fieldLabel} htmlFor={`${fieldId}-width`}>Width</label>
               <input
+                id={`${fieldId}-width`}
                 className={styles.fieldInput}
                 type="number"
                 min="0.01"
@@ -86,8 +88,9 @@ export function CanvasSizeModal({ onClose }: CanvasSizeModalProps) {
               />
             </div>
             <div className={styles.field}>
-              <label className={styles.fieldLabel}>Height</label>
+              <label className={styles.fieldLabel} htmlFor={`${fieldId}-height`}>Height</label>
               <input
+                id={`${fieldId}-height`}
                 className={styles.fieldInput}
                 type="number"
                 min="0.01"
@@ -97,8 +100,9 @@ export function CanvasSizeModal({ onClose }: CanvasSizeModalProps) {
               />
             </div>
             <div className={styles.field}>
-              <label className={styles.fieldLabel}>Unit</label>
+              <label className={styles.fieldLabel} htmlFor={`${fieldId}-unit`}>Unit</label>
               <select
+                id={`${fieldId}-unit`}
                 className={styles.unitSelect}
                 aria-label="Unit"
                 value={unit}
@@ -111,8 +115,9 @@ export function CanvasSizeModal({ onClose }: CanvasSizeModalProps) {
           </div>
           {unit === 'in' && (
             <div className={styles.field}>
-              <label className={styles.fieldLabel}>Resolution (DPI)</label>
+              <label className={styles.fieldLabel} htmlFor={`${fieldId}-resolution-dpi`}>Resolution (DPI)</label>
               <input
+                id={`${fieldId}-resolution-dpi`}
                 className={styles.fieldInput}
                 type="number"
                 min="1"
