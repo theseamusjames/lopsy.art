@@ -4,11 +4,36 @@ import type { Point } from '../../types';
 import { useUIStore } from '../../app/ui-store';
 import { useEditorStore } from '../../app/editor-store';
 import { commitCurrentPath } from '../../app/interactions/path-stroke';
+import { pathTextThrottle } from '../../engine-wasm/path-text-throttle';
 import { hitTestAnchor, hitTestHandle, hitTestSegment, splitSegmentAt } from './path';
 
 let lastAnchorClickTime = 0;
 let lastAnchorClickIndex = -1;
 const DOUBLE_CLICK_MS = 400;
+let isPathTextBurstOwner = false;
+
+/**
+ * An anchor or handle drag rewrites the path on every move, and text bound
+ * to it re-renders on the CPU each time it changes: the drag is a burst, so
+ * that text re-renders at the pace its cost allows (#2072).
+ */
+function beginPathTextBurst(pathId: string): void {
+  if (pathTextThrottle.isInBurst) return;
+  const hasBoundText = useEditorStore.getState().document.layers.some(
+    (l) => l.type === 'text' && l.pathId === pathId,
+  );
+  if (!hasBoundText) return;
+  pathTextThrottle.begin();
+  isPathTextBurstOwner = true;
+}
+
+function endPathTextBurst(): void {
+  if (!isPathTextBurstOwner) return;
+  isPathTextBurstOwner = false;
+  pathTextThrottle.end();
+  // A render the burst held back is drawn on the next frame, with the final shape.
+  useEditorStore.getState().notifyRender();
+}
 
 function toggleAnchorSpline(
   anchorIdx: number,
@@ -50,6 +75,7 @@ export function handlePathDown(ctx: InteractionContext): InteractionState | unde
       // Snapshot the pre-drag path so undo restores the anchor + handle
       // positions from before this handle drag (issue #706).
       editorState.pushHistoryMetadata('Edit Path Handle');
+      beginPathTextBurst(selectedPathId);
       uiState.setDraggingHandle(handleHit);
       uiState.setEditingAnchorIndex(handleHit.anchorIndex);
       return {
@@ -81,6 +107,7 @@ export function handlePathDown(ctx: InteractionContext): InteractionState | unde
         // so undo restores the pre-drag anchor positions (issue #706).
         editorState.pushHistoryMetadata('Move Path Anchor');
       }
+      beginPathTextBurst(selectedPathId);
       uiState.setConvertingAnchorToSpline(shouldConvert);
       uiState.setEditingAnchorIndex(anchorIdx);
       return {
@@ -221,6 +248,7 @@ export function handlePathMove(state: InteractionState, layerLocalPos: Point): v
 }
 
 export function handlePathUp(): void {
+  endPathTextBurst();
   const uiState = useUIStore.getState();
   if (uiState.editingAnchorIndex !== null) {
     uiState.setEditingAnchorIndex(null);
