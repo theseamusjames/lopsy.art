@@ -16,6 +16,7 @@ interface MockPath {
 const editorState = {
   selectedPathId: null as string | null,
   paths: [] as MockPath[],
+  document: { layers: [] as { id: string; type: string; pathId?: string }[] },
   viewport: { zoom: 1 },
   updatePathAnchors: vi.fn((id: string, anchors: PathAnchor[], closed: boolean) => {
     const path = editorState.paths.find((p) => p.id === id);
@@ -61,6 +62,7 @@ vi.mock('../../app/ui-store', () => ({
 }));
 
 import { handlePathDown, handlePathMove, handlePathUp } from './path-interaction';
+import { pathTextThrottle } from '../../engine-wasm/path-text-throttle';
 import type { InteractionContext, InteractionState } from '../../app/interactions/interaction-types';
 import { DEFAULT_TRANSFORM_FIELDS } from '../../app/interactions/interaction-types';
 
@@ -114,6 +116,9 @@ beforeEach(() => {
   commitCurrentPath.mockClear();
   editorState.selectedPathId = null;
   editorState.paths = [];
+  editorState.document = { layers: [] };
+  editorState.notifyRender.mockClear();
+  pathTextThrottle.reset();
   editorState.viewport = { zoom: 1 };
   editorState.updatePathAnchors.mockClear();
   editorState.selectPath.mockClear();
@@ -370,5 +375,68 @@ describe('path up', () => {
     expect(uiState.setEditingAnchorIndex).not.toHaveBeenCalled();
     expect(uiState.setConvertingAnchorToSpline).not.toHaveBeenCalled();
     expect(uiState.setDraggingHandle).not.toHaveBeenCalled();
+  });
+});
+
+describe('path text throttling during edit drags (#2072)', () => {
+  function selectBoundPath(isBound: boolean): void {
+    editorState.paths = [{
+      id: 'p1',
+      anchors: [
+        { point: { x: 50, y: 50 }, handleIn: null, handleOut: { x: 120, y: 50 } },
+        anchor(300, 300),
+      ],
+      closed: false,
+    }];
+    editorState.selectedPathId = 'p1';
+    editorState.document = {
+      layers: [{ id: 't1', type: 'text', pathId: isBound ? 'p1' : undefined }],
+    };
+  }
+
+  function renderedTwiceInARow(): boolean {
+    pathTextThrottle.recordRender('t1', 0, 100, 16 * 1024 * 1024);
+    return pathTextThrottle.waitFor('t1', 10) === 0;
+  }
+
+  it('an anchor drag on a path with bound text paces its re-renders, and release ends the pacing', () => {
+    selectBoundPath(true);
+    handlePathDown(makeCtx({ canvasPos: { x: 300, y: 300 } }));
+    expect(pathTextThrottle.isInBurst).toBe(true);
+    expect(renderedTwiceInARow()).toBe(false);
+
+    handlePathMove(makeState(), { x: 320, y: 310 });
+    expect(pathTextThrottle.isInBurst).toBe(true);
+
+    editorState.notifyRender.mockClear();
+    handlePathUp();
+    expect(pathTextThrottle.isInBurst).toBe(false);
+    expect(renderedTwiceInARow()).toBe(true);
+    expect(editorState.notifyRender).toHaveBeenCalled();
+  });
+
+  it('a handle drag on a path with bound text paces its re-renders', () => {
+    selectBoundPath(true);
+    handlePathDown(makeCtx({ canvasPos: { x: 120, y: 50 } }));
+    expect(uiState.draggingHandle).not.toBeNull();
+    expect(pathTextThrottle.isInBurst).toBe(true);
+    handlePathUp();
+    expect(pathTextThrottle.isInBurst).toBe(false);
+  });
+
+  it('a drag on a path with no bound text leaves the throttle alone', () => {
+    selectBoundPath(false);
+    handlePathDown(makeCtx({ canvasPos: { x: 300, y: 300 } }));
+    expect(pathTextThrottle.isInBurst).toBe(false);
+    handlePathUp();
+    expect(editorState.notifyRender).not.toHaveBeenCalled();
+  });
+
+  it('does not end a burst it did not start', () => {
+    selectBoundPath(true);
+    pathTextThrottle.begin();
+    handlePathDown(makeCtx({ canvasPos: { x: 300, y: 300 } }));
+    handlePathUp();
+    expect(pathTextThrottle.isInBurst).toBe(true);
   });
 });

@@ -17,6 +17,10 @@
   pointer-events: auto;
 }
 
+.modal:focus {
+  outline: none;
+}
+
 .modal {
   transform: translate(var(--drag-x, 0px), var(--drag-y, 0px));
   background: var(--color-bg-secondary);
