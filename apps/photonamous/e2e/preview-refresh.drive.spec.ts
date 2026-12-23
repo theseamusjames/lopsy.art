@@ -50,7 +50,12 @@ async function forgetOriginalsOnDevice(page: Page): Promise<void> {
       if (!originals) continue;
       const names: string[] = [];
       for await (const name of (originals as Dir).keys()) names.push(name);
-      for (const name of names) await originals.removeEntry(name, { recursive: true });
+      // The cache writes and drops its own files meanwhile (parts, its index), so a listed name may already be gone.
+      for (const name of names) {
+        await originals.removeEntry(name, { recursive: true }).catch((error: unknown) => {
+          if (!(error instanceof DOMException && error.name === 'NotFoundError')) throw error;
+        });
+      }
       count += names.length;
     }
     return count;
