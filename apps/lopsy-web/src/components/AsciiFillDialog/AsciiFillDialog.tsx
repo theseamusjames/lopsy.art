@@ -63,6 +63,11 @@ export function AsciiFillDialog({
   const previewActiveRef = useRef(false);
   const modalRef = useRef<HTMLDivElement>(null);
 
+  // Enter and Escape are handled on the dialog, so it must hold focus from the moment it opens.
+  useEffect(() => {
+    modalRef.current?.focus();
+  }, []);
+
   useEffect(() => {
     if (!preview || !onPreviewChange) return;
     let isCurrent = true;
@@ -140,6 +145,7 @@ export function AsciiFillDialog({
         ref={modalRef}
         className={styles.modal}
         role="dialog" aria-modal="true"
+        tabIndex={-1}
         aria-label="Fill with ASCII"
         onKeyDown={handleKeyDown}
         style={{ '--drag-x': `${offset.x}px`, '--drag-y': `${offset.y}px` } as React.CSSProperties}

@@ -43,6 +43,12 @@ export function FilterDialog({ title, params, showRegenerate, onApply, onCancel,
   const [preview, setPreview] = useState(false);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const previewActiveRef = useRef(false);
+  const modalRef = useRef<HTMLDivElement>(null);
+
+  // Enter and Escape are handled on the dialog, so it must hold focus from the moment it opens.
+  useEffect(() => {
+    modalRef.current?.focus();
+  }, []);
 
   const handleChange = useCallback((key: string, value: number) => {
     setValues((prev) => ({ ...prev, [key]: value }));
@@ -117,9 +123,11 @@ export function FilterDialog({ title, params, showRegenerate, onApply, onCancel,
   return (
     <div className={`${styles.overlay} ${preview ? styles.overlayTransparent : ''}`} role="presentation">
       <div
+        ref={modalRef}
         className={styles.modal}
         role="dialog" aria-modal="true"
         aria-label={title}
+        tabIndex={-1}
         onKeyDown={handleKeyDown}
         style={{ '--drag-x': `${offset.x}px`, '--drag-y': `${offset.y}px` } as React.CSSProperties}
       >
