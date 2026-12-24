@@ -7,8 +7,10 @@
 //
 // Uploads are recorded by hooking WebGL2's texSubImage2D, as in
 // path-text-color-drag-2064.spec.ts, which says why the spacing is checked
-// against width × height × 4. A large ink box arrives in several calls made
-// back to back, counted here as one render. Under SwiftShader each move
+// against width × height × 4. An ink box over 4 MB arrives in several calls,
+// counted here as one render. They follow each other at once, but under
+// SwiftShader a call can stall for hundreds of ms, so a piece is told by how
+// soon it starts after the previous call returned, not after it started. Under SwiftShader each move
 // already waits for a slow frame, so the unit tests in src/tools/path pin
 // that the drag starts and ends the burst; this checks the real Pen drag,
 // the spacing, and that the text follows the final curve.
@@ -19,7 +21,7 @@ import { createDocument, docToScreen, setToolOption, waitForStore } from './help
 /** Bytes of a texSubImage2D upload above which it is the path text's ink box. */
 const LARGE_UPLOAD_BYTES = 1_000_000;
 const MOVES = 20;
-/** Uploads closer together than this are pieces of one re-render. */
+/** A call starting this soon after the previous one returned is a piece of the same re-render. */
 const SAME_RENDER_MS = 20;
 
 /** The throttle's pace (src/engine-wasm/path-text-throttle.ts `UPLOAD_BYTES_PER_MS`). */
@@ -27,6 +29,8 @@ const UPLOAD_BYTES_PER_MS = 64 * 1024;
 
 interface Upload {
   at: number;
+  /** When the texSubImage2D call returned. */
+  end: number;
   /** The upload's width × height × 4: the RGBA8 bytes the throttle counts. */
   rgba8Bytes: number;
 }
@@ -52,8 +56,9 @@ function renders(uploads: readonly Upload[]): Upload[] {
   const out: Upload[] = [];
   for (const u of uploads) {
     const last = out[out.length - 1];
-    if (last && u.at - last.at < SAME_RENDER_MS) {
+    if (last && u.at - last.end < SAME_RENDER_MS) {
       last.rgba8Bytes += u.rgba8Bytes;
+      last.end = u.end;
     } else {
       out.push({ ...u });
     }
@@ -104,11 +109,13 @@ test.describe('#2072 Pen-tool drag on a path with bound text', () => {
       const original = WebGL2RenderingContext.prototype.texSubImage2D;
       WebGL2RenderingContext.prototype.texSubImage2D = function (this: WebGL2RenderingContext, ...args: unknown[]) {
         const data = args.find((a): a is ArrayBufferView => ArrayBuffer.isView(a));
+        const at = performance.now();
+        const result = (original as (...a: unknown[]) => void).apply(this, args);
         if (data && data.byteLength > threshold) {
           const [, , , , width, height] = args;
-          window.__largeUploads?.push({ at: performance.now(), rgba8Bytes: Number(width) * Number(height) * 4 });
+          window.__largeUploads?.push({ at, end: performance.now(), rgba8Bytes: Number(width) * Number(height) * 4 });
         }
-        return (original as (...a: unknown[]) => void).apply(this, args);
+        return result;
       } as typeof original;
     }, LARGE_UPLOAD_BYTES);
     await page.goto('/');
