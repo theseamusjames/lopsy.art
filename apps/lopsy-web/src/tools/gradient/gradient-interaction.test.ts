@@ -115,6 +115,14 @@ function makeCtx(): InteractionContext {
   };
 }
 
+function addMask(ctx: InteractionContext): void {
+  (ctx.activeLayer as unknown as { mask: { data: Uint8ClampedArray; width: number; height: number } }).mask = {
+    data: new Uint8ClampedArray(4),
+    width: 2,
+    height: 2,
+  };
+}
+
 describe('gradient drag lifecycle (issue #338)', () => {
   beforeEach(() => {
     saveGradientPreview.mockClear();
@@ -219,11 +227,7 @@ describe('gradient drag lifecycle (issue #338)', () => {
     clearJsPixelData.mockClear();
     uiStateValues.maskEditMode = true;
     const ctx = makeCtx();
-    (ctx.activeLayer as unknown as { mask: { data: Uint8ClampedArray; width: number; height: number } }).mask = {
-      data: new Uint8ClampedArray(4),
-      width: 2,
-      height: 2,
-    };
+    addMask(ctx);
     const state = handleGradientDown(ctx);
     handleGradientMove(state, { x: 50, y: 50 });
     handleGradientUp(state);
@@ -265,11 +269,7 @@ describe('gradient drag lifecycle (issue #338)', () => {
     uiStateValues.maskEditMode = true;
     // Stub a mask on the active layer so the maskMode branch is taken.
     const ctx = makeCtx();
-    (ctx.activeLayer as unknown as { mask: { data: Uint8ClampedArray; width: number; height: number } }).mask = {
-      data: new Uint8ClampedArray(4),
-      width: 2,
-      height: 2,
-    };
+    addMask(ctx);
     const state = handleGradientDown(ctx);
     handleGradientMove(state, { x: 50, y: 50 });
     handleGradientUp(state);
@@ -383,14 +383,72 @@ describe('gradient on quick mask (issue #329)', () => {
     uiStateValues.isQuickMaskMode = true;
     uiStateValues.maskEditMode = true;
     const ctx = makeCtx();
-    (ctx.activeLayer as unknown as { mask: { data: Uint8ClampedArray; width: number; height: number } }).mask = {
-      data: new Uint8ClampedArray(4),
-      width: 2,
-      height: 2,
-    };
+    addMask(ctx);
     const state = handleGradientDown(ctx);
     handleGradientMove(state, { x: 50, y: 80 });
     expect(renderQuickMaskLinearGradient).toHaveBeenCalledTimes(1);
     expect(renderMaskLinearGradient).not.toHaveBeenCalled();
+  });
+});
+
+// Issue #2076: a mask is read by its red channel, so a coloured stop must
+// reach the engine as its grey, the value Edit → Fill gives that colour.
+describe('gradient stops on a mask are grey', () => {
+  const savedStops = ts.settings.gradient.stops;
+
+  beforeEach(() => {
+    renderLinearGradient.mockClear();
+    renderMaskLinearGradient.mockClear();
+    renderQuickMaskLinearGradient.mockClear();
+    uiStateValues.isQuickMaskMode = false;
+    uiStateValues.maskEditMode = false;
+    ts.settings.gradient.type = 'linear';
+    ts.settings.gradient.stops = [
+      { position: 0, color: { r: 0, g: 255, b: 0, a: 1 } },
+      { position: 1, color: { r: 255, g: 0, b: 0, a: 0.5 } },
+    ];
+  });
+
+  afterEach(() => {
+    ts.settings.gradient.stops = savedStops;
+  });
+
+  function maskCtx(): InteractionContext {
+    const ctx = makeCtx();
+    addMask(ctx);
+    return ctx;
+  }
+
+  function sentStops(mockFn: typeof renderLinearGradient): Array<{ r: number; g: number; b: number; a: number }> {
+    const call = mockFn.mock.calls[0]!;
+    return JSON.parse(call[call.length - 1] as string);
+  }
+
+  it('sends each stop as its luminance on a layer mask', () => {
+    uiStateValues.maskEditMode = true;
+    handleGradientMove(handleGradientDown(maskCtx()), { x: 50, y: 50 });
+    const [green, red] = sentStops(renderMaskLinearGradient);
+    expect(green!.r).toBeCloseTo(0.587, 6);
+    expect(green!.g).toBeCloseTo(0.587, 6);
+    expect(green!.b).toBeCloseTo(0.587, 6);
+    expect(red!.r).toBeCloseTo(0.299, 6);
+    expect(red!.g).toBeCloseTo(0.299, 6);
+    expect(red!.b).toBeCloseTo(0.299, 6);
+    expect(red!.a).toBe(0.5);
+  });
+
+  it('sends each stop as its luminance on the quick mask', () => {
+    uiStateValues.isQuickMaskMode = true;
+    handleGradientMove(handleGradientDown(makeCtx()), { x: 50, y: 50 });
+    const [green, red] = sentStops(renderQuickMaskLinearGradient);
+    expect(green!.r).toBeCloseTo(0.587, 6);
+    expect(red!.g).toBeCloseTo(0.299, 6);
+  });
+
+  it('keeps the stop colours on a layer', () => {
+    handleGradientMove(handleGradientDown(makeCtx()), { x: 50, y: 50 });
+    const [green, red] = sentStops(renderLinearGradient);
+    expect(green).toMatchObject({ r: 0, g: 1, b: 0 });
+    expect(red).toMatchObject({ r: 1, g: 0, b: 0 });
   });
 });
