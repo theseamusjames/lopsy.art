@@ -9,6 +9,7 @@ import { clearJsPixelData } from '../../app/store/clear-js-pixel-data';
 import { syncLayerAfterFullSize } from '../../app/sync-layer-after-full-size';
 import { getEngine } from '../../engine-wasm/engine-state';
 import { markMaskDataStale } from '../../app/mask-data-sync';
+import { maskValueForColor } from '../../layers/mask-fill';
 import {
   renderLinearGradient as gpuRenderLinearGradient,
   renderRadialGradient as gpuRenderRadialGradient,
@@ -160,13 +161,17 @@ export function handleGradientMove(state: InteractionState, layerLocalPos: Point
     pendingCommit = null;
   }
 
+  // A mask (layer or quick) is read by its red channel alone, so each stop
+  // is written as its grey, the value Edit → Fill gives the same colour.
+  const isMask = state.maskMode || state.quickMaskMode;
   const stops = toolSettings.settings.gradient.stops.map((s) => {
     const c = toDocumentColor(s.color);
+    const grey = isMask ? maskValueForColor(c) : 0;
     return {
       position: reverse ? 1 - s.position : s.position,
-      r: c.r / 255,
-      g: c.g / 255,
-      b: c.b / 255,
+      r: isMask ? grey : c.r / 255,
+      g: isMask ? grey : c.g / 255,
+      b: isMask ? grey : c.b / 255,
       a: c.a,
     };
   });
