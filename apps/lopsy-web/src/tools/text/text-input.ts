@@ -231,7 +231,8 @@ export function moveVertical(
 
 /**
  * Process a keyboard event and return the new state, or null if the key wasn't
- * handled here (e.g. ArrowUp/ArrowDown, which need geometry — see moveVertical).
+ * handled here (e.g. plain ArrowUp/ArrowDown, which need geometry — see
+ * moveVertical).
  */
 export function processTextKey(
   state: TextEditState,
@@ -244,8 +245,12 @@ export function processTextKey(
   if (key === 'Delete') return deleteForward(state);
   if (key === 'Enter') return insertText(state, '\n');
 
-  if (key === 'Home') return moveTo(state, lineStart(state.text, state.cursorPos), shift);
-  if (key === 'End') return moveTo(state, lineEnd(state.text, state.cursorPos), shift);
+  // Ctrl/⌘+Home/End (Windows, Linux) and ⌘↑/↓ (macOS) reach the ends of the
+  // whole text, as native text fields do; plain Home/End stay on the line.
+  if (key === 'Home') return moveTo(state, meta ? 0 : lineStart(state.text, state.cursorPos), shift);
+  if (key === 'End') return moveTo(state, meta ? state.text.length : lineEnd(state.text, state.cursorPos), shift);
+  if (meta && key === 'ArrowUp') return moveTo(state, 0, shift);
+  if (meta && key === 'ArrowDown') return moveTo(state, state.text.length, shift);
 
   if (key === 'ArrowLeft') {
     if (meta) return moveTo(state, lineStart(state.text, state.cursorPos), shift);

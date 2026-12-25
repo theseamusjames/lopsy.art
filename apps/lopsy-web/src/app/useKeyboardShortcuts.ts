@@ -204,8 +204,9 @@ export function useKeyboardShortcuts({
           return;
         }
 
-        // Vertical caret movement needs engine geometry.
-        if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+        // Vertical caret movement needs engine geometry; ⌘↑/↓ jump to the
+        // text's ends and are handled by processTextKey below.
+        if (!meta && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
           e.preventDefault();
           const engine = getEngine();
           if (engine) {
