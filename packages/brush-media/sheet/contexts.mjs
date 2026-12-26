@@ -9,6 +9,7 @@
 import { capitals, joined } from './letters.mjs';
 import { curve, flick, steady } from './hand.mjs';
 import { clamp } from '../picture.mjs';
+import { DRY_CONTEXTS } from './dry-contexts.mjs';
 
 /**
  * Lines `gap` apart at `angle`, drawn wherever `tone` (0 to 1, how dark a
@@ -16,7 +17,7 @@ import { clamp } from '../picture.mjs';
  * `press` is told the tone and how far it is over, 0 to 1, so a layer of
  * strokes can start from nothing.
  */
-function shade(hand, box, { tone, angle, gap, over = 0, press = (t) => t, ...options }) {
+export function shade(hand, box, { tone, angle, gap, over = 0, press = (t) => t, ...options }) {
   const [cos, sin] = [Math.cos(angle), Math.sin(angle)];
   const [cx, cy] = [box.x + box.w / 2, box.y + box.h / 2];
   const reach = Math.hypot(box.w, box.h) / 2;
@@ -541,4 +542,5 @@ export const CONTEXTS = {
   'edged-pen': { label: 'edged pen', draw: edgedPen },
   leaves: { label: 'press and lift, and the side', draw: leaves },
   area: { label: 'one area, and the same color over it', draw: area },
+  ...DRY_CONTEXTS,
 };
