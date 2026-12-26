@@ -115,6 +115,18 @@ fn thickness(fragPos: vec2<f32>, coverage: f32) -> f32 {
     return coverage * furrows * ridges * falters * shoulder * load * (1.0 + params.u_relief.z);
 }
 
+// The height of the paper here for this stroke, as `fs_main` has it for a height.
+fn heightHere(fragPos: vec2<f32>) -> f32 {
+    let rel = fragPos - params.u_strokeOrigin;
+    let turn = vec2<f32>(cos(params.u_textureRotation), sin(params.u_textureRotation));
+    let texUV = vec2<f32>(dot(rel, turn), dot(rel, vec2<f32>(-turn.y, turn.x))) / (params.u_brushTextureSize * params.u_textureScale);
+    let own = textureSampleLevel(u_brushTexture, u_brushTexture_sampler, fract(texUV + 0.5), 0.0);
+    let other = textureSampleLevel(u_brushTexture, u_brushTexture_sampler, fract(texUV + params.u_strokePlace), 0.0);
+    let share = params.u_height.w * MOST_ELSEWHERE;
+    if (params.u_hasOwnHeights == 1) { return metGrain(fragPos, own.r, other.r, share); }
+    return metHeight(own.g, other.g, share);
+}
+
 @fragment
 fn fs_main(@location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {
     let fragPos = uv * params.u_texSize;
@@ -127,6 +139,9 @@ fn fs_main(@location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {
     let jOpacity = params.u_opacity * (1.0 - params.u_opacityJitter * (1.0 - h2));
     let jAngle = params.u_angle + (h3 - 0.5) * 2.0 * params.u_angleJitter * 3.14159265;
 
+    if (params.u_isFine == 1 && jSize < FINE_TIP && params.u_hasBrushTexture == 1 && params.u_textureBlendMode == 3 && params.u_relief.x == 0.0) {
+        cutBy = vec2<f32>(heightHere(fragPos), jOpacity * params.u_flow / max(params.u_strength, 0.001));
+    }
     var result = computeDab(fragPos, params.u_center, jSize, jOpacity, jAngle);
 
     var paper = -1.0;
@@ -157,18 +172,7 @@ fn fs_main(@location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {
             var height = metHeight(texel.g, elsewhere.g, params.u_height.w * MOST_ELSEWHERE);
             if (params.u_hasOwnHeights == 1) { height = metGrain(fragPos, texVal, elsewhere.r, params.u_height.w * MOST_ELSEWHERE); }
             var grain = smoothstep(level - softness, level + softness, height);
-            if (params.u_isFine == 1 && jSize < FINE_TIP) {
-                // Cut by the height at each of the places in the pixel, whose mean is
-                // taken after: the other way about an edge would be sharp again.
-                let pressed = jOpacity * params.u_flow / max(params.u_strength, 0.001);
-                grain = 0.0;
-                for (var i = 0; i < 16; i++) {
-                    let reach = clamp(tapAt(fragPos + tapPlace(i), params.u_center, jSize, jAngle) * pressed, 0.0, 1.0);
-                    let cut = mix(1.0 + softness, -softness, reach * params.u_height.x);
-                    grain += smoothstep(cut - softness, cut + softness, height) / 16.0;
-                }
-                grain = min(grain / clamp(jSize, 0.25, 1.0), 1.0);
-            }
+            if (cutBy.x >= 0.0) { grain = result.a / max(jOpacity * params.u_flow, 0.001); }
             // Haze lies in the pits too, as dust does.
             let m = params.u_strength * mix(grain, 1.0, params.u_height.z * coverage);
             result = vec4<f32>(result.rgb * (m / max(result.a, 0.001)), m);
