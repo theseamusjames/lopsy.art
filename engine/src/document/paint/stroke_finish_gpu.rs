@@ -1,0 +1,148 @@
+//! What is done to a brush stroke as a whole, after its dabs: wet edges, a
+//! stroke that is darker along its rim, as a wash dries (`wet_edge.wgsl`).
+//!
+//! Dabs of a stroke keep the highest of what covers a texel, so no dab can
+//! make a middle paler than a rim. This works on the whole stroke instead:
+//! what is shown, and in the end merged, is a copy of the stroke's texture,
+//! made by one pass after another. The stroke's own texture stays as the dabs
+//! made it, so painting goes on as without it.
+//!
+//! Only what dabs have changed since the last frame, and as far round it as a
+//! pass looks, is made again: a long stroke costs no more than a short one.
+//!
+//! A stroke has a pass if the brush did when it began. Without any nothing here
+//! runs, and the stroke is drawn exactly as before there was any of this.
+
+use lopsy_core::dab_rect::DirtyRect;
+use lopsy_core::geometry::Rect;
+
+use crate::engine::EngineInner;
+use crate::gpu::params::brush::WetEdgeParams;
+use crate::gpu::pass::{Blend, Scissor, Target};
+use crate::gpu::texture_pool::TextureHandle;
+
+/// How far in the paint gathers, as a share of the largest dab, and in texels.
+const WIDTH: f32 = 0.11;
+const NARROWEST: f32 = 1.5;
+const WIDEST: f32 = 14.0;
+
+/// What a stroke in progress needs for it.
+#[derive(Default)]
+pub struct FinishingStroke {
+    wet_edge: f32,
+    largest: f32,
+    /// How far in the paint gathered when it was last drawn: with another
+    /// width all of it is another picture.
+    drawn_width: f32,
+    /// Where dabs may have painted, and where since the last frame.
+    touched: DirtyRect,
+    pending: DirtyRect,
+    /// The copy with wet edges, the size of the stroke's texture.
+    wet: Option<TextureHandle>,
+}
+
+/// A stroke on `layer_id` begins, with the brush as it is set now.
+pub fn begin(engine: &mut EngineInner, layer_id: &str) {
+    forget(engine, layer_id);
+    let wet_edge = engine.brush.wet_edge;
+    if wet_edge > 0.0 {
+        engine.brush.stroke_finish.insert(layer_id.to_string(), FinishingStroke { wet_edge, ..FinishingStroke::default() });
+    }
+}
+
+/// A dab of `size` goes to the texels in `rect`.
+pub(super) fn note(engine: &mut EngineInner, layer_id: &str, size: f32, rect: Rect) {
+    if let Some(finish) = engine.brush.stroke_finish.get_mut(layer_id) {
+        finish.largest = finish.largest.max(size);
+        finish.touched.add(Some(rect));
+        finish.pending.add(Some(rect));
+    }
+}
+
+/// The stroke's own texture has changed in `rect` other than by a dab: a host
+/// took some of it back.
+pub fn touch(engine: &mut EngineInner, layer_id: &str, rect: Rect) {
+    if let Some(finish) = engine.brush.stroke_finish.get_mut(layer_id) {
+        finish.touched.add(Some(rect));
+        finish.pending.add(Some(rect));
+    }
+}
+
+/// `rect` and `by` texels round it, within a texture of `size`.
+fn grown(rect: Rect, by: f32, (w, h): (u32, u32)) -> Rect {
+    let by = by.ceil() as i32;
+    let (x0, y0) = ((rect.x - by).max(0), (rect.y - by).max(0));
+    let x1 = (rect.x + rect.width as i32 + by).min(w as i32);
+    let y1 = (rect.y + rect.height as i32 + by).min(h as i32);
+    Rect::new(x0, y0, (x1 - x0).max(0) as u32, (y1 - y0).max(0) as u32)
+}
+
+/// The stroke in progress on `layer_id` as it is to be seen: its own texture,
+/// or the copy the passes make of it, brought up to date.
+pub fn shown_stroke(engine: &mut EngineInner, layer_id: &str) -> Option<TextureHandle> {
+    let stroke = engine.brush.stroke_textures.get(layer_id).copied()?;
+    let Some(mut finish) = engine.brush.stroke_finish.remove(layer_id) else { return Some(stroke) };
+    let shown = finish.draw(engine, stroke).unwrap_or(stroke);
+    engine.brush.stroke_finish.insert(layer_id.to_string(), finish);
+    Some(shown)
+}
+
+impl FinishingStroke {
+    fn draw(&mut self, engine: &mut EngineInner, stroke: TextureHandle) -> Option<TextureHandle> {
+        let touched = self.touched.get()?;
+        let size = engine.texture_pool.get_size(stroke)?;
+        let width = (self.largest * WIDTH).clamp(NARROWEST, WIDEST);
+        if width != self.drawn_width {
+            self.pending.add(Some(touched));
+        }
+        if let Some(changed) = self.pending.get() {
+            let rect = grown(changed, width + 1.0, size);
+            let target = plane(engine, &mut self.wet, size)?;
+            let params = WetEdgeParams { tex_size: [size.0 as f32, size.1 as f32], width, strength: self.wet_edge };
+            let is_drawn = engine
+                .pass(&engine.shaders.wet_edge, params)
+                .texture("u_tex", stroke)
+                .blend(Blend::Off)
+                .viewport(0, 0, size.0 as i32, size.1 as i32)
+                .scissor(Scissor::Rect(rect))
+                .draw(Target::Texture(target));
+            if !is_drawn {
+                return None;
+            }
+            self.pending = DirtyRect::default();
+            self.drawn_width = width;
+        }
+        self.wet
+    }
+
+    fn planes(&self) -> impl Iterator<Item = TextureHandle> {
+        [self.wet].into_iter().flatten()
+    }
+}
+
+/// The texture in `slot`, made if there is none yet.
+fn plane(engine: &mut EngineInner, slot: &mut Option<TextureHandle>, (w, h): (u32, u32)) -> Option<TextureHandle> {
+    if slot.is_none() {
+        *slot = engine.texture_pool.acquire(w, h).ok();
+    }
+    *slot
+}
+
+/// The stroke is over: let go of all it had here but `kept`, which the caller has.
+pub(super) fn release(engine: &mut EngineInner, layer_id: &str, kept: Option<TextureHandle>) {
+    let Some(finish) = engine.brush.stroke_finish.remove(layer_id) else { return };
+    for texture in finish.planes().filter(|t| Some(*t) != kept) {
+        engine.texture_pool.release(texture);
+    }
+}
+
+/// The stroke is over: let go of all it had here.
+pub fn forget(engine: &mut EngineInner, layer_id: &str) {
+    release(engine, layer_id, None);
+}
+
+/// Of every layer.
+pub fn forget_all(engine: &mut EngineInner) {
+    let layers: Vec<String> = engine.brush.stroke_finish.keys().cloned().collect();
+    layers.iter().for_each(|layer_id| forget(engine, layer_id));
+}

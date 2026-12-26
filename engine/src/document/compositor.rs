@@ -310,7 +310,7 @@ pub fn composite(engine: &mut EngineInner) -> Result<(), String> {
         // of the layer. Without this, effects lag by one stroke because
         // endStroke is deferred until the next mousedown (shift-click
         // continuation).
-        let live_stroke = crate::document::paint::wet_edge_gpu::shown_stroke(engine, &layer_id);
+        let live_stroke = crate::document::paint::stroke_finish_gpu::shown_stroke(engine, &layer_id);
         let merged_handle: Option<TextureHandle> = live_stroke
             .and_then(|stroke_handle| render_layer_plus_stroke(engine, tex_handle, stroke_handle, tw, th));
         let effect_tex_handle = merged_handle.unwrap_or(tex_handle);

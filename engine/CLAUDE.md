@@ -131,7 +131,7 @@ engine/
       overlay_renderer.rs # Grid, rulers, marching ants, brush cursor
       paint/            # Tools that put pixels on a layer
         brush_gpu.rs      # Brush & eraser dab rendering (GPU)
-        wet_edge_gpu.rs   # A brush stroke darker along its rim (off unless the brush asks)
+        stroke_finish_gpu.rs # What is done to a whole brush stroke: wet edges (off unless the brush asks)
         clone_stamp_gpu.rs # Clone stamp per-dab rendering
         dodge_burn_gpu.rs # Dodge/burn tool
         gradient_gpu.rs   # Linear/radial gradient rendering

@@ -206,7 +206,7 @@ pub struct BrushState {
     pub is_texture_of_paper: bool,
     /// How much darker than its middle a stroke's rim is, 0 to 1.
     pub wet_edge: f32,
-    pub stroke_wet: HashMap<String, crate::document::paint::wet_edge_gpu::WetStroke>,
+    pub stroke_finish: HashMap<String, crate::document::paint::stroke_finish_gpu::FinishingStroke>,
 }
 
 pub use crate::imaging::adjustments::ImageAdjustmentState;
@@ -586,7 +586,7 @@ impl EngineInner {
                 strength: 1.0,
                 is_texture_of_paper: false,
                 wet_edge: 0.0,
-                stroke_wet: HashMap::new(),
+                stroke_finish: HashMap::new(),
             },
         })
     }
@@ -892,7 +892,7 @@ impl EngineInner {
         for (_, tex) in self.brush.stroke_textures.drain() {
             self.texture_pool.release(tex);
         }
-        crate::document::paint::wet_edge_gpu::forget_all(self);
+        crate::document::paint::stroke_finish_gpu::forget_all(self);
         self.brush.stroke_opacity.clear();
         if let Some(fbo) = self.brush.stroke_fbo.take() {
             self.fbo_pool.release(fbo);
