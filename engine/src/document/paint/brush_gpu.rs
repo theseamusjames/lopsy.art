@@ -262,6 +262,8 @@ fn draw_dabs(
         brush_texture_size: [engine.brush.texture_width as f32, engine.brush.texture_height as f32],
         stroke_origin,
         texture_rotation,
+        texture_fill: engine.brush.texture_fill,
+        strength: engine.brush.strength,
     };
     let mut pass = engine.pass(shader, base);
     if let Some(mask) = live_texture(engine, engine.selection_mask_texture) {

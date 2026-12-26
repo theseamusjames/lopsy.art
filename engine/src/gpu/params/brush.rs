@@ -143,6 +143,8 @@ uniforms! {
         pub brush_texture_size: [f32; 2],
         pub stroke_origin: [f32; 2],
         pub texture_rotation: f32,
+        pub texture_fill: f32,
+        pub strength: f32,
     }
 }
 

@@ -188,6 +188,12 @@ pub struct BrushState {
     pub has_texture: bool,
     pub texture_scale: f32,
     pub texture_blend_mode: u32,
+    /// For a texture that is a height: how much of it full coverage reaches,
+    /// from the peaks down, 0 to 1.
+    pub texture_fill: f32,
+    /// The brush's own opacity, which a dab's is of: what of it a light touch
+    /// takes off is coverage.
+    pub strength: f32,
     /// The texture lies still under every stroke, as a paper's grain does,
     /// instead of starting anew at each stroke's first dab.
     pub is_texture_of_paper: bool,
@@ -565,6 +571,8 @@ impl EngineInner {
                 has_texture: false,
                 texture_scale: 1.0,
                 texture_blend_mode: 0,
+                texture_fill: 1.0,
+                strength: 1.0,
                 is_texture_of_paper: false,
                 wet_edge: 0.0,
                 stroke_wet: HashMap::new(),
