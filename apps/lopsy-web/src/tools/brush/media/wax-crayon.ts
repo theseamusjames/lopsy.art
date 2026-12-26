@@ -11,13 +11,13 @@ const waxCrayon: MediaBrush = {
   scatter: 1,
   angle: 0,
   isTurnedByStroke: true,
-  opacity: 84,
+  isSmooth: true,
+  opacity: 86,
   sizeJitter: 24,
   angleJitter: 3,
-  opacityJitter: 10,
   speedSize: 8,
   speedSensitivity: 'low',
-  pen: { lightestSize: 75, lightestOpacity: 22, flatSize: 160 },
+  pen: { lightestSize: 75, lightestOpacity: 22, flatSize: 250 },
   texture: { picture: 'crayon-skips', blendMode: 'overlay', scale: 80, isPaper: true },
 };
 
