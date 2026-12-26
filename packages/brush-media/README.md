@@ -1,0 +1,74 @@
+# Brush media
+
+The pictures the built-in media brushes draw with (pencil, charcoal,
+watercolor and so on), and the sheets that show how a brush looks. It is
+data and scripts, not a package: nothing here is installed or built.
+
+| Path | What |
+|---|---|
+| `recipes/tips/`, `recipes/textures/` | One script per picture. It is where a picture is changed |
+| `tips/`, `textures/` | The PNG files those make, committed. Whoever draws loads these |
+| `make.mjs` | Runs recipes; `--check` says whether the files match them |
+| `picture.mjs` | What a recipe is written with: seeded chance, noise whose edges meet |
+| `sheets/` | One JSON file per brush: what its sample sheet shows |
+| `sheet/` | The hand that draws a sheet's strokes, and the page they go on |
+
+Every picture is original and made by its recipe. Nothing is downloaded or
+taken from another product, and no brush has another product's brush's name.
+
+## A picture
+
+```js
+// recipes/tips/round-stub.mjs → tips/round-stub.png
+import { drawn, noise, smoothstep } from '../../picture.mjs';
+
+export default function roundStub() {
+  const side = 64;
+  // x and y are shares of the picture; the value is how much a texel paints, 0 to 1.
+  return { width: side, values: drawn(side, side, (x, y) => (1 - smoothstep(0.7, 1, Math.hypot(x - 0.5, y - 0.5) * 2)) * noise(x, y, 20)) };
+}
+```
+
+`node packages/brush-media/make.mjs round-stub` writes it. A tip's file is
+dark where it paints, a texture's is light where it lets paint through; the
+recipe gives 0 to 1 in both cases. Names are lowercase with hyphens, and
+one that is in `engine/brushes/` is taken.
+
+- **A tip** is read without mipmaps, so one more than twice as large as it is
+  drawn sparkles: 64 to 128 texels suit most.
+- **A texture** repeats: use `noise` and `fractal`, whose edges meet. 256
+  texels a side is enough for a grain. Every visitor to the editor loads
+  every picture, so mind the size `make.mjs` prints.
+- Dabs of one stroke keep the strongest of what covers a pixel. A tip's own
+  grain is therefore smeared out along the stroke: grain comes from the
+  texture, which lies still under it.
+
+## A brush in Lopsy
+
+One file, `apps/lopsy-web/src/tools/brush/media/<brush>.ts`, whose default
+export is a `MediaBrush` (`media-brushes.ts` says what is in it). It is found
+by being there; no list names it. Tips and textures are named by file.
+
+## A sheet
+
+`sheets/<brush>.json`:
+
+| Field | What |
+|---|---|
+| `layout` | `fine` (pencils, pens), `dry` (charcoal, chalk, pastel), `wet` (paints), or rows of its own: `[[height, [context, share, paper], ...], ...]`, with a paper of `white`, `toned` or `dark` |
+| `width` | How wide the brush marks at its own size, in pixels: what gaps between strokes are measured by |
+| `side` | How many times wider it is with the pen lying down (1 if left out). Lopsy knows no lean: its harness takes a brush that much larger there, and fainter by the root of it |
+| `colors` | Two, `#rrggbb` |
+| `sizes` | By context, the share of the brush's size a person would take for it |
+| `onToned` | `{ "colors": [...] }` for the papers that are not white |
+
+The contexts are in `sheet/contexts.mjs`. Then:
+
+```bash
+node apps/lopsy-web/scripts/brush-sheets.mjs <brush>     # or all; --out <folder>
+```
+
+It needs the engine built once (`npm run wasm:build`), not again for a new
+brush or picture. A sheet takes 3 to 10 seconds. They go to
+`apps/lopsy-web/test-results/brush-sheets/`, which git ignores.
+`npx vitest run src/tools/brush` in `apps/lopsy-web/` checks every brush.

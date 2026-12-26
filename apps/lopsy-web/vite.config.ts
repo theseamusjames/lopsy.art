@@ -94,6 +94,8 @@ export default defineConfig({
         resolve(__dirname, '../agent-aa7b0be4'),
         // The engine's two builds (@lopsy/engine-web), which the glue fetches by URL.
         ENGINE_WEB_ROOT,
+        // The pictures the built-in brushes draw with.
+        resolve(__dirname, '../../packages/brush-media'),
       ],
     },
   },
