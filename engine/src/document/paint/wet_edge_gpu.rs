@@ -34,7 +34,7 @@ pub struct WetStroke {
 }
 
 /// A stroke on `layer_id` begins, with the brush as it is set now.
-pub(super) fn begin(engine: &mut EngineInner, layer_id: &str) {
+pub fn begin(engine: &mut EngineInner, layer_id: &str) {
     forget(engine, layer_id);
     let strength = engine.brush.wet_edge;
     if strength > 0.0 {
@@ -80,7 +80,7 @@ pub fn shown_stroke(engine: &mut EngineInner, layer_id: &str) -> Option<TextureH
 }
 
 /// The stroke is over: let go of its copy.
-pub(super) fn forget(engine: &mut EngineInner, layer_id: &str) {
+pub fn forget(engine: &mut EngineInner, layer_id: &str) {
     if let Some(shown) = engine.brush.stroke_wet.remove(layer_id).and_then(|wet| wet.shown) {
         engine.texture_pool.release(shown);
     }
