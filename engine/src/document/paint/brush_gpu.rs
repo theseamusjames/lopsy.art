@@ -156,12 +156,14 @@ pub struct BrushDab {
     /// which way it goes, in radians clockwise from the right.
     pub travelled: f32,
     pub heading: f32,
+    /// And the size of the brush, whatever this dab's is, in texels.
+    pub full_size: f32,
 }
 
 impl BrushDab {
     fn dry(&self) -> [f32; 4] {
         let (y, x) = self.heading.sin_cos();
-        [self.dryness, self.travelled / self.size.max(1.0), x, y]
+        [self.dryness, self.travelled, x, y]
     }
 }
 
@@ -287,6 +289,7 @@ fn draw_dabs(
         stroke_place: stroke_place(engine.brush.stroke_number),
         strength: engine.brush.strength,
         dry: first.dry(),
+        full_size: first.full_size.max(1.0),
         tip_warp: tip_warp(engine.brush.tip_variation, engine.brush.stroke_number),
     };
     let mut pass = engine.pass(shader, base);
@@ -320,6 +323,7 @@ fn draw_dabs(
             opacity: dab.opacity,
             angle: if use_brush_tip { dab.angle } else { 0.0 },
             dry: dab.dry(),
+            full_size: dab.full_size.max(1.0),
             ..base
         });
         pass.draw_in(rect);

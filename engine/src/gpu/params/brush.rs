@@ -147,8 +147,9 @@ uniforms! {
         pub height: [f32; 4],
         pub stroke_place: [f32; 2],
         pub strength: f32,
-        /// `BrushDab`'s dryness, how far it has come in dabs, and its way.
+        /// `BrushDab`'s dryness, how far it has come, and its way.
         pub dry: [f32; 4],
+        pub full_size: f32,
         /// `tip_warp`: which side is up (0 for the tip as it is), and how its hairs move.
         pub tip_warp: [f32; 4],
     }

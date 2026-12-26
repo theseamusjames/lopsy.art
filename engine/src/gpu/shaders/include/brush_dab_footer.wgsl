@@ -30,25 +30,32 @@ fn latticeNoise(at: vec2<f32>) -> f32 {
     return smoothstep(0.12, 0.88, mix(top, bottom, ease.y));
 }
 
-// The edge between where a drying brush still marks and where it does not.
-const DRY_SOFTNESS: f32 = 0.14;
+// Over how much of its drying a hair lets go: little, or it would fade.
+const DRY_SOFTNESS: f32 = 0.02;
+// How much sooner a brush lets go at its sides than in its middle.
+const DRY_SIDES: f32 = 0.3;
 
-// What a brush that runs dry leaves of its paint here, 1 to 0: first it skips
-// the paper's pits, and what its driest hairs pass. `u_dry` is how dry it is,
-// how far it has come in dabs, and the way it goes. The hairs' streaks are laid
-// out along the stroke, not the dab, so that dabs over each other agree.
-fn leftOfPaint(fragPos: vec2<f32>, paper: f32) -> f32 {
+// Whether a brush that runs dry still marks here, 1 or 0: its hairs let go one
+// by one, those at its sides first, and leave long bare tracks along the stroke.
+// `u_dry` is how dry it is, how far it has come, and the way it goes. What a
+// hair does is laid out by the stroke and the brush's own size, not the dab's,
+// or dabs over each other would fill each other's gaps.
+fn stillMarks(fragPos: vec2<f32>, paper: f32) -> f32 {
     let way = params.u_dry.zw;
-    let offset = params.u_dabTransform * (fragPos - params.u_center) / params.u_size;
-    let across = dot(offset, vec2<f32>(-way.y, way.x));
-    let along = params.u_dry.y + dot(offset, way);
-    let hairs = clamp(params.u_size / 3.5, 4.0, 40.0);
-    // Each hair has a load of its own for the whole stroke, and falters on the way.
-    let own = latticeNoise(vec2<f32>(across * hairs, 0.0) + params.u_strokePlace * 61.0);
-    let faltering = latticeNoise(vec2<f32>(across * hairs, along * 0.9) + params.u_strokePlace.yx * 83.0);
-    let holds = metHeight(paper, metHeight(own, faltering, 0.35), 0.65);
-    let level = mix(-DRY_SOFTNESS, 1.0 + DRY_SOFTNESS, params.u_dry.x);
-    return smoothstep(level - DRY_SOFTNESS, level + DRY_SOFTNESS, holds);
+    let offset = params.u_dabTransform * (fragPos - params.u_center);
+    let along = (params.u_dry.y + dot(offset, way)) / params.u_fullSize * 0.25;
+    let hairs = clamp(params.u_fullSize / 3.2, 5.0, 48.0);
+    let level = mix(-DRY_SOFTNESS - DRY_SIDES, 1.0 + DRY_SOFTNESS, params.u_dry.x);
+    // Three places across a texel, for a track's edge without steps.
+    var marks = 0.0;
+    for (var i = -1; i <= 1; i++) {
+        let across = (dot(offset, vec2<f32>(-way.y, way.x)) + f32(i) * 0.34) / params.u_size;
+        let own = latticeNoise(vec2<f32>(across * hairs, 0.0) + params.u_strokePlace * 61.0);
+        let faltering = latticeNoise(vec2<f32>(across * hairs, along) + params.u_strokePlace.yx * 83.0);
+        let holds = metHeight(metHeight(own, faltering, 0.35), paper, 0.12) - DRY_SIDES * min(4.0 * across * across, 1.0);
+        marks += smoothstep(level - DRY_SOFTNESS, level + DRY_SOFTNESS, holds);
+    }
+    return marks / 3.0;
 }
 
 @fragment
@@ -103,7 +110,9 @@ fn fs_main(@location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {
     if (params.u_dry.x > 0.0) {
         // Without a texture the paper is a fine grain that lies still.
         if (paper < 0.0) { paper = latticeNoise((fragPos + params.u_layerOffset) / 2.3); }
-        result *= leftOfPaint(fragPos, paper);
+        // Fewer marks, not lighter ones: what is left is pressed harder.
+        let firmer = clamp(params.u_strength / max(result.a, 0.001), 1.0, 1.0 + 0.2 * params.u_dry.x);
+        result *= stillMarks(fragPos, paper) * firmer;
     }
 
     if (params.u_hasSelection == 1) {

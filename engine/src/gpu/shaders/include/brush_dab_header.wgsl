@@ -28,6 +28,7 @@ struct Params {
     u_strokePlace: vec2<f32>,
     u_strength: f32,
     u_dry: vec4<f32>,
+    u_fullSize: f32,
     u_tipWarp: vec4<f32>,
 }
 @group(0) @binding(0) var<uniform> params: Params;

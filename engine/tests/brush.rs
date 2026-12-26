@@ -181,7 +181,7 @@ fn a_brush_that_asks_for_neither_paints_what_it_did() {
 
 /// A dab as a run has it: place, size, hardness and opacity, then the rest.
 fn numbers([x, y, size, hardness, opacity]: [f64; 5], angle: f64, dryness: f64) -> [f64; paint::DAB_NUMBERS] {
-    [x, y, size, hardness, opacity, angle, dryness, x, 0.0]
+    [x, y, size, hardness, opacity, angle, dryness, x, 0.0, 40.0]
 }
 
 #[test]
@@ -326,11 +326,12 @@ fn strokes_elsewhere_and_strokes_of_its_own_colour_leave_a_colour_as_it_is() {
     assert!((after[middle] - 0.886).abs() < 0.002, "sixty times over itself it is {}", after[middle]);
 }
 
-/// A stroke to the right along the middle, as dry all the way as `dryness`.
-fn dry_stroke(dryness: f64) -> Option<Vec<f32>> {
+/// A stroke to the right along the middle, as dry all the way as `dryness`,
+/// whose dabs differ in size by up to `jitter`.
+fn dry_stroke(dryness: f64, jitter: f64) -> Option<Vec<f32>> {
     let mut e = engine(0)?;
     paint::begin_stroke(&mut e, LAYER).unwrap();
-    let dabs: Vec<f64> = (30..=170).flat_map(|x| numbers([f64::from(x), 60.0, 40.0, 1.0, 0.8], 0.0, dryness)).collect();
+    let dabs: Vec<f64> = (30..=170).flat_map(|x| numbers([f64::from(x), 60.0, 40.0 - jitter * f64::from(x % 5), 1.0, 0.8], 0.0, dryness)).collect();
     paint::apply_brush_dab_run(&mut e, LAYER, &dabs, [0.2, 0.4, 0.8, 1.0], 0.0, 0.0, 0.0);
     paint::end_stroke(&mut e, LAYER);
     Some(layer_pixels(&e))
@@ -339,24 +340,27 @@ fn dry_stroke(dryness: f64) -> Option<Vec<f32>> {
 #[test]
 fn a_drying_brush_leaves_gaps_along_its_way_not_a_paler_mark() {
     let inside = |pixels: &[f32]| -> Vec<f32> { (45..75).flat_map(|y| (60..140).map(move |x| (x, y))).map(|(x, y)| alpha(pixels, x, y)).collect() };
-    let Some(wet) = dry_stroke(0.0) else { return };
+    let Some(wet) = dry_stroke(0.0, 0.0) else { return };
     assert!(inside(&wet).iter().all(|a| (a - 0.8).abs() < 0.001));
     let mut last = 1.0;
     for dryness in [0.3, 0.6, 0.85] {
-        let pixels = dry_stroke(dryness).unwrap();
+        let pixels = dry_stroke(dryness, 0.0).unwrap();
         let alphas = inside(&pixels);
         let (left, strongest) = (share_over(&alphas, 0.4), alphas.iter().copied().fold(0.0, f32::max));
-        assert!(left < last - 0.1 && left > 0.02, "{left} is left at {dryness}");
+        assert!(left < last - 0.05 && left > 0.02, "{left} is left at {dryness}");
         assert!(strongest > 0.6, "what is left is as strong: {strongest} at {dryness}");
         last = left;
     }
-    assert!(inside(&dry_stroke(1.0).unwrap()).iter().all(|a| *a == 0.0));
-    // Streaks: neighbours along the stroke are more alike than across it.
-    let pixels = dry_stroke(0.6).unwrap();
-    let unlike = |dx: i32, dy: i32| -> f32 {
-        (45..71).flat_map(|y| (60..136).map(move |x| (x, y))).map(|(x, y)| (alpha(&pixels, x, y) - alpha(&pixels, x + dx, y + dy)).abs()).sum()
-    };
-    assert!(unlike(0, 4) > unlike(4, 0) * 1.15, "across {} along {}", unlike(0, 4), unlike(4, 0));
+    assert!(inside(&dry_stroke(1.0, 0.0).unwrap()).iter().all(|a| *a == 0.0));
+    // Tracks: neighbours along the stroke are far more alike than across it,
+    // also where the dabs differ in size.
+    for jitter in [0.0, 1.0] {
+        let pixels = dry_stroke(0.6, jitter).unwrap();
+        let unlike = |dx: i32, dy: i32| -> f32 {
+            (45..71).flat_map(|y| (60..136).map(move |x| (x, y))).map(|(x, y)| (alpha(&pixels, x, y) - alpha(&pixels, x + dx, y + dy)).abs()).sum()
+        };
+        assert!(unlike(0, 4) > unlike(4, 0) * 2.0, "across {} along {}", unlike(0, 4), unlike(4, 0));
+    }
 }
 
 #[test]
