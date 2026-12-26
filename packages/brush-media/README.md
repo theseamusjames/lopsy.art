@@ -68,18 +68,24 @@ one that is in `engine/brushes/` is taken.
 - **`pen`** says what a pen does, in percent: `lightestSize` and `lightestOpacity`
   (0 to 100) are what is left at no pressure, `flatSize` (100 to 500) the size
   with the pen lying down, and `isTurnedByPen` turns the tip to its lean. Half
-  pressure is about two thirds of full. A mouse draws at full size and
-  opacity, always. A sheet of a brush with a `pen` is drawn by one.
+  pressure is about two thirds of full. A sheet of a brush with a `pen` is drawn by one.
 - **`tipVariation`** (0 to 100) gives each stroke the tip a little differently:
   turned over or not, its hairs moved between the picture's upper and lower side.
   Streaks then do not repeat from stroke to stroke. For a tip that turns with the
   stroke.
 - **`dryOut`** (0 to 400; 0 is never) is the way until the brush has no paint left,
   in multiples of its size: 14 is a short, dry brush, 60 a well loaded one. After
-  its first third the stroke opens into streaks and gaps, sooner when it is fast.
-  It wants `isTurnedByStroke`, or the hairs it leaves do not lie along the tip's.
+  its first third its hairs let go one by one, sooner in a fast stroke. A brush
+  under 64 px holds as much as one of 64.
+  The hairs lie along the stroke; with
+  `isTurnedByStroke` the tip's do too.
   Do not fake it with a texture that starts with the stroke.
 - **`pooling`** (0 to 100) gathers ink where a stroke starts and the hand rests.
+- **A mouse** presses fully unless the brush's `pen` says otherwise, and most people
+  draw with one. `mousePressure` (1 to 100) is what it is taken to press with: the
+  level at which the brush looks most like itself. `mouseSpeed` (0 to 100) presses
+  harder when slow and lighter when fast. `mouseTaper` (0 to 100) presses the stroke
+  in and lifts it off, over 2.5 sizes at each end. Look at them with `--mouse`.
 - **`pen.curve`** (20 to 300, 60 if left out) is how pressure is felt: over 100, the
   ends of a stroke are pointed.
 - **`wetEdge`** (0 to 100) darkens a stroke's rim. A tip whose own rim is soft
@@ -108,6 +114,7 @@ The contexts are in `sheet/contexts.mjs`. Then:
 
 ```bash
 node apps/lopsy-web/scripts/brush-sheets.mjs <brush>     # or all; --out <folder>
+node apps/lopsy-web/scripts/brush-sheets.mjs <brush> --mouse   # as a mouse draws it, into the folder's mouse/
 ```
 
 It needs the engine built once (`npm run wasm:build`), not again for a new

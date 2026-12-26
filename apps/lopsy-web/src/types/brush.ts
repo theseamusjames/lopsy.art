@@ -60,7 +60,7 @@ export interface BrushPresetTexture {
   readonly buildUp?: number;
 }
 
-/** What a pen does to a brush. What is left out it does not do; a mouse does none of it. */
+/** What a pen does to a brush. What is left out it does not do. A mouse presses fully, unless `mouse…` says otherwise. */
 export interface BrushPresetPen {
   /** Percent of the size left at no pressure (0-100). */
   readonly lightestSize?: number;
@@ -72,6 +72,16 @@ export interface BrushPresetPen {
   readonly isTurnedByPen?: boolean;
   /** What of the pressure is felt: it to the power of a hundredth of this (20-300, 60 if left out). */
   readonly curve?: number;
+  /**
+   * What a mouse, a trackpad or a finger is taken to press with, which measure
+   * no pressure. What pressure does the fields above say; a pen ignores these.
+   * Percent of full pressure (1-100, 100 if left out).
+   */
+  readonly mousePressure?: number;
+  /** Percent (0-100): how much harder than that a slow hand presses, and how much lighter a fast one. */
+  readonly mouseSpeed?: number;
+  /** Percent (0-100): how much a stroke is pressed in at its start and lifted off at its end. */
+  readonly mouseTaper?: number;
 }
 
 /** A saved brush preset with tip shape and stroke parameters. */

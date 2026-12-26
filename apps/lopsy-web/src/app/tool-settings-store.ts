@@ -30,7 +30,7 @@ import {
 } from '../tools/gradient/gradient-settings';
 import { clampCropSetting } from '../tools/crop/crop-settings';
 import { clampBrushSetting } from '../tools/brush/brush-settings';
-import { brushPenSettings, clampBrushPenSetting, isChangedByPen } from '../tools/brush/brush-pen-settings';
+import { brushPenSettings, clampBrushPenSetting, isChangedByPen, isMousePressing } from '../tools/brush/brush-pen-settings';
 import { clampBrushSpeedSetting } from '../tools/brush/brush-speed-settings';
 import { clampBrushJitterSetting } from '../tools/brush/brush-jitter-settings';
 
@@ -374,7 +374,7 @@ export const useToolSettingsStore = create<ToolSettings>((set, get) => ({
       wetEdge: b.wetEdge,
       dryOut: b.dryOut || undefined,
       pooling: b.pooling || undefined,
-      pen: isChangedByPen(s.settings.brushPen) ? s.settings.brushPen : undefined,
+      pen: isChangedByPen(s.settings.brushPen) || isMousePressing(s.settings.brushPen) ? s.settings.brushPen : undefined,
       subBrushes: s.activeSubBrushes.length > 0 ? s.activeSubBrushes : undefined,
       texture: texture.data
         ? { data: texture.data, blendMode: texture.blendMode, scale: texture.scale, isPaper: texture.isPaper, ...heightSettingsOf(texture) }

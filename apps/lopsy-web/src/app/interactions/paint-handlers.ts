@@ -359,7 +359,7 @@ export function handlePaintDown(
       // A line that is snapped to an angle ends where it is snapped to.
       const at = shiftLine && metaKey ? layerPos : exactLayerPos(ctx);
       state.lastPoint = at;
-      const dabs = startDabs(dabStroke, shiftLine ? lineFrom : null, at, pen, ctx.time ?? performance.now());
+      const dabs = startDabs(dabStroke, shiftLine ? lineFrom : null, at, pen, ctx.time ?? 0);
       drawDabs(engine, activeLayerId, dabs, color, sym);
     } else if (shiftLine) {
       if (needsPerDab || brushScatter > 0) {
@@ -674,7 +674,7 @@ export function handlePaintMove(
   switch (state.tool) {
     case 'brush':
       handleBrushStroke({
-        engine, state, layerLocalPos: state.dabStroke ? exactLayerPos(ctx) : layerLocalPos, sym, pen: ctx.pen ?? null, time: ctx.time ?? performance.now(),
+        engine, state, layerLocalPos: state.dabStroke ? exactLayerPos(ctx) : layerLocalPos, sym, pen: ctx.pen ?? null, time: ctx.time ?? 0,
         interpolateWithSpacing, emitFlatDabsWithFade, emitDabsWithFade,
         advanceJitterWalk, getActiveSubBrushes, emitSubBrushDabs,
       });
