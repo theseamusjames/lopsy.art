@@ -1,7 +1,7 @@
 /**
  * A brush stroke whose dabs each have their own size, opacity and angle, for
  * the settings that change along the way: what a pen does, a tip that turns
- * with the stroke, and a smooth path. Everything else is drawn by the batches in `brush-stroke.ts`, whose dabs share one size a
+ * with the stroke, a smooth path, paint that runs out, ink that gathers. Everything else is drawn by the batches in `brush-stroke.ts`, whose dabs share one size a
  * pointer event.
  *
  *   samples   p0        p1        p2        p3 (newest)
@@ -15,8 +15,8 @@
  *
  * What makes a dab, in this order:
  *
- *   size      the brush's x pressure x lean x speed x size jitter x taper
- *   opacity   the brush's x pressure / the width a lean adds x fade
+ *   size      the brush's x pressure x lean x gathered ink x speed x size jitter x taper
+ *   opacity   the brush's x pressure / the width a lean adds x gathered ink x fade
  *   hardness  the brush's x hardness jitter
  *   angle     the brush's + the stroke's, or the pen's
  *   place     on the path, then aside by scatter
@@ -41,6 +41,12 @@ export interface Dab {
   readonly opacity: number;
   /** Radians anticlockwise, as the engine turns a tip. */
   readonly angle: number;
+  /** How far the brush has run out of paint, 0 to 1. */
+  readonly dryness: number;
+  /** How far the stroke has come, in document pixels. */
+  readonly travelled: number;
+  /** Which way it goes, in radians clockwise from the right; 0 for a brush that does not ask. */
+  readonly heading: number;
 }
 
 /** The brush as its settings have it: percent, degrees and pixels. */
@@ -54,6 +60,8 @@ export interface DabStrokeBrush {
   readonly isTurnedByStroke: boolean;
   readonly fade: number;
   readonly taper: number;
+  readonly dryOut: number;
+  readonly pooling: number;
   readonly sizeJitter: number;
   readonly hardnessJitter: number;
   readonly speed: BrushSpeedSettings;
@@ -64,12 +72,12 @@ export interface DabStrokeBrush {
 interface Node extends PenReading {
   readonly x: number;
   readonly y: number;
-  /** What the speed makes of the size: times this. */
-  readonly pace: number;
+  /** 0 to 1, of `FULL_SPEED`, smoothed. */
+  readonly speed: number;
+  /** Milliseconds the hand has rested here. */
+  readonly rest: number;
 }
 
-/** Half pressure is felt as about a third of what a pen measures. */
-const PRESSURE_CURVE = 0.6;
 /** The pen's shadow where a lean starts to widen the brush (50 degrees up) and where it is widest (20 degrees up). */
 const LEAN_FROM = 0.643;
 const LEAN_TO = 0.94;
@@ -86,6 +94,20 @@ const TURN_SHARE = 0.15;
 const TURN_LEAST = 3;
 /** Document pixels a millisecond that count as full speed. */
 const FULL_SPEED = 5;
+/** Of that, what dries a brush soonest. */
+const HASTE = 0.4;
+/** Slower than this, in document pixels a millisecond, a hand rests. */
+const STILL = 0.05;
+/** Ink has gathered after about so many milliseconds, and is drawn out again over this share of the brush's size. */
+const GATHERS = 350;
+const DRAWN_OUT = 0.9;
+/** What a brush with pooling leaves of its opacity where none has gathered, and how much wider it spreads where it has. */
+const THIN = 0.7;
+const SWELL = 0.15;
+/** A brush smaller than this holds as much paint for its way as one this size: a word written small does not run out. */
+const LEAST_LOAD = 24;
+/** The share of its way a loaded brush paints without a gap. */
+const LOADED = 1 / 3;
 /** The share of the way to the size its speed asks for that a stroke goes in `EASE_MS`. */
 const EASE = 0.25;
 const EASE_MS = 1000 / 120;
@@ -101,7 +123,8 @@ function between(a: Node, b: Node, t: number): Node {
     pressure: mix(a.pressure, b.pressure, t),
     leanX: mix(a.leanX, b.leanX, t),
     leanY: mix(a.leanY, b.leanY, t),
-    pace: mix(a.pace, b.pace, t),
+    speed: mix(a.speed, b.speed, t),
+    rest: 0,
   };
 }
 
@@ -152,6 +175,10 @@ export class DabStroke {
   private gathered = { x: 0, y: 0, count: 0 };
   /** Where the mouse is, if the path has not come to it. */
   private ahead: { point: Point; time: number } | null = null;
+  /** The share of its paint a brush that runs dry has used. */
+  private used = 0;
+  /** How much ink has gathered under the pen, 0 to 1. */
+  private pooled = 1;
   private sinceDab = 0;
   private travelled = 0;
   private lastDabSize = 0;
@@ -192,7 +219,7 @@ export class DabStroke {
 
   private addSample(point: Point, pen: PenReading | null, time: number): Dab[] {
     const last = this.newest();
-    const node: Node = { x: point.x, y: point.y, ...(pen ?? NO_PEN), pace: last ? this.paceTo(last, point, time) : 1 };
+    const node: Node = { x: point.x, y: point.y, ...(pen ?? NO_PEN), speed: last ? this.speedTo(last, point, time) : 0, rest: last ? this.restAt(last, point, time) : 0 };
     this.lastTime = time;
     return this.addNode(node);
   }
@@ -247,7 +274,8 @@ export class DabStroke {
   }
 
   private addNode(node: Node): Dab[] {
-    if (!this.brush.isTurnedByStroke || this.heading) return this.leadTo(node);
+    // Streaks and a turning tip need to know which way the stroke goes.
+    if ((!this.brush.isTurnedByStroke && this.brush.dryOut <= 0) || this.heading) return this.leadTo(node);
     this.waiting.push(node);
     const first = this.waiting[0]!;
     const way = distance(first, node);
@@ -283,6 +311,7 @@ export class DabStroke {
     const last = this.path[this.path.length - 1];
     this.path.push(node);
     if (last && this.settled) {
+      this.pooled += (1 - this.pooled) * (1 - Math.exp(-node.rest / GATHERS));
       const middle = between(last, node, 0.5);
       this.curve(this.settled, last, middle, dabs);
       this.settled = middle;
@@ -305,21 +334,40 @@ export class DabStroke {
     }
   }
 
+  /** What `speed` makes of the size: times this. */
   private paceAt(speed: number): number {
     const by = (this.brush.speed.size / 100) * speed;
     return this.brush.speed.sizeInvert ? 1 + by : 1 - by;
   }
 
   /** The mean speed of the last moments, eased into. */
-  private paceTo(last: Node, point: Point, time: number): number {
+  private speedTo(last: Node, point: Point, time: number): number {
     const ms = time - this.lastTime;
-    if (this.brush.speed.size <= 0 || ms <= 0) return last.pace;
+    if (ms <= 0) return last.speed;
     this.speeds.push({ speed: Math.min(distance(last, point) / ms / FULL_SPEED, 1), ms });
     const window = SPEED_WINDOW[this.brush.speed.sensitivity] * EASE_MS;
     let lasted = this.speeds.reduce((sum, s) => sum + s.ms, 0);
     while (this.speeds.length > 1 && lasted - this.speeds[0]!.ms >= window - 1e-6) lasted -= this.speeds.shift()!.ms;
     const mean = this.speeds.reduce((sum, s) => sum + s.speed * s.ms, 0) / lasted;
-    return mix(last.pace, this.paceAt(mean), 1 - (1 - EASE) ** (ms / EASE_MS));
+    return mix(last.speed, mean, 1 - (1 - EASE) ** (ms / EASE_MS));
+  }
+
+  /** How long the hand has rested since the last sample, if it does. */
+  private restAt(last: Node, point: Point, time: number): number {
+    const ms = time - this.lastTime;
+    return ms > 0 && distance(last, point) < ms * STILL ? Math.min(ms, 100) : 0;
+  }
+
+  /**
+   * Use the paint of `gone` with a dab of `size`, and say how dry the brush is
+   * then: a thinner line lasts longer, and a fast one breaks up sooner.
+   */
+  private dry(gone: number, size: number, speed: number): number {
+    const { dryOut, size: full } = this.brush;
+    if (dryOut <= 0) return 0;
+    this.used += (gone / (dryOut * Math.max(full, LEAST_LOAD))) * Math.max(0.25, Math.min(1, size / full));
+    const felt = this.used * (1 + 1.5 * Math.min(1, speed / HASTE));
+    return Math.max(0, Math.min(1, (felt - LOADED) / (1 - LOADED)));
   }
 
   /** Place the dabs due between two points of the path. */
@@ -350,9 +398,10 @@ export class DabStroke {
 
   /** The size as the pen has it. */
   private pressedSize(node: Node): number {
-    const { lightestSize, flatSize } = this.brush.pen;
-    const pressed = mix(lightestSize / 100, 1, node.pressure ** PRESSURE_CURVE);
-    return this.brush.size * pressed * mix(1, flatSize / 100, leaning(node));
+    const { lightestSize, flatSize, curve } = this.brush.pen;
+    const pressed = mix(lightestSize / 100, 1, node.pressure ** (curve / 100));
+    const swell = 1 + SWELL * (this.brush.pooling / 100) * this.pooled;
+    return this.brush.size * pressed * swell * mix(1, flatSize / 100, leaning(node));
   }
 
   /** Place a dab, `gone` further along the path than the last. */
@@ -361,35 +410,42 @@ export class DabStroke {
     const { pen } = brush;
     this.travelled += gone;
     this.sinceDab = 0;
+    this.pooled *= Math.exp(-gone / (brush.size * DRAWN_OUT));
     const left = (way: number): number => (way > 0 ? Math.max(0, 1 - this.travelled / way) : 1);
     const unfaded = left(brush.fade);
 
     const pressed = this.pressedSize(node);
     let size = pressed;
-    if (brush.speed.size > 0) size = Math.max(1, size * node.pace);
+    if (brush.speed.size > 0) size = Math.max(1, size * this.paceAt(node.speed));
     if (brush.sizeJitter > 0) size = Math.max(1, size * (1 - (brush.sizeJitter / 100) * (1 - this.sizeWalk.go(gone, this.random))));
     size *= left(brush.taper);
     let hardness = brush.hardness / 100;
     if (brush.hardnessJitter > 0) hardness *= 1 - (brush.hardnessJitter / 100) * (1 - this.hardnessWalk.go(gone, this.random));
-    if (unfaded <= 0 || (brush.taper > 0 && size < 0.5)) {
+    const dryness = this.dry(gone, size, node.speed);
+    if (unfaded <= 0 || this.used >= 1 || (brush.taper > 0 && size < 0.5)) {
       this.isOver = true;
       return;
     }
 
-    const pressedOpacity = mix(pen.lightestOpacity / 100, 1, node.pressure ** PRESSURE_CURVE);
+    const pressedOpacity = mix(pen.lightestOpacity / 100, 1, node.pressure ** (pen.curve / 100));
+    const gathered = 1 - (1 - THIN) * (brush.pooling / 100) * (1 - this.pooled);
     // The same graphite over a wider mark.
     const spread = 1 / Math.sqrt(mix(1, pen.flatSize / 100, leaning(node)));
     const aside = brush.scatter > 0 ? (this.random() - 0.5) * 2 * (brush.scatter / 100) * size * 2 : 0;
+    const heading = this.heading ? Math.atan2(this.heading.y, this.heading.x) : 0;
     let turned = 0;
-    if (this.heading) turned = Math.atan2(this.heading.y, this.heading.x);
+    if (brush.isTurnedByStroke) turned = heading;
     else if (pen.isTurnedByPen && Math.hypot(node.leanX, node.leanY) > 0.05) turned = Math.atan2(node.leanY, node.leanX);
     dabs.push({
       x: node.x - dirY * aside,
       y: node.y + dirX * aside,
       size,
       hardness,
-      opacity: (brush.opacity / 100) * pressedOpacity * spread * unfaded,
+      opacity: (brush.opacity / 100) * pressedOpacity * spread * unfaded * gathered,
       angle: (-brush.angle * Math.PI) / 180 - turned,
+      dryness,
+      travelled: this.travelled,
+      heading,
     });
     this.lastDabSize = size;
     this.lastPressed = pressed;

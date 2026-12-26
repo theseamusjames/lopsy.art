@@ -14,6 +14,8 @@ describe('brush-settings (#453)', () => {
       isSmooth: false,
       fade: 0,
       taper: 0,
+      dryOut: 0,
+      pooling: 0,
       wetEdge: 0,
     });
   });

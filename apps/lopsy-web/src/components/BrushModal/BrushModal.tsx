@@ -51,6 +51,8 @@ export function BrushModal() {
   const brushScatter = useToolSettingsStore((s) => s.settings.brush.scatter);
   const brushAngle = useToolSettingsStore((s) => s.settings.brush.angle);
   const isSmooth = useToolSettingsStore((s) => s.settings.brush.isSmooth);
+  const dryOut = useToolSettingsStore((s) => s.settings.brush.dryOut);
+  const pooling = useToolSettingsStore((s) => s.settings.brush.pooling);
   const isTurnedByStroke = useToolSettingsStore((s) => s.settings.brush.isTurnedByStroke);
   const brushTaper = useToolSettingsStore((s) => s.settings.brush.taper);
   const brushWetEdge = useToolSettingsStore((s) => s.settings.brush.wetEdge);
@@ -332,6 +334,8 @@ export function BrushModal() {
             <Slider label="Hardness Jitter" value={hardnessJitter} min={0} max={100} onChange={setHardnessJitter} />
             <Slider label="Angle Jitter" value={angleJitter} min={0} max={100} onChange={setAngleJitter} />
             <Slider label="Opacity Jitter" value={opacityJitter} min={0} max={100} onChange={setOpacityJitter} />
+            <Slider label="Runs Dry" value={dryOut} min={0} max={400} sliderMax={120} onChange={(v) => setBrushSetting('dryOut', v)} suffix="×" />
+            <Slider label="Pooling" value={pooling} min={0} max={100} onChange={(v) => setBrushSetting('pooling', v)} />
             <Slider label="Wet Edges" value={brushWetEdge} min={0} max={100} onChange={setBrushWetEdge} />
             <Slider label="Speed Size" value={speedSize} min={0} max={speedSizeInvert ? 300 : 100} onChange={(v) => setBrushSpeedSetting('size', v)} />
             <div className={styles.speedToggleRow}>
@@ -380,6 +384,7 @@ export function BrushModal() {
             <p className={styles.penNote}>What is left when a pen presses lightly. A mouse draws at full size and opacity.</p>
             <Slider label="Lightest Size" value={pen.lightestSize} min={0} max={100} onChange={(v) => setBrushPenSetting('lightestSize', v)} />
             <Slider label="Lightest Opacity" value={pen.lightestOpacity} min={0} max={100} onChange={(v) => setBrushPenSetting('lightestOpacity', v)} />
+            <Slider label="Pressure Curve" value={pen.curve} min={20} max={300} onChange={(v) => setBrushPenSetting('curve', v)} />
             <Slider label="Lying Down Size" value={pen.flatSize} min={100} max={500} onChange={(v) => setBrushPenSetting('flatSize', v)} />
             <div className={styles.speedToggleRow}>
               <span className={styles.speedToggleLabel}>Tip</span>
@@ -563,6 +568,7 @@ export function BrushModal() {
         taper={brushTaper}
         isTurnedByStroke={isTurnedByStroke}
         lightestSize={pen.lightestSize}
+        pressureCurve={pen.curve}
         texture={textureData}
         textureBlendMode={textureBlendMode}
         textureScale={textureScale}

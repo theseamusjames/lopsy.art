@@ -6,7 +6,7 @@ const paper: BrushTextureData = { id: 'texture-paper', name: 'Paper', width: 2, 
 const plain: BrushPreset = {
   id: 'a', name: 'Plain', tip: null, size: 12, hardness: 80, spacing: 5, scatter: 0, angle: 0, opacity: 90, flow: 100, isCustom: true,
 };
-const grainy: BrushPreset = { ...plain, id: 'b', name: 'Grainy', wetEdge: 35, isTurnedByStroke: true, isSmooth: true, texture: { data: paper, blendMode: 'overlay', scale: 150, isPaper: true } };
+const grainy: BrushPreset = { ...plain, id: 'b', name: 'Grainy', wetEdge: 35, dryOut: 40, pooling: 900, isTurnedByStroke: true, isSmooth: true, texture: { data: paper, blendMode: 'overlay', scale: 150, isPaper: true } };
 
 describe('a texture that is a height, in a brushes file', () => {
   it('comes back with its fill, in range; another blend says none', () => {
@@ -23,7 +23,7 @@ describe('what a pen does, in a brushes file', () => {
   it('comes back, filled up and in range, and is absent where there was none', () => {
     const [none, some] = presetsFromJson(presetsToJson([plain, { ...plain, pen: { lightestSize: 12, flatSize: 900 } }]));
     expect(none!.pen).toBeUndefined();
-    expect(some!.pen).toEqual({ lightestSize: 12, lightestOpacity: 100, flatSize: 500, isTurnedByPen: false });
+    expect(some!.pen).toEqual({ lightestSize: 12, lightestOpacity: 100, flatSize: 500, isTurnedByPen: false, curve: 60 });
   });
 });
 
@@ -35,6 +35,7 @@ describe('a preset with a texture in a brushes file', () => {
     expect(texture).toMatchObject({ blendMode: 'overlay', scale: 150, isPaper: true, data: { name: 'Paper', width: 2, height: 2 } });
     expect([...texture.data.data]).toEqual([0, 90, 180, 255]);
     expect([back[0]!.wetEdge, back[1]!.wetEdge]).toEqual([undefined, 35]);
+    expect([back[0]!.dryOut, back[1]!.dryOut, back[1]!.pooling]).toEqual([undefined, 40, 100]);
     expect([back[0]!.isSmooth, back[1]!.isSmooth]).toEqual([undefined, true]);
     expect([back[0]!.isTurnedByStroke, back[1]!.isTurnedByStroke]).toEqual([undefined, true]);
     expect(texture.data.id).toMatch(/^texture-custom-/);

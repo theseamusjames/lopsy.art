@@ -1,5 +1,6 @@
 import type { BrushPreset, BrushPresetPen, BrushPresetTexture, BrushTextureBlendMode, BrushTextureData, BrushTipData, SubBrush } from '../../types/brush';
 import { brushPenSettings } from './brush-pen-settings';
+import { clampBrushSetting } from './brush-settings';
 import { clampBrushTextureSetting, heightSettingsOf } from './brush-texture-settings';
 
 interface SerializedTip {
@@ -57,6 +58,8 @@ interface SerializedPreset {
   fade?: number;
   taper?: number;
   wetEdge?: number;
+  dryOut?: number;
+  pooling?: number;
   isTurnedByStroke?: boolean;
   isSmooth?: boolean;
   /** Absent for a brush a pen does nothing to, and in files from before there was this. */
@@ -186,6 +189,8 @@ export function presetsToJson(presets: readonly BrushPreset[]): string {
     fade: p.fade,
     taper: p.taper,
     wetEdge: p.wetEdge,
+    dryOut: p.dryOut,
+    pooling: p.pooling,
     isTurnedByStroke: p.isTurnedByStroke,
     isSmooth: p.isSmooth,
     pen: p.pen,
@@ -236,6 +241,8 @@ export function presetsFromJson(text: string, knownTextures: readonly BrushTextu
     fade: s.fade,
     taper: s.taper,
     wetEdge: s.wetEdge,
+    dryOut: s.dryOut === undefined ? undefined : clampBrushSetting('dryOut', s.dryOut),
+    pooling: s.pooling === undefined ? undefined : clampBrushSetting('pooling', s.pooling),
     isTurnedByStroke: s.isTurnedByStroke === true || undefined,
     isSmooth: s.isSmooth === true || undefined,
     pen: s.pen && brushPenSettings(s.pen),

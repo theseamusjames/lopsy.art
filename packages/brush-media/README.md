@@ -70,6 +70,14 @@ one that is in `engine/brushes/` is taken.
   with the pen lying down, and `isTurnedByPen` turns the tip to its lean. Half
   pressure is about two thirds of full. A mouse draws at full size and
   opacity, always. A sheet of a brush with a `pen` is drawn by one.
+- **`dryOut`** (0 to 400; 0 is never) is the way until the brush has no paint left,
+  in multiples of its size: 14 is a short, dry brush, 60 a well loaded one. After
+  its first third the stroke opens into streaks and gaps, sooner when it is fast.
+  It wants `isTurnedByStroke`, or the hairs it leaves do not lie along the tip's.
+  Do not fake it with a texture that starts with the stroke.
+- **`pooling`** (0 to 100) gathers ink where a stroke starts and the hand rests.
+- **`pen.curve`** (20 to 300, 60 if left out) is how pressure is felt: over 100, the
+  ends of a stroke are pointed.
 - **`wetEdge`** (0 to 100) darkens a stroke's rim. A tip whose own rim is soft
   hides it: let the coverage fall within the outer tenth.
 
