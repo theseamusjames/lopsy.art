@@ -5,23 +5,20 @@ const vineCharcoal: MediaBrush = {
   order: 1,
   name: 'Vine Charcoal',
   tip: 'charcoal-vine',
-  size: 36,
+  size: 38,
   hardness: 100,
   spacing: 5,
   scatter: 2,
   angle: 0,
   isTurnedByStroke: true,
-  opacity: 80,
+  isSmooth: true,
+  opacity: 84,
   sizeJitter: 22,
   angleJitter: 8,
-  opacityJitter: 35,
   speedSize: 8,
   speedSensitivity: 'low',
-  pen: { lightestSize: 60, lightestOpacity: 16, flatSize: 320 },
-  texture: {
-    picture: 'charcoal-dust', scale: 100, isPaper: true,
-    blendMode: 'height', fill: 90, softness: 48, haze: 28, buildUp: 45,
-  },
+  pen: { lightestSize: 60, lightestOpacity: 12, flatSize: 320 },
+  texture: { picture: 'charcoal-dust', blendMode: 'overlay', scale: 90, isPaper: true },
 };
 
 export default vineCharcoal;
