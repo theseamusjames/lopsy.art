@@ -1,0 +1,12 @@
+{
+  "layout": [
+    [380, ["strokes", 1.2], ["strokes", 1, "toned"]],
+    [400, ["wash", 1], ["ramp", 1.1], ["sphere", 0.8, "toned"]],
+    [400, ["painted", 1.1, "toned"], ["wash", 0.9, "dark"], ["passes", 0.8, "dark"]]
+  ],
+  "width": 34,
+  "side": 2,
+  "colors": ["#c2452f", "#2b6f9e"],
+  "onToned": { "colors": ["#f3dfc4", "#3d5fae"] },
+  "sizes": { "sphere": 0.55, "ramp": 0.7, "painted": 1.4 }
+}
