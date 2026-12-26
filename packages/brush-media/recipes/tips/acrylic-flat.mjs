@@ -1,21 +1,19 @@
-import { lanes } from '../../bristles.mjs';
-import { clamp, drawn, mix, smoothstep } from '../../picture.mjs';
+import { hairs } from '../../bristles.mjs';
+import { clamp, drawn, mix, noise, smoothstep } from '../../picture.mjs';
 
 /**
- * A flat synthetic brush from its end, as a height: a bar across the way it
- * goes. Its fine hairs carry nearly the same everywhere but at the two
- * corners, with thin lines between where the paint is ploughed aside.
+ * A flat synthetic brush from its end: a bar across the way it goes, of many
+ * fine, even hairs, each with a little more paint or less. The corners carry
+ * less, and the ends of the hairs are nearly level.
  */
 export default function acrylicFlat() {
-  const [width, height] = [24, 128];
-  const coarse = lanes(811, 9, (random) => 0.7 + 0.3 * random() ** 0.7);
-  const fine = lanes(812, 38, (random) => (random() < 0.24 ? 0.12 : 0.5 + 0.5 * random()));
+  const [width, height] = [20, 96];
   const values = drawn(width, height, (x, y) => {
-    const [a, b] = [coarse(y), fine(y)];
     const corner = Math.min(y, 1 - y) * height;
-    const load = a.load * b.load * mix(0.6, 1, smoothstep(0, 10, corner));
-    const [from, to] = [0.12 + 0.1 * b.chance[0], 0.88 - 0.12 * b.chance[1]];
-    return load * clamp((x - from) * width / 1.6) * clamp((to - x) * width / 1.6) * clamp(corner / 5);
+    const load = mix(0.74, 1, hairs(y, 21, 811)) * mix(0.8, 1, smoothstep(0, 9, corner));
+    const level = noise(y, 0.5, 40, 1, 815);
+    const [from, to] = [0.1 + 0.12 * level, 0.9 - 0.12 * level];
+    return load * clamp((x - from) * width / 2.4) * clamp((to - x) * width / 2.4) * clamp(corner / 2.2);
   });
   return { width, height, values };
 }
