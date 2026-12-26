@@ -1,12 +1,12 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import type { BrushPreset, BrushTipData } from '../../types/brush';
+import type { BrushPreset } from '../../types/brush';
 import { useToolSettingsStore } from '../../app/tool-settings-store';
 import { BUILTIN_PRESETS, bitmapPreset, inBuiltinOrder } from './builtin-presets';
 import { clampBrushJitterSetting } from './brush-jitter-settings';
 import { clampBrushSetting } from './brush-settings';
 import { presetsFromJson, presetsToJson } from './preset-io';
 
-const tip: BrushTipData = { width: 2, height: 2, data: new Uint8ClampedArray([255, 0, 0, 255]) };
+const tip = BUILTIN_PRESETS.find((p) => p.id === 'builtin-square')!.tip!;
 
 /** The pictures that are in the engine, each a preset. */
 const ENGINE_TIPS = Object.keys(import.meta.glob('../../../../../engine/brushes/*.png', { query: '?url' }))
