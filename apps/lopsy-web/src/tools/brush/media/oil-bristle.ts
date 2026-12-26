@@ -18,7 +18,7 @@ const oilBristle: MediaBrush = {
   push: 20,
   tipVariation: 60,
   edgeVariation: 50,
-  streakiness: 10,
+  streakiness: 16,
   dryOut: 42,
   dryLook: 80,
   pen: {
