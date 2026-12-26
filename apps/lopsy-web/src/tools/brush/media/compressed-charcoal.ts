@@ -9,15 +9,18 @@ const compressedCharcoal: MediaBrush = {
   hardness: 100,
   spacing: 4,
   scatter: 0,
-  angle: 14,
-  opacity: 100,
-  sizeJitter: 12,
+  angle: 0,
+  isTurnedByStroke: true,
+  opacity: 98,
+  sizeJitter: 10,
   angleJitter: 3,
-  opacityJitter: 6,
-  speedSize: 12,
+  speedSize: 8,
   speedSensitivity: 'low',
-  pen: { lightestSize: 70, lightestOpacity: 20, flatSize: 240 },
-  texture: { picture: 'charcoal-tooth', blendMode: 'height', fill: 93, scale: 90, isPaper: true },
+  pen: { lightestSize: 75, lightestOpacity: 28, flatSize: 240 },
+  texture: {
+    picture: 'charcoal-tooth', scale: 90, isPaper: true,
+    blendMode: 'height', fill: 89, softness: 20, haze: 6, buildUp: 55,
+  },
 };
 
 export default compressedCharcoal;

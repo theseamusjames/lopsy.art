@@ -1,7 +1,12 @@
 {
-  "layout": "dry",
+  "layout": [
+    [310, ["strokes", 1.2], ["strokes", 1, "toned"]],
+    [305, ["hatching", 1], ["ramp", 1.1], ["sphere", 0.7]],
+    [300, ["side-strokes", 1], ["layers", 1], ["tip", 1]],
+    [290, ["still-life", 1.1], ["wash", 0.8, "toned"], ["sphere", 0.7, "toned"]]
+  ],
   "width": 22,
   "side": 2.4,
   "colors": ["#0f0f10", "#0f0f10"],
-  "sizes": { "hatching": 0.4, "still-life": 0.4, "sphere": 0.6, "ramp": 0.7 }
+  "sizes": {"hatching": 0.4, "still-life": 0.35, "sphere": 0.5, "ramp": 0.6, "side-strokes": 0.75, "layers": 0.6, "tip": 0.8}
 }
