@@ -188,9 +188,11 @@ pub struct BrushState {
     pub has_texture: bool,
     pub texture_scale: f32,
     pub texture_blend_mode: u32,
-    /// For a texture that is a height: how much of it full coverage reaches,
-    /// from the peaks down, 0 to 1.
-    pub texture_fill: f32,
+    /// For a texture that is a height.
+    pub height_blend: crate::document::paint::brush_gpu::HeightBlend,
+    /// Counts the strokes begun, so that each may differ. A host that draws
+    /// one again may put it back.
+    pub stroke_number: u32,
     /// The brush's own opacity, which a dab's is of: what of it a light touch
     /// takes off is coverage.
     pub strength: f32,
@@ -571,7 +573,8 @@ impl EngineInner {
                 has_texture: false,
                 texture_scale: 1.0,
                 texture_blend_mode: 0,
-                texture_fill: 1.0,
+                height_blend: Default::default(),
+                stroke_number: 0,
                 strength: 1.0,
                 is_texture_of_paper: false,
                 wet_edge: 0.0,

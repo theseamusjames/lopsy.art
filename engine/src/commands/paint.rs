@@ -404,10 +404,9 @@ pub fn set_brush_texture_state(engine: &mut EngineInner, has_texture: bool, scal
     engine.brush.texture_blend_mode = blend_mode;
 }
 
-/// How a texture that is a height (blend mode 3) takes paint: `fill` is how
-/// much of it full coverage reaches, 0 to 1.
-pub fn set_brush_texture_fill(engine: &mut EngineInner, fill: f32) {
-    engine.brush.texture_fill = if fill.is_finite() { fill.clamp(0.0, 1.0) } else { 1.0 };
+/// How a texture that is a height (blend mode 3) takes paint.
+pub fn set_brush_height_blend(engine: &mut EngineInner, blend: brush_gpu::HeightBlend) {
+    engine.brush.height_blend = blend;
 }
 
 /// The opacity the brush is set to, 0 to 1, for the dabs from now on. A dab's

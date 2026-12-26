@@ -1,7 +1,24 @@
 // The body every brush dab shader shares: jitter, the brush texture and the
 // selection mask applied to that shader's `computeDab`.
-// Half of the span of heights over which paint thins to nothing: grain's edge.
-const HEIGHT_SOFTNESS: f32 = 0.12;
+
+// The most of a build-up that is another place's height: beyond it the paper
+// would no longer be seen to lie still.
+const MOST_ELSEWHERE: f32 = 0.7;
+
+// The height a texel of the paper has for this stroke, 0 to 1 and as much of
+// each. Every stroke meets the paper a little differently: `other` is another
+// place's height, which counts for `share` of it, so that strokes over each
+// other fill what one leaves. A sum of the two bunches in the middle; this is
+// its rank, which is even again.
+fn metHeight(own: f32, other: f32, share: f32) -> f32 {
+    if (share <= 0.0) { return own; }
+    let sum = mix(own, other, share);
+    let less = min(share, 1.0 - share);
+    let bend = 2.0 * less * (1.0 - less);
+    if (sum < less) { return sum * sum / bend; }
+    if (sum > 1.0 - less) { return 1.0 - (1.0 - sum) * (1.0 - sum) / bend; }
+    return (sum - less * 0.5) / (1.0 - less);
+}
 
 @fragment
 fn fs_main(@location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {
@@ -34,9 +51,14 @@ fn fs_main(@location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {
             // far down from its peaks the brush reaches: what is reached is
             // painted at the brush's own opacity, however light the touch. Green
             // has the heights spread evenly, so a reach is a share of the paper.
-            let reach = clamp(result.a / max(params.u_strength, 0.001), 0.0, 1.0) * params.u_textureFill;
-            let level = mix(1.0 + HEIGHT_SOFTNESS, -HEIGHT_SOFTNESS, reach);
-            let m = params.u_strength * smoothstep(level - HEIGHT_SOFTNESS, level + HEIGHT_SOFTNESS, texel.g);
+            let coverage = clamp(result.a / max(params.u_strength, 0.001), 0.0, 1.0);
+            let softness = params.u_height.y;
+            let level = mix(1.0 + softness, -softness, coverage * params.u_height.x);
+            let elsewhere = textureSampleLevel(u_brushTexture, u_brushTexture_sampler, fract(texUV + params.u_heightShift), 0.0).g;
+            let height = metHeight(texel.g, elsewhere, params.u_height.w * MOST_ELSEWHERE);
+            let grain = smoothstep(level - softness, level + softness, height);
+            // Haze lies in the pits too, as dust does.
+            let m = params.u_strength * mix(grain, 1.0, params.u_height.z * coverage);
             result = vec4<f32>(result.rgb * (m / max(result.a, 0.001)), m);
         } else {
             var m = 1.0 - 2.0 * (1.0 - result.a) * (1.0 - texVal);
