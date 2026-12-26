@@ -1,7 +1,7 @@
 {
   "layout": "fine",
   "width": 11,
-  "side": 3.5,
+  "side": 3,
   "colors": ["#1f1f22", "#1f1f22"],
   "sizes": { "handwriting": 0.7, "hatching": 0.7, "still-life": 0.7 }
 }

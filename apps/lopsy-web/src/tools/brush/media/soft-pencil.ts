@@ -10,13 +10,13 @@ const softPencil: MediaBrush = {
   spacing: 8,
   scatter: 2,
   angle: 0,
-  opacity: 94,
+  opacity: 93,
   sizeJitter: 20,
   angleJitter: 10,
   speedSize: 20,
   speedSensitivity: 'med',
-  pen: { lightestSize: 45, lightestOpacity: 5, flatSize: 350 },
-  texture: { picture: 'pencil-soft-tooth', blendMode: 'overlay', scale: 90, isPaper: true },
+  pen: { lightestSize: 45, lightestOpacity: 28, flatSize: 300 },
+  texture: { picture: 'pencil-soft-tooth', blendMode: 'height', fill: 84, scale: 80, isPaper: true },
 };
 
 export default softPencil;
