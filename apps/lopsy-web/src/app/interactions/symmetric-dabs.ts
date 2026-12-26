@@ -62,12 +62,12 @@ export function brushDabBatchSymmetric(
 /** What every dab of a run is drawn with; the rest is each dab's own. */
 export type DabRunInk = Pick<BrushDabParams, 'r' | 'g' | 'b' | 'a' | 'sizeJitter' | 'angleJitter' | 'opacityJitter'>;
 
-/** As the engine reads a run: six numbers a dab, `lopsy_engine::commands::paint::DAB_NUMBERS`. */
+/** As the engine reads a run: nine numbers a dab, `lopsy_engine::commands::paint::DAB_NUMBERS`. */
 function packDabs(dabs: readonly Dab[], places: (i: number) => { x: number; y: number }): Float64Array {
-  const numbers = new Float64Array(dabs.length * 6);
+  const numbers = new Float64Array(dabs.length * 9);
   dabs.forEach((d, i) => {
     const { x, y } = places(i);
-    numbers.set([x, y, d.size, d.hardness, d.opacity, d.angle], i * 6);
+    numbers.set([x, y, d.size, d.hardness, d.opacity, d.angle, d.dryness, d.travelled, d.heading], i * 9);
   });
   return numbers;
 }

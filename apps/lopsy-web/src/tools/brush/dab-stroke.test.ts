@@ -6,7 +6,7 @@ import { DEFAULT_BRUSH_SPEED_SETTINGS } from './brush-speed-settings';
 import type { PenReading } from './pen-reading';
 
 const plain: DabStrokeBrush = {
-  size: 20, hardness: 100, opacity: 100, spacing: 10, scatter: 0, angle: 0, isTurnedByStroke: false, fade: 0, taper: 0, sizeJitter: 0, hardnessJitter: 0,
+  size: 20, hardness: 100, opacity: 100, spacing: 10, scatter: 0, angle: 0, isTurnedByStroke: false, fade: 0, taper: 0, dryOut: 0, pooling: 0, sizeJitter: 0, hardnessJitter: 0,
   speed: DEFAULT_BRUSH_SPEED_SETTINGS, pen: brushPenSettings(undefined),
 };
 const press = (pressure: number, altitude = 90, azimuth = 0): PenReading => {
@@ -121,6 +121,45 @@ describe('DabStroke', () => {
     expect(stroke.add({ x: 9, y: 9 }, null, 0)).toEqual([]);
     expect(stroke.finish()).toMatchObject([{ x: 9, y: 9, angle: -0 }]);
     expect(stroke.finish()).toEqual([]);
+  });
+
+  it('runs dry over its own sizes, without paling, and sooner if it is fast', () => {
+    // Thirty sizes of 40: 1200 pixels, the first 400 of them wet.
+    const brush = { size: 40, dryOut: 30 };
+    const slow = draw(brush, [[0, 0, null], [2000, 0, null]]);
+    const dryAt = (dabs: Dab[], x: number): number => dabs.find((d) => d.x >= x)!.dryness;
+    expect(slow.filter((d) => d.x < 390 && d.dryness > 0)).toEqual([]);
+    for (const d of slow) expect(d).toMatchObject({ size: 40, opacity: 1, heading: 0 });
+    expect(dryAt(slow, 800)).toBeCloseTo(0.5, 1);
+    expect(slow.slice(-1)[0]!.x).toBeGreaterThan(1190);
+    expect(slow.slice(-1)[0]!.x).toBeLessThan(1201);
+    const fast = draw(brush, Array.from({ length: 25 }, (_, i): Sample => [i * 20, 0, null, i * 8]));
+    expect(dryAt(fast, 300)).toBeGreaterThan(0.2);
+    expect(dryAt(slow, 300)).toBe(0);
+    // A small one lasts as long as one of 24, and a light line longer.
+    expect(draw({ ...brush, size: 6 }, [[0, 0, null], [2000, 0, null]]).slice(-1)[0]!.x).toBeGreaterThan(700);
+    const light = draw({ ...brush, pen: brushPenSettings({ lightestSize: 50 }) }, [[0, 0, press(0)], [4000, 0, press(0)]]);
+    expect(light.slice(-1)[0]!.x).toBeGreaterThan(2380);
+  });
+
+  it('gathers ink where it starts and where the hand rests', () => {
+    const moving = Array.from({ length: 61 }, (_, i): Sample => [i * 4, 0, null, i * 8]);
+    const resting = Array.from({ length: 100 }, (_, i): Sample => [240, 0, null, 480 + (i + 1) * 8]);
+    const moved = draw({ pooling: 100 }, moving);
+    expect(moved[0]!.size).toBeCloseTo(23);
+    expect(moved.slice(-1)[0]!.size).toBeCloseTo(20, 0);
+    expect(moved.slice(-1)[0]!.opacity).toBeCloseTo(0.7);
+    const blot = draw({ pooling: 100 }, [...moving, ...resting]).slice(-1)[0]!;
+    expect(blot.x).toBe(240);
+    expect(blot.size).toBeGreaterThan(22);
+    expect(blot.opacity).toBeGreaterThan(0.9);
+  });
+
+  it('feels pressure by the curve of the brush', () => {
+    const size = (curve: number): number => draw({ pen: brushPenSettings({ lightestSize: 0, curve }) }, [[0, 0, press(0.5)]])[0]!.size;
+    expect(size(100)).toBeCloseTo(10);
+    expect(size(200)).toBeCloseTo(5);
+    expect(size(60)).toBeCloseTo(20 * 0.5 ** 0.6);
   });
 
   it('fades and tapers to nothing and then paints no more', () => {

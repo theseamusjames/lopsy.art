@@ -941,6 +941,8 @@ describe('per-tool slice: brush (#453)', () => {
       isSmooth: false,
       fade: 0,
       taper: 0,
+      dryOut: 0,
+      pooling: 0,
       wetEdge: 0,
     });
   });
@@ -1183,7 +1185,7 @@ describe('per-tool slice: brushTexture (#453)', () => {
     const saved = useToolSettingsStore.getState().presets.slice(-1)[0]!;
     expect(saved.texture).toEqual({ data: tex, blendMode: 'overlay', scale: 80, isPaper: true, fill: 60, softness: 12, haze: 20, buildUp: 0 });
     expect(saved.wetEdge).toBe(40);
-    expect(saved.pen).toEqual({ lightestSize: 20, lightestOpacity: 100, flatSize: 100, isTurnedByPen: false });
+    expect(saved.pen).toEqual({ lightestSize: 20, lightestOpacity: 100, flatSize: 100, isTurnedByPen: false, curve: 60 });
     store.setActivePreset(first.id);
     expect(useToolSettingsStore.getState().settings.brushTexture).toEqual({ data: null, blendMode: 'multiply', scale: 100, isPaper: false, fill: 75, softness: 12, haze: 0, buildUp: 0 });
     expect(useToolSettingsStore.getState().settings.brush.wetEdge).toBe(0);

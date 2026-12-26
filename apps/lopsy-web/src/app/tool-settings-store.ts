@@ -371,6 +371,8 @@ export const useToolSettingsStore = create<ToolSettings>((set, get) => ({
       fade: b.fade,
       taper: b.taper,
       wetEdge: b.wetEdge,
+      dryOut: b.dryOut || undefined,
+      pooling: b.pooling || undefined,
       pen: isChangedByPen(s.settings.brushPen) ? s.settings.brushPen : undefined,
       subBrushes: s.activeSubBrushes.length > 0 ? s.activeSubBrushes : undefined,
       texture: texture.data
@@ -408,6 +410,8 @@ export const useToolSettingsStore = create<ToolSettings>((set, get) => ({
           fade: preset.fade ?? 0,
           taper: preset.taper ?? 0,
           wetEdge: preset.wetEdge ?? 0,
+          dryOut: preset.dryOut ?? 0,
+          pooling: preset.pooling ?? 0,
         },
         brushTexture: preset.texture
           ? {

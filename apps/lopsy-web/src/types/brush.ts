@@ -70,6 +70,8 @@ export interface BrushPresetPen {
   readonly flatSize?: number;
   /** The tip turns to the way the pen leans. */
   readonly isTurnedByPen?: boolean;
+  /** What of the pressure is felt: it to the power of a hundredth of this (20-300, 60 if left out). */
+  readonly curve?: number;
 }
 
 /** A saved brush preset with tip shape and stroke parameters. */
@@ -106,6 +108,10 @@ export interface BrushPreset {
   readonly taper?: number;
   /** Percent: how much darker a stroke dries along its rim. */
   readonly wetEdge?: number;
+  /** The way until the brush has no paint left, in its own sizes (0-400); 0 for never. */
+  readonly dryOut?: number;
+  /** Percent: how much ink gathers where a stroke starts and where the hand rests. */
+  readonly pooling?: number;
   readonly pen?: BrushPresetPen;
   readonly subBrushes?: SubBrush[];
   /** Absent: choosing the preset takes the texture off. */

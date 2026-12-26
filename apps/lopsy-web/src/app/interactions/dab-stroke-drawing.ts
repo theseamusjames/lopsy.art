@@ -23,7 +23,8 @@ export function exactLayerPos({ exactPos, canvasPos, layerPos }: InteractionCont
 /** A stroke of dabs that differ, or null where the brush, in this hand, has none: `brush-stroke.ts` draws it then. */
 export function dabStrokeFor({ pen, pointerStep }: Pick<InteractionContext, 'pen' | 'pointerStep'>): DabStroke | null {
   const { brush, brushJitter, brushSpeed, brushPen } = useToolSettingsStore.getState().settings;
-  if (!(pen && isChangedByPen(brushPen)) && !brush.isTurnedByStroke && !brush.isSmooth) return null;
+  const hasOwnDabs = brush.isTurnedByStroke || brush.isSmooth || brush.dryOut > 0 || brush.pooling > 0;
+  if (!hasOwnDabs && !(pen && isChangedByPen(brushPen))) return null;
   return new DabStroke({
     ...brush,
     sizeJitter: brushJitter.size,

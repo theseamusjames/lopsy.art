@@ -14,6 +14,8 @@ export interface BrushPenSettings {
   flatSize: number;
   /** The tip turns to the way the pen leans, from the brush's angle. */
   isTurnedByPen: boolean;
+  /** How pressure is felt: the pressure to the power of a hundredth of this. Under 100 a light touch already marks well; over it ends are thin. */
+  curve: number;
 }
 
 export const DEFAULT_BRUSH_PEN_SETTINGS: BrushPenSettings = {
@@ -21,12 +23,14 @@ export const DEFAULT_BRUSH_PEN_SETTINGS: BrushPenSettings = {
   lightestOpacity: 100,
   flatSize: 100,
   isTurnedByPen: false,
+  curve: 60,
 };
 
 const RANGES = {
   lightestSize: [0, 100],
   lightestOpacity: [0, 100],
   flatSize: [100, 500],
+  curve: [20, 300],
 } as const;
 
 export function clampBrushPenSetting<K extends keyof BrushPenSettings>(key: K, value: BrushPenSettings[K]): BrushPenSettings[K] {
@@ -44,10 +48,11 @@ export function brushPenSettings(said: Partial<BrushPenSettings> | undefined): B
     lightestOpacity: clampBrushPenSetting('lightestOpacity', all.lightestOpacity),
     flatSize: clampBrushPenSetting('flatSize', all.flatSize),
     isTurnedByPen: clampBrushPenSetting('isTurnedByPen', all.isTurnedByPen),
+    curve: clampBrushPenSetting('curve', all.curve),
   };
 }
 
-/** Whether a pen changes anything. */
+/** Whether a pen changes anything; a curve alone does not. */
 export function isChangedByPen(pen: BrushPenSettings): boolean {
   return pen.lightestSize < 100 || pen.lightestOpacity < 100 || pen.flatSize > 100 || pen.isTurnedByPen;
 }
