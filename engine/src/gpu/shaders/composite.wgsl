@@ -11,9 +11,6 @@ struct Params {
 fn fs_main(@location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {
     let src = textureSample(u_srcTex, u_srcTex_sampler, uv);
     let dst = textureSample(u_dstTex, u_dstTex_sampler, uv);
-    // Source (stroke texture) is premultiplied — un-premultiply first
-    var srcRGB = vec3<f32>(0.0);
-    if (src.a > 0.001) { srcRGB = src.rgb / src.a; }
     let sa = src.a * params.u_opacity;
     let da = dst.a;
     let outA = sa + da * (1.0 - sa);
@@ -26,6 +23,7 @@ fn fs_main(@location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {
     if (sa <= 0.0) { return dst; }
     // A step from the layer's colour towards the stroke's, so that one colour over
     // itself is no step at all, and faint strokes do not wear a colour down.
-    let outRGB = dst.rgb + (srcRGB - dst.rgb) * (sa / outA);
+    // The stroke is premultiplied, the layer is not.
+    let outRGB = dst.rgb + (src.rgb * params.u_opacity - dst.rgb * sa) / outA;
     return vec4<f32>(outRGB, outA);
 }

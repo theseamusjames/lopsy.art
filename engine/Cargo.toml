@@ -73,6 +73,11 @@ required-features = ["native"]
 name = "brush"
 required-features = ["native"]
 
+# What merging strokes does to the colours on their layer, on a real GPU; see the file's header.
+[[test]]
+name = "stroke_merge"
+required-features = ["native"]
+
 # The texture pool's bound on free textures on a real GPU; see the file's header.
 [[test]]
 name = "texture_pool"
