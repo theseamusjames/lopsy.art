@@ -416,6 +416,13 @@ pub fn set_brush_tip_variation(engine: &mut EngineInner, variation: f32) {
     engine.brush.tip_variation = if variation.is_finite() { variation.clamp(0.0, 1.0) } else { 0.0 };
 }
 
+/// For a brush that lays washes, before a stroke of it begins and before it ends:
+/// `key` says what brush and colour it is, as strokes merge only with their own, and
+/// `now` the time in milliseconds. It counts for the next of the two alone.
+pub fn set_wash_clock(engine: &mut EngineInner, key: u32, now: f64) {
+    engine.brush.wash_clock = Some(crate::document::paint::wash_gpu::WashClock { key, now });
+}
+
 /// How the brush marks, for the dabs from now on.
 pub fn set_brush_marks(engine: &mut EngineInner, marks: brush_gpu::MarkStyle) {
     engine.brush.marks = marks;

@@ -206,6 +206,9 @@ pub struct BrushState {
     pub is_texture_of_paper: bool,
     /// How much darker than its middle a stroke's rim is, 0 to 1.
     pub wet_edge: f32,
+    /// The last wash while it may be wet, and what the host says of the time.
+    pub wet_wash: Option<crate::document::paint::wash_gpu::WetWash>,
+    pub wash_clock: Option<crate::document::paint::wash_gpu::WashClock>,
     pub stroke_finish: HashMap<String, crate::document::paint::stroke_finish_gpu::FinishingStroke>,
 }
 
@@ -586,6 +589,8 @@ impl EngineInner {
                 strength: 1.0,
                 is_texture_of_paper: false,
                 wet_edge: 0.0,
+                wet_wash: None,
+                wash_clock: None,
                 stroke_finish: HashMap::new(),
             },
         })
@@ -893,6 +898,7 @@ impl EngineInner {
             self.texture_pool.release(tex);
         }
         crate::document::paint::stroke_finish_gpu::forget_all(self);
+        crate::document::paint::wash_gpu::dry(self);
         self.brush.stroke_opacity.clear();
         if let Some(fbo) = self.brush.stroke_fbo.take() {
             self.fbo_pool.release(fbo);

@@ -2,6 +2,7 @@ use lopsy_core::dab_rect::{dab_rect, DirtyRect};
 use lopsy_core::geometry::Rect;
 use crate::document::paint::coverage_stroke_gpu::{self as coverage, CoverageTool};
 use crate::document::paint::stroke_finish_gpu as finish;
+use crate::document::paint::wash_gpu as wash;
 use crate::engine::EngineInner;
 use crate::gpu::pass::{Blend, Target};
 use crate::gpu::texture_pool::TextureHandle;
@@ -50,11 +51,15 @@ pub fn begin_stroke(engine: &mut EngineInner, layer_id: &str) -> Result<(), Stri
     engine.brush.stroke_texture_rotation = (seed as f32 / u32::MAX as f32) * std::f32::consts::TAU;
     engine.brush.stroke_texture_origin_set = false;
     finish::begin(engine, layer_id);
+    let reopened = wash::reopen(engine, layer_id);
 
     // Create a stroke texture matching the layer size
     if let Some(&layer_tex) = engine.layer_textures.get(layer_id) {
         let (w, h) = engine.texture_pool.get_size(layer_tex).unwrap_or((1, 1));
-        let stroke_tex = engine.texture_pool.acquire(w, h)?;
+        let stroke_tex = match reopened {
+            Some(texture) => texture,
+            None => engine.texture_pool.acquire(w, h)?,
+        };
         engine.brush.stroke_textures.insert(layer_id.to_string(), stroke_tex);
 
         if engine.brush.stroke_fbo.is_none() {
@@ -438,6 +443,8 @@ pub struct MarkStyle {
     /// How much the tool pushes the paint aside, 0 for a brush's furrows to 1 for a
     /// knife: a smooth middle between two ridges.
     pub push: f32,
+    /// Strokes laid before the last has dried merge with it (`wash_gpu`).
+    pub is_wash: bool,
 }
 
 impl MarkStyle {
@@ -445,7 +452,7 @@ impl MarkStyle {
     /// leaves out, or that make no sense, are off.
     pub fn from_numbers(numbers: &[f64]) -> Self {
         let share = |i: usize| numbers.get(i).copied().filter(|v| v.is_finite()).unwrap_or(0.0).clamp(0.0, 1.0) as f32;
-        MarkStyle { dry_look: share(0), is_fine: share(1) >= 0.5, is_grain_anywhere: share(2) >= 0.5, edge_variation: share(3), streakiness: share(4), has_own_heights: share(5) >= 0.5, body: share(6), push: share(7) }
+        MarkStyle { dry_look: share(0), is_fine: share(1) >= 0.5, is_grain_anywhere: share(2) >= 0.5, edge_variation: share(3), streakiness: share(4), has_own_heights: share(5) >= 0.5, body: share(6), push: share(7), is_wash: share(8) >= 0.5 }
     }
 }
 
@@ -692,16 +699,18 @@ pub fn end_stroke(engine: &mut EngineInner, layer_id: &str) {
         return;
     };
     let shown = shown.unwrap_or(stroke_tex);
-    // Merging releases the one that was shown.
+    let under = wash::lift_under(engine, layer_id);
     merge_stroke_texture(engine, layer_id, shown);
-    finish::release(engine, layer_id, Some(shown));
-    if shown != stroke_tex {
-        engine.texture_pool.release(stroke_tex);
+    if let Some(under) = under {
+        wash::keep(engine, layer_id, stroke_tex, under);
+        return;
     }
+    finish::forget(engine, layer_id);
+    engine.texture_pool.release(stroke_tex);
 }
 
 /// Composite a premultiplied, layer-sized stroke texture over the layer,
-/// then release it and mark the layer dirty.
+/// and mark the layer dirty.
 fn merge_stroke_texture(engine: &mut EngineInner, layer_id: &str, stroke_tex: TextureHandle) {
     if let Some(&layer_tex_handle) = engine.layer_textures.get(layer_id) {
         if engine.texture_pool.contains(stroke_tex)
@@ -723,7 +732,6 @@ fn merge_stroke_texture(engine: &mut EngineInner, layer_id: &str, stroke_tex: Te
                         t
                     }
                     Err(_) => {
-                        engine.texture_pool.release(stroke_tex);
                         engine.mark_layer_dirty(layer_id);
                         return;
                     }
@@ -754,7 +762,6 @@ fn merge_stroke_texture(engine: &mut EngineInner, layer_id: &str, stroke_tex: Te
         }
     }
 
-    engine.texture_pool.release(stroke_tex);
     engine.mark_layer_dirty(layer_id);
 }
 
@@ -814,5 +821,6 @@ pub fn composite_patch_onto_layer(
         return Err(e);
     }
     merge_stroke_texture(engine, layer_id, stroke_tex);
+    engine.texture_pool.release(stroke_tex);
     Ok(())
 }
