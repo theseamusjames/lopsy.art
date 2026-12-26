@@ -16,7 +16,7 @@ const gouache: MediaBrush = {
   isTurnedByStroke: true,
   tipVariation: 100,
   edgeVariation: 25,
-  streakiness: 5,
+  streakiness: 10,
   dryOut: 55,
   dryLook: 75,
   pooling: 30,
