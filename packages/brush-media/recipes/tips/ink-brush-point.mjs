@@ -1,27 +1,33 @@
-import { clamp, drawn } from '../../picture.mjs';
+import { clamp, drawn, mix, randomFrom, smoothstep } from '../../picture.mjs';
 
 /**
- * A pointed brush laid down: a drop, its point to the left where the hairs
- * end and its belly to the right. Turned, a stroke starts from the point.
+ * A pointed brush laid down, as a height: a flame, its point to the left where
+ * the hairs end. All round, it rises over the same narrow rim, so every side
+ * of a stroke is as crisp. Inside, some hairs carry less: where the texture
+ * says the brush runs low, they leave fine streaks.
  */
 export default function inkBrushPoint() {
-  const side = 56;
-  // A big disc and a small one, and all between them.
-  const [belly, r1] = [0.5, 0.4];
-  const [point, r2] = [-0.93, 0.02];
+  const side = 80;
+  // Discs along the middle, from the belly to the point: round shoulders.
+  const discs = Array.from({ length: 40 }, (_, i) => {
+    const t = i / 39;
+    return [mix(0.4, -0.7, t), 0.42 * (1 - t ** 1.8) + 0.1];
+  });
+  // As a sunflower's seeds lie, so that none hides another from any side.
+  const random = randomFrom(612);
+  const hairs = Array.from({ length: 34 }, (_, i) => {
+    const reach = 0.5 * Math.sqrt((i + 0.5) / 34);
+    const turn = i * Math.PI * (3 - Math.sqrt(5));
+    return { x: 0.3 + Math.cos(turn) * reach * 1.1, y: Math.sin(turn) * reach, wide: 0.012 + random() ** 2 * 0.05, load: 0.45 + random() * 0.55 };
+  });
   const values = drawn(side, side, (px, py) => {
-    const x = px * 2 - 1;
-    const y = Math.abs(py * 2 - 1);
-    const length = belly - point;
-    const lean = (r1 - r2) / length;
-    const across = Math.sqrt(1 - lean * lean);
-    const [u, v] = [belly - x, y];
-    const along = u * across - v * lean;
-    let outside;
-    if (along < 0) outside = Math.hypot(u, v) - r1;
-    else if (along > across * length) outside = Math.hypot(u - length, v) - r2;
-    else outside = u * lean + v * across - r1;
-    return clamp(0.5 - (outside * side) / 2 / 3.4);
+    const [x, y] = [px * 2 - 1, py * 2 - 1];
+    let inside = -1;
+    for (const [cx, r] of discs) inside = Math.max(inside, r - Math.hypot(x - cx, y));
+    const rim = clamp((inside * side) / 2 / 5);
+    let load = 0.35;
+    for (const hair of hairs) load = Math.max(load, hair.load * (1 - smoothstep(hair.wide * 0.7, hair.wide * 1.3 + 0.015, Math.hypot(x - hair.x, y - hair.y))));
+    return rim * load;
   });
   return { width: side, values };
 }
