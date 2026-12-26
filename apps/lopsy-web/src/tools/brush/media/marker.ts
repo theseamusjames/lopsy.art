@@ -10,11 +10,10 @@ const marker: MediaBrush = {
   spacing: 2,
   scatter: 0,
   angle: 305,
-  opacity: 76,
+  opacity: 74,
   isSmooth: true,
   sizeJitter: 4,
-  angleJitter: 1.5,
-  pooling: 60,
+  pooling: 45,
   pen: { lightestSize: 90 },
 };
 
