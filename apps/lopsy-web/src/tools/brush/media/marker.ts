@@ -15,7 +15,7 @@ const marker: MediaBrush = {
   edgeVariation: 15,
   wetEdge: 12,
   pooling: 50,
-  liftPooling: 30,
+  liftPooling: 20,
   pen: { lightestSize: 90, mousePressure: 60 },
   // Both tips are heights. This one, the bloom, only reaches the paper where ink gathers.
   texture: { picture: 'ink-even', blendMode: 'height', fill: 100, softness: 20, scale: 100 },
