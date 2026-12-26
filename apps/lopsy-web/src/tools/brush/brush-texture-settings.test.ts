@@ -14,6 +14,9 @@ describe('brush-texture-settings clamps and defaults (#453)', () => {
       scale: 100,
       isPaper: false,
       fill: 75,
+      softness: 12,
+      haze: 0,
+      buildUp: 0,
     } satisfies BrushTextureSettings);
   });
 

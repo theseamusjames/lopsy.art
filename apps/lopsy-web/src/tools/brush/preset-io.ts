@@ -1,6 +1,6 @@
 import type { BrushPreset, BrushPresetPen, BrushPresetTexture, BrushTextureBlendMode, BrushTextureData, BrushTipData, SubBrush } from '../../types/brush';
 import { brushPenSettings } from './brush-pen-settings';
-import { clampBrushTextureSetting } from './brush-texture-settings';
+import { clampBrushTextureSetting, heightSettingsOf } from './brush-texture-settings';
 
 interface SerializedTip {
   width: number;
@@ -30,7 +30,11 @@ interface SerializedTexture {
   blendMode: BrushTextureBlendMode;
   scale: number;
   isPaper?: boolean;
+  /** These four only for the blend `height`. */
   fill?: number;
+  softness?: number;
+  haze?: number;
+  buildUp?: number;
 }
 
 interface SerializedPreset {
@@ -120,11 +124,10 @@ function subBrushFromJson(s: SerializedSubBrush): SubBrush {
   return sub;
 }
 
-function textureToJson({ data, blendMode, scale, isPaper, fill }: BrushPresetTexture): SerializedTexture {
+function textureToJson({ data, blendMode, scale, isPaper, ...how }: BrushPresetTexture): SerializedTexture {
   return {
     name: data.name, width: data.width, height: data.height, data: bytesToBase64(data.data), blendMode, scale, isPaper,
-    // Of no other blend.
-    fill: blendMode === 'height' ? fill : undefined,
+    ...(blendMode === 'height' ? heightSettingsOf(how) : {}),
   };
 }
 
@@ -154,7 +157,7 @@ function textureFromJson(s: SerializedTexture, known: BrushTextureData[]): Brush
     blendMode: isBlend ? s.blendMode : 'multiply',
     scale: clampBrushTextureSetting('scale', typeof s.scale === 'number' ? s.scale : 100),
     isPaper: s.isPaper === true,
-    ...(typeof s.fill === 'number' ? { fill: clampBrushTextureSetting('fill', s.fill) } : {}),
+    ...heightSettingsOf(s),
   };
 }
 

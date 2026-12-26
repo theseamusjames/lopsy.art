@@ -95,7 +95,7 @@ import {
   uploadBrushTexture,
   clearBrushTexture,
   setBrushTextureState,
-  setBrushTextureFill,
+  setBrushHeightBlend,
   setBrushPaperState,
   setTextLayerContent,
   renderTextLayer,
@@ -110,6 +110,7 @@ import {
 import type { PathAnchor, TextEditingState, ChannelVisibility } from '../app/ui-store';
 import type { SelectionData } from '../app/store/types';
 import type { BrushTipData, BrushTextureData, BrushTextureBlendMode, SubBrush } from '../types/brush';
+import type { HeightSettings } from '../tools/brush/brush-texture-settings';
 import type { Color } from '../types';
 import { colorSpansProp } from '../tools/text/text-color-spans';
 import type { TextLayer } from '../types/layers';
@@ -955,7 +956,7 @@ export function syncBrushTexture(
   textureData: BrushTextureData | null,
   scale: number,
   blendMode: BrushTextureBlendMode,
-  fill: number,
+  height: HeightSettings,
 ): void {
   const tracked = getTracked(engine);
   const hasTexture = textureData !== null;
@@ -986,9 +987,11 @@ export function syncBrushTexture(
     tracked.brushTextureScale = normalizedScale;
     tracked.brushTextureBlendMode = blendMode;
   }
-  if (tracked.brushTextureFill !== fill) {
-    setBrushTextureFill(engine, fill / 100);
-    tracked.brushTextureFill = fill;
+  const { fill, softness, haze, buildUp } = height;
+  const heightKey = [fill, softness, haze, buildUp].join();
+  if (tracked.brushHeightBlend !== heightKey) {
+    setBrushHeightBlend(engine, fill / 100, softness / 100, haze / 100, buildUp / 100);
+    tracked.brushHeightBlend = heightKey;
   }
 }
 

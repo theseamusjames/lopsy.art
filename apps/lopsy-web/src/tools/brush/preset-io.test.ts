@@ -10,9 +10,10 @@ const grainy: BrushPreset = { ...plain, id: 'b', name: 'Grainy', wetEdge: 35, is
 
 describe('a texture that is a height, in a brushes file', () => {
   it('comes back with its fill, in range; another blend says none', () => {
-    const rough = (blendMode: 'height' | 'overlay', fill: number): BrushPreset => ({ ...grainy, texture: { ...grainy.texture!, blendMode, fill } });
+    const rough = (blendMode: 'height' | 'overlay', fill: number): BrushPreset => ({ ...grainy, texture: { ...grainy.texture!, blendMode, fill, haze: 30, buildUp: 400 } });
     const [height, low, overlay] = presetsFromJson(presetsToJson([rough('height', 60), rough('height', 1), rough('overlay', 60)]));
-    expect(height!.texture).toMatchObject({ blendMode: 'height', fill: 60 });
+    expect(height!.texture).toMatchObject({ blendMode: 'height', fill: 60, haze: 30, buildUp: 100 });
+    expect(height!.texture!.softness).toBeUndefined();
     expect(low!.texture!.fill).toBe(10);
     expect(overlay!.texture!.fill).toBeUndefined();
   });
