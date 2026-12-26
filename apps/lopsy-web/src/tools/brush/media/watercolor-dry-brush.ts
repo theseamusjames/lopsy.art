@@ -14,7 +14,7 @@ const watercolorDryBrush: MediaBrush = {
   isSmooth: true,
   isTurnedByStroke: true,
   tipVariation: 100,
-  dryOut: 14,
+  dryOut: 19,
   pen: {
     lightestSize: 40, lightestOpacity: 45,
     mousePressure: 66, mouseSpeed: 40, mouseTaper: 40,
