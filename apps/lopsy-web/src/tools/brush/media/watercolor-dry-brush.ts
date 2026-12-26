@@ -11,13 +11,15 @@ const watercolorDryBrush: MediaBrush = {
   scatter: 0,
   angle: 0,
   opacity: 66,
-  wetEdge: 15,
   isSmooth: true,
   isTurnedByStroke: true,
-  dryOut: 17,
   tipVariation: 100,
-  pen: { lightestSize: 40, lightestOpacity: 45 },
-  texture: { picture: 'paper-rough', blendMode: 'height', fill: 92, softness: 30, buildUp: 60, scale: 90, isPaper: true },
+  dryOut: 14,
+  pen: {
+    lightestSize: 40, lightestOpacity: 45,
+    mousePressure: 66, mouseSpeed: 40, mouseTaper: 40,
+  },
+  texture: { picture: 'paper-rough', blendMode: 'height', fill: 86, softness: 28, buildUp: 30, scale: 120, isPaper: true },
 };
 
 export default watercolorDryBrush;
