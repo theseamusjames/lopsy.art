@@ -44,6 +44,18 @@ export interface BrushPresetTexture {
   readonly isPaper?: boolean;
 }
 
+/** What a pen does to a brush. What is left out it does not do; a mouse does none of it. */
+export interface BrushPresetPen {
+  /** Percent of the size left at no pressure (0-100). */
+  readonly lightestSize?: number;
+  /** Percent of the opacity left at no pressure (0-100). */
+  readonly lightestOpacity?: number;
+  /** Percent of the size with the pen lying down (100-500). */
+  readonly flatSize?: number;
+  /** The tip turns to the way the pen leans. */
+  readonly isTurnedByPen?: boolean;
+}
+
 /** A saved brush preset with tip shape and stroke parameters. */
 export interface BrushPreset {
   readonly id: string;
@@ -74,6 +86,7 @@ export interface BrushPreset {
   readonly taper?: number;
   /** Percent: how much darker a stroke dries along its rim. */
   readonly wetEdge?: number;
+  readonly pen?: BrushPresetPen;
   readonly subBrushes?: SubBrush[];
   /** Absent: choosing the preset takes the texture off. */
   readonly texture?: BrushPresetTexture;

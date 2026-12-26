@@ -1,0 +1,54 @@
+import type { Engine } from '../../engine-wasm/wasm-bridge';
+import type { SymmetryConfig } from '../../tools/symmetry';
+import type { Point } from '../../types';
+import { swapBrushTip, restorePrimaryBrushTip } from '../../engine-wasm/engine-sync';
+import { DabStroke } from '../../tools/brush/dab-stroke';
+import type { Dab } from '../../tools/brush/dab-stroke';
+import { isChangedByPen } from '../../tools/brush/brush-pen-settings';
+import type { PenReading } from '../../tools/brush/pen-reading';
+import { useToolSettingsStore } from '../tool-settings-store';
+import { brushDabRunSymmetric } from './symmetric-dabs';
+
+/** A stroke of dabs that differ, or null where the brush, in this hand, has none: `brush-stroke.ts` draws it then. */
+export function dabStrokeFor(pen: PenReading | null): DabStroke | null {
+  const { brush, brushJitter, brushSpeed, brushPen } = useToolSettingsStore.getState().settings;
+  if (!(pen && isChangedByPen(brushPen))) return null;
+  return new DabStroke({
+    ...brush,
+    sizeJitter: brushJitter.size,
+    hardnessJitter: brushJitter.hardness,
+    speed: brushSpeed,
+    pen: brushPen,
+  });
+}
+
+/** Paint `dabs` with the brush's tip and then with each sub-brush's. */
+export function drawDabs(engine: Engine, layerId: string, dabs: readonly Dab[], color: { r: number; g: number; b: number; a: number }, sym: SymmetryConfig): void {
+  if (dabs.length === 0) return;
+  const { settings, activeSubBrushes } = useToolSettingsStore.getState();
+  const ink = { r: color.r / 255, g: color.g / 255, b: color.b / 255, a: color.a };
+  brushDabRunSymmetric(engine, layerId, dabs, sym, {
+    ...ink, sizeJitter: 0, angleJitter: settings.brushJitter.angle / 100, opacityJitter: settings.brushJitter.opacity / 100,
+  });
+  if (activeSubBrushes.length === 0) return;
+  const toRadians = -Math.PI / 180;
+  activeSubBrushes.forEach((sub, i) => {
+    swapBrushTip(engine, i, sub.tip, sub.angleOffset);
+    // Turned as the brush's own tip is, but from an angle of its own.
+    const turn = (sub.angleOffset - settings.brush.angle) * toRadians;
+    const own = dabs.map((d) => ({
+      ...d, size: d.size * sub.sizeRatio, hardness: sub.hardness / 100, opacity: d.opacity * sub.opacityRatio, angle: d.angle + turn,
+    }));
+    brushDabRunSymmetric(engine, layerId, own, sym, {
+      ...ink, sizeJitter: sub.sizeJitter / 100, angleJitter: sub.angleJitter / 100, opacityJitter: sub.opacityJitter / 100,
+    });
+  });
+  restorePrimaryBrushTip(engine);
+}
+
+/** The first dabs: where the pointer went down, or along the line a Shift+click draws from `from`. */
+export function startDabs(stroke: DabStroke, from: Point | null, to: Point, pen: PenReading | null, time: number): Dab[] {
+  if (!from) return stroke.add(to, pen, time);
+  // Nobody drew the line, so it has no speed.
+  return [...stroke.add(from, pen, time), ...stroke.add(to, pen, time)];
+}

@@ -10,6 +10,9 @@ import {
 import { flushLayerSync, resetTrackedState, syncDocumentSize, syncSelection } from '../../engine-wasm/engine-sync';
 import { smoothStroke, HOLD_TIMEOUT_MS } from '../../tools/smooth-line/smooth-line';
 import { brushDabBatchSymmetric } from './symmetric-dabs';
+import { drawDabs } from './dab-stroke-drawing';
+import { readPen } from '../../tools/brush/pen-reading';
+import type { PenFields } from '../../tools/brush/pen-reading';
 import { isSymmetryOn } from '../../tools/symmetry';
 import { forgetLayerAlphaSelection } from './layer-alpha-selection';
 import { useToolSettingsStore } from '../tool-settings-store';
@@ -66,7 +69,8 @@ import { refuseMaskEditSelectionMove } from './mask-edit-move-guard';
 
 import type { Point, Layer } from '../../types';
 
-export interface ToolEvent {
+/** A PointerEvent, or what stands for one. Its pen's fields are absent where nothing tells of a pen. */
+export interface ToolEvent extends PenFields {
   readonly clientX: number;
   readonly clientY: number;
   readonly button: number;
@@ -76,6 +80,8 @@ export interface ToolEvent {
   readonly ctrlKey: boolean;
   /** Click count (MouseEvent.detail); 2 for a double-click. */
   readonly detail?: number;
+  /** When the pointer was there, on `performance.now()`'s clock. */
+  readonly timeStamp?: number;
 }
 
 /** Maps a client point to the document; supplied by whoever drives the gesture. */
@@ -195,6 +201,7 @@ function buildContext(
     pixelPos: env.toPixel(e.clientX, e.clientY),
     shiftKey: e.shiftKey, altKey: e.altKey, metaKey: e.metaKey,
     clickDetail: e.detail,
+    pen: readPen(e), time: e.timeStamp,
     clientX: e.clientX, clientY: e.clientY,
     activeLayerId, activeLayer,
     stateRef: session.stateRef, floatingSelectionRef: session.floatingSelectionRef, persistentTransformRef: session.persistentTransformRef,
@@ -394,6 +401,13 @@ export function gestureMove(e: ToolEvent, env: GestureEnvironment): void {
       altKey: e.altKey,
       metaKey: false,
       ctrlKey: false,
+      pointerType: e.pointerType,
+      pressure: e.pressure,
+      altitudeAngle: e.altitudeAngle,
+      azimuthAngle: e.azimuthAngle,
+      tiltX: e.tiltX,
+      tiltY: e.tiltY,
+      timeStamp: e.timeStamp,
     }, env);
     return;
   }
@@ -447,6 +461,7 @@ export function gestureMove(e: ToolEvent, env: GestureEnvironment): void {
     pixelPos: env.toPixel(e.clientX, e.clientY),
     shiftKey: e.shiftKey, altKey: e.altKey, metaKey: e.metaKey,
     clientX: e.clientX, clientY: e.clientY,
+    pen: readPen(e), time: e.timeStamp,
     activeLayerId: state.layerId,
     activeLayer: useEditorStore.getState().document.layers.find((l) => l.id === state.layerId)!,
     stateRef: session.stateRef, floatingSelectionRef: session.floatingSelectionRef, persistentTransformRef: session.persistentTransformRef,
@@ -470,6 +485,7 @@ export function gestureMove(e: ToolEvent, env: GestureEnvironment): void {
     const strokePoints = state.strokePoints;
     const layerId = state.layerId;
     const symmetryCenter = state.symmetryCenter;
+    const dabStroke = state.dabStroke;
 
     const holdClientX = e.clientX;
     const holdClientY = e.clientY;
@@ -557,10 +573,14 @@ export function gestureMove(e: ToolEvent, env: GestureEnvironment): void {
         centerY: symmetryCenter?.y ?? 0,
         radialSegments: hasCenter ? symmetryRadialSegments : 0,
       };
-      brushDabBatchSymmetric(eng, layerId, arr, sym, {
-        size, hardness, r, g, b, a: color.a, opacity,
-        flow: 1, sizeJitter: 0, angleJitter: 0, opacityJitter: 0,
-      });
+      if (dabStroke) {
+        drawDabs(eng, layerId, dabStroke.redrawnAlong(result.sampledPoints), color, sym);
+      } else {
+        brushDabBatchSymmetric(eng, layerId, arr, sym, {
+          size, hardness, r, g, b, a: color.a, opacity,
+          flow: 1, sizeJitter: 0, angleJitter: 0, opacityJitter: 0,
+        });
+      }
 
       endStroke(eng, layerId);
 

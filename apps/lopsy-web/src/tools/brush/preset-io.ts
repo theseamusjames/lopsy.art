@@ -1,4 +1,5 @@
-import type { BrushPreset, BrushPresetTexture, BrushTextureBlendMode, BrushTextureData, BrushTipData, SubBrush } from '../../types/brush';
+import type { BrushPreset, BrushPresetPen, BrushPresetTexture, BrushTextureBlendMode, BrushTextureData, BrushTipData, SubBrush } from '../../types/brush';
+import { brushPenSettings } from './brush-pen-settings';
 import { clampBrushTextureSetting } from './brush-texture-settings';
 
 interface SerializedTip {
@@ -51,6 +52,8 @@ interface SerializedPreset {
   fade?: number;
   taper?: number;
   wetEdge?: number;
+  /** Absent for a brush a pen does nothing to, and in files from before there was this. */
+  pen?: BrushPresetPen;
   subBrushes?: SerializedSubBrush[];
   /** Absent in files from before presets had one. */
   texture?: SerializedTexture;
@@ -172,6 +175,7 @@ export function presetsToJson(presets: readonly BrushPreset[]): string {
     fade: p.fade,
     taper: p.taper,
     wetEdge: p.wetEdge,
+    pen: p.pen,
     subBrushes: p.subBrushes?.map(subBrushToJson),
     texture: p.texture && textureToJson(p.texture),
   }));
@@ -219,6 +223,7 @@ export function presetsFromJson(text: string, knownTextures: readonly BrushTextu
     fade: s.fade,
     taper: s.taper,
     wetEdge: s.wetEdge,
+    pen: s.pen && brushPenSettings(s.pen),
     subBrushes: s.subBrushes?.map(subBrushFromJson),
     texture: s.texture && textureFromJson(s.texture, textures),
   }));

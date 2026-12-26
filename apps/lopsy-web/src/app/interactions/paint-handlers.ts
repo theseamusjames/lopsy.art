@@ -27,6 +27,7 @@ import type { SymmetryConfig } from '../../tools/symmetry';
 import { getMirroredPoints, mirrorBatchPoints, isSymmetryActive } from '../../tools/symmetry';
 import { handleBrushStroke } from '../../tools/brush/brush-stroke';
 import { brushDabBatchSymmetric, brushDabSymmetric } from './symmetric-dabs';
+import { dabStrokeFor, drawDabs, startDabs } from './dab-stroke-drawing';
 import { handlePencilStroke } from '../../tools/pencil/pencil-stroke';
 import { handleEraserStroke } from '../../tools/eraser/eraser-stroke';
 import { getQuickMaskPaintMode } from './quick-mask-paint';
@@ -345,8 +346,14 @@ export function handlePaintDown(
     const g = color.g / 255;
     const b = color.b / 255;
     const spacing = Math.max(1, baseSize * brushSpacing / 100);
+    const pen = ctx.pen ?? null;
+    const dabStroke = dabStrokeFor(pen);
 
-    if (shiftLine) {
+    if (dabStroke) {
+      state.dabStroke = dabStroke;
+      const dabs = startDabs(dabStroke, shiftLine ? lineFrom : null, layerPos, pen, ctx.time ?? performance.now());
+      drawDabs(engine, activeLayerId, dabs, color, sym);
+    } else if (shiftLine) {
       if (needsPerDab || brushScatter > 0) {
         // Walk the line with dynamic spacing. Taper shrinks dabs AND spacing
         // so density increases as the brush tapers — matching drag behaviour.
@@ -659,7 +666,7 @@ export function handlePaintMove(
   switch (state.tool) {
     case 'brush':
       handleBrushStroke({
-        engine, state, layerLocalPos, sym,
+        engine, state, layerLocalPos, sym, pen: ctx.pen ?? null, time: ctx.time ?? performance.now(),
         interpolateWithSpacing, emitFlatDabsWithFade, emitDabsWithFade,
         advanceJitterWalk, getActiveSubBrushes, emitSubBrushDabs,
       });

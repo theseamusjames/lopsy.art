@@ -21,6 +21,7 @@ import type { QuickSelectSettings } from '../tools/quick-select/quick-select-set
 import type { ShapeSettings } from '../tools/shape/shape-settings';
 import type { GradientSettings } from '../tools/gradient/gradient-settings';
 import type { CropSettings } from '../tools/crop/crop-settings';
+import type { BrushPenSettings } from '../tools/brush/brush-pen-settings';
 import type { BrushSpeedSettings } from '../tools/brush/brush-speed-settings';
 import type { BrushJitterSettings } from '../tools/brush/brush-jitter-settings';
 import type { ToolSettingsSlices } from './tool-settings-slices';
@@ -54,6 +55,7 @@ export interface ToolSettings {
   activeSubBrushes: SubBrush[];
 
   setBrushJitterSetting: <K extends keyof BrushJitterSettings>(key: K, value: BrushJitterSettings[K]) => void;
+  setBrushPenSetting: <K extends keyof BrushPenSettings>(key: K, value: BrushPenSettings[K]) => void;
   setBrushSpeedSetting: <K extends keyof BrushSpeedSettings>(key: K, value: BrushSpeedSettings[K]) => void;
   setBrushTextureSetting: <K extends keyof BrushTextureSettings>(key: K, value: BrushTextureSettings[K]) => void;
   addBrushTexture: (texture: BrushTextureData) => void;

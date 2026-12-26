@@ -8,6 +8,14 @@ const plain: BrushPreset = {
 };
 const grainy: BrushPreset = { ...plain, id: 'b', name: 'Grainy', wetEdge: 35, texture: { data: paper, blendMode: 'overlay', scale: 150, isPaper: true } };
 
+describe('what a pen does, in a brushes file', () => {
+  it('comes back, filled up and in range, and is absent where there was none', () => {
+    const [none, some] = presetsFromJson(presetsToJson([plain, { ...plain, pen: { lightestSize: 12, flatSize: 900 } }]));
+    expect(none!.pen).toBeUndefined();
+    expect(some!.pen).toEqual({ lightestSize: 12, lightestOpacity: 100, flatSize: 500, isTurnedByPen: false });
+  });
+});
+
 describe('a preset with a texture in a brushes file', () => {
   it('comes back with it, and one texture for brushes that share it', () => {
     const back = presetsFromJson(presetsToJson([plain, grainy, { ...grainy, name: 'Too' }]));

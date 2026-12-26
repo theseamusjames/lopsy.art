@@ -1,0 +1,117 @@
+import { describe, it, expect } from 'vitest';
+import { DabStroke } from './dab-stroke';
+import type { Dab, DabStrokeBrush } from './dab-stroke';
+import { brushPenSettings } from './brush-pen-settings';
+import { DEFAULT_BRUSH_SPEED_SETTINGS } from './brush-speed-settings';
+import type { PenReading } from './pen-reading';
+
+const plain: DabStrokeBrush = {
+  size: 20, hardness: 100, opacity: 100, spacing: 10, scatter: 0, angle: 0, fade: 0, taper: 0, sizeJitter: 0, hardnessJitter: 0,
+  speed: DEFAULT_BRUSH_SPEED_SETTINGS, pen: brushPenSettings(undefined),
+};
+const press = (pressure: number, altitude = 90, azimuth = 0): PenReading => {
+  const reach = Math.cos((altitude * Math.PI) / 180);
+  return { pressure, leanX: reach * Math.cos(azimuth), leanY: reach * Math.sin(azimuth) };
+};
+/** Chance that repeats. */
+function chance(): () => number {
+  let state = 7;
+  return () => (state = (state * 16807) % 2147483647) / 2147483647;
+}
+
+type Sample = [x: number, y: number, pen: PenReading | null, time?: number];
+function draw(brush: Partial<DabStrokeBrush>, samples: Sample[]): Dab[] {
+  const stroke = new DabStroke({ ...plain, ...brush }, chance());
+  return samples.flatMap(([x, y, pen, time]) => stroke.add({ x, y }, pen, time ?? 0));
+}
+
+describe('DabStroke', () => {
+  it('steps evenly from the first point to the last, however many there are', () => {
+    const few = draw({}, [[0, 0, null], [100, 0, null]]);
+    expect(few).toHaveLength(51);
+    few.forEach((d, i) => expect(d).toMatchObject({ y: 0, size: 20, hardness: 1, opacity: 1 }) ?? expect(d.x).toBeCloseTo(i * 2));
+    const many = draw({}, Array.from({ length: 101 }, (_, i): Sample => [i, 0, null]));
+    expect(Math.abs(many.length - few.length)).toBeLessThanOrEqual(1);
+  });
+
+  it('thins and pales evenly with pressure, and leaves a mouse at full', () => {
+    const pen = brushPenSettings({ lightestSize: 10, lightestOpacity: 5 });
+    const dabs = draw({ pen, spacing: 5 }, [[0, 0, press(0)], [200, 0, press(1)]]);
+    expect(dabs[0]!.size).toBeCloseTo(2);
+    expect(dabs[0]!.opacity).toBeCloseTo(0.05);
+    expect(dabs.slice(-1)[0]!.size).toBeGreaterThan(19.5);
+    dabs.slice(1).forEach((d, i) => expect(d.size).toBeGreaterThanOrEqual(dabs[i]!.size));
+    // Half of what the pen measures is felt as two thirds.
+    expect(draw({ pen }, [[0, 0, press(0.5)]])[0]!.size).toBeCloseTo(20 * (0.1 + 0.9 * 0.5 ** 0.6));
+    expect(draw({ pen }, [[0, 0, null]])[0]).toMatchObject({ size: 20, opacity: 1 });
+  });
+
+  it('makes a bigger dot when a pen is pressed harder on the spot, unless dabs stand apart', () => {
+    const pen = brushPenSettings({ lightestSize: 10 });
+    const samples: Sample[] = [[5, 5, press(0.02)], [5, 5, press(0.4)], [5, 5, press(0.8)]];
+    expect(draw({ pen }, samples).slice(-1)[0]!.size).toBeGreaterThan(15);
+    expect(draw({ pen, spacing: 100 }, samples)).toHaveLength(1);
+  });
+
+  it('widens and pales under a pen lying down, not under one held to write', () => {
+    const pen = brushPenSettings({ flatSize: 300 });
+    const [upright, writing, flat] = [90, 55, 15].map((altitude) => draw({ pen }, [[0, 0, press(1, altitude)]])[0]!);
+    expect(writing).toEqual(upright);
+    expect(flat!.size).toBeCloseTo(60);
+    expect(flat!.opacity).toBeCloseTo(1 / Math.sqrt(3));
+  });
+
+  it('turns the tip from its angle to where the pen leans, the short way', () => {
+    const pen = brushPenSettings({ isTurnedByPen: true });
+    expect(draw({ pen, angle: 30 }, [[0, 0, press(1, 45, 0.5)]])[0]!.angle).toBeCloseTo(-Math.PI / 6 - 0.5);
+    expect(draw({ pen, angle: 30 }, [[0, 0, press(1)]])[0]!.angle).toBeCloseTo(-Math.PI / 6);
+    for (const d of draw({ pen }, [[0, 0, press(1, 35, 3)], [50, 0, press(1, 35, -3)]])) expect(Math.abs(d.angle)).toBeGreaterThan(2.9);
+  });
+
+  it('fades and tapers to nothing and then paints no more', () => {
+    const faded = draw({ fade: 100, opacity: 80 }, [[0, 0, null], [300, 0, null]]);
+    for (const d of faded) expect(d.opacity).toBeCloseTo(0.8 * (1 - d.x / 100));
+    expect(faded.slice(-1)[0]!.x).toBeGreaterThan(96);
+    const tapered = draw({ taper: 100 }, [[0, 0, null], [300, 0, null]]);
+    for (const d of tapered) expect(d.size).toBeCloseTo(20 * (1 - d.x / 100));
+    expect(tapered.slice(-1)[0]!.x).toBeLessThan(98);
+  });
+
+  it('lets size, hardness and place stray within their share', () => {
+    const dabs = draw({ sizeJitter: 50, hardnessJitter: 80, scatter: 20 }, [[0, 0, null], [4000, 0, null]]);
+    const range = (of: (d: Dab) => number): [number, number] => [Math.min(...dabs.map(of)), Math.max(...dabs.map(of))];
+    const [thin, thick] = range((d) => d.size);
+    expect(thin).toBeGreaterThanOrEqual(10);
+    expect(thin).toBeLessThan(12);
+    expect(thick).toBeLessThanOrEqual(20);
+    const [soft] = range((d) => d.hardness);
+    expect(soft).toBeGreaterThanOrEqual(0.2);
+    expect(soft).toBeLessThan(0.4);
+    const [low, high] = range((d) => d.y);
+    expect(low).toBeGreaterThanOrEqual(-8);
+    expect(high).toBeLessThanOrEqual(8);
+    expect(high - low).toBeGreaterThan(8);
+  });
+
+  it('follows speed by time, not by how often the pen is measured', () => {
+    const speed = { size: 80, sizeInvert: false, sensitivity: 'med' as const };
+    const sizeAt = (rate: number): number => {
+      const samples = Array.from({ length: Math.floor(rate / 5) + 1 }, (_, i): Sample => [(5000 * i) / rate, 0, press(1), (1000 * i) / rate]);
+      return draw({ speed }, samples).find((d) => d.x >= 150)!.size;
+    };
+    expect(sizeAt(120)).toBeGreaterThan(8);
+    expect(sizeAt(120)).toBeLessThan(18);
+    expect(Math.abs(sizeAt(120) - sizeAt(240))).toBeLessThan(1.5);
+  });
+
+  it('is drawn again along another path with the pen it had', () => {
+    const stroke = new DabStroke({ ...plain, pen: brushPenSettings({ lightestSize: 0 }) }, chance());
+    for (let i = 0; i <= 20; i++) stroke.add({ x: i * 10, y: i % 2 }, press(i / 20), i * 8);
+    const again = stroke.redrawnAlong(Array.from({ length: 51 }, (_, i) => ({ x: i * 4, y: 0 })));
+    for (const d of again) {
+      expect(d.y).toBe(0);
+      expect(d.size).toBeCloseTo(20 * (d.x / 200) ** 0.6, 0);
+    }
+    expect(again.slice(-1)[0]!.x).toBeGreaterThan(197);
+  });
+});
