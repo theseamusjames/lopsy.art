@@ -48,6 +48,25 @@ export function noise(x, y, across, down = across, seed = 1) {
   return mix(mix(at(0, 0), at(1, 0), u), mix(at(0, 1), at(1, 1), u), v);
 }
 
+/**
+ * As `noise`, but of slopes rather than heights, about 0 to 1 and mostly near
+ * the middle. Use it where the bumps are a few texels wide and seen: those of
+ * `noise` line up with the picture's sides, and look like small squares.
+ */
+export function grain(x, y, across, down = across, seed = 1) {
+  const cx = x * across;
+  const cy = y * down;
+  const x0 = Math.floor(cx);
+  const y0 = Math.floor(cy);
+  const slope = (i, j) => {
+    const turn = hash((((x0 + i) % across) + across) % across, (((y0 + j) % down) + down) % down, seed) * 2 * Math.PI;
+    return Math.cos(turn) * (cx - x0 - i) + Math.sin(turn) * (cy - y0 - j);
+  };
+  const ease = (t) => t * t * t * (t * (t * 6 - 15) + 10);
+  const u = ease(cx - x0);
+  return 0.5 + 0.7 * mix(mix(slope(0, 0), slope(1, 0), u), mix(slope(0, 1), slope(1, 1), u), ease(cy - y0));
+}
+
 /** `octaves` of noise, each twice as fine and `gain` as strong; 0 to 1. */
 export function fractal(x, y, bumps, octaves, seed = 1, gain = 0.5) {
   let sum = 0;

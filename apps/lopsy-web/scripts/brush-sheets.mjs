@@ -44,6 +44,9 @@ function takeTheClock() {
     t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
+  // The engine turns a texture by the layer's id.
+  let ids = 0;
+  crypto.randomUUID = () => `00000000-0000-4000-8000-${String(ids++).padStart(12, '0')}`;
   window.__sheetClock = {
     hold(time) { held = time; },
     // Never back: what the page timed before would be in the future.

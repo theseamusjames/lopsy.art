@@ -20,12 +20,12 @@ taken from another product, and no brush has another product's brush's name.
 
 ```js
 // recipes/tips/round-stub.mjs → tips/round-stub.png
-import { drawn, noise, smoothstep } from '../../picture.mjs';
+import { drawn, grain, smoothstep } from '../../picture.mjs';
 
 export default function roundStub() {
   const side = 64;
   // x and y are shares of the picture; the value is how much a texel paints, 0 to 1.
-  return { width: side, values: drawn(side, side, (x, y) => (1 - smoothstep(0.7, 1, Math.hypot(x - 0.5, y - 0.5) * 2)) * noise(x, y, 20)) };
+  return { width: side, values: drawn(side, side, (x, y) => (1 - smoothstep(0.7, 1, Math.hypot(x - 0.5, y - 0.5) * 2)) * grain(x, y, 20)) };
 }
 ```
 
@@ -36,12 +36,17 @@ one that is in `engine/brushes/` is taken.
 
 - **A tip** is read without mipmaps, so one more than twice as large as it is
   drawn sparkles: 64 to 128 texels suit most.
-- **A texture** repeats: use `noise` and `fractal`, whose edges meet. 256
+- **A texture** repeats: use `grain`, `noise` and `fractal`, whose edges meet. 256
   texels a side is enough for a grain. Every visitor to the editor loads
   every picture, so mind the size `make.mjs` prints.
 - Dabs of one stroke keep the strongest of what covers a pixel. A tip's own
   grain is therefore smeared out along the stroke: grain comes from the
   texture, which lies still under it.
+- **`isPaper: true`** in a brush's texture fixes it to the canvas. Dry media
+  and washes want it: without it each stroke starts on the same part of the
+  texture, and strokes side by side show bands.
+- **`wetEdge`** (0 to 100) darkens a stroke's rim. A tip whose own rim is soft
+  hides it: let the coverage fall within the outer tenth.
 
 ## A brush in Lopsy
 
