@@ -19,8 +19,6 @@ import {
   syncAdjustments,
   syncGroupAdjustments,
   syncMaskEditMode,
-  syncBrushTip,
-  syncBrushTexture,
   syncStampSourcePreview,
   syncTextLayers,
   syncPathTextLayers,
@@ -32,6 +30,7 @@ import {
 import { onFontFacesLoaded } from '../utils/font-face-readiness';
 import { onEngineFaceLoaded } from '../utils/engine-font-faces';
 import { renderOverlayFrame } from './rendering/render-overlay-frame';
+import { syncBrush } from './rendering/sync-brush';
 import { canvasPixelRatio, sizeCanvasToDisplay } from './rendering/display-pixel-ratio';
 import { getMarqueePreview } from '../tools/marquee/marquee-preview';
 import { stampPreviewDisc } from '../tools/common/stamp-source-preview';
@@ -260,8 +259,7 @@ function renderFrameGpu(
   syncAdjustments(engine, adjustments, adjustmentsEnabled);
   syncGroupAdjustments(engine, layers);
   syncMaskEditMode(engine, uiState.maskMode === 'layerMask', doc.activeLayerId);
-  syncBrushTip(engine, toolState.activeBrushTip, -toolState.settings.brush.angle * Math.PI / 180, toolState.settings.brush.hardness);
-  syncBrushTexture(engine, toolState.settings.brushTexture.data, toolState.settings.brushTexture.scale, toolState.settings.brushTexture.blendMode);
+  syncBrush(engine);
   const activeTool = uiState.activeTool;
   syncStampSourcePreview(engine, stampPreviewDisc({
     isStampTool: activeTool === 'stamp' || activeTool === 'healing',

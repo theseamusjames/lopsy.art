@@ -12,6 +12,13 @@ describe('brush-texture-settings clamps and defaults (#453)', () => {
       data: null,
       blendMode: 'multiply',
       scale: 100,
+      isPaper: false,
+      fill: 75,
+      softness: 12,
+      haze: 0,
+      buildUp: 0,
+      isRanked: true,
+      startsAnywhere: false,
     } satisfies BrushTextureSettings);
   });
 

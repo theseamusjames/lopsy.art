@@ -1,0 +1,60 @@
+{
+  "layout": [
+    [
+      380,
+      [
+        "strokes",
+        1.2
+      ],
+      [
+        "passes",
+        1
+      ]
+    ],
+    [
+      400,
+      [
+        "wash",
+        1
+      ],
+      [
+        "area",
+        1
+      ],
+      [
+        "painted",
+        1
+      ]
+    ],
+    [
+      400,
+      [
+        "speeds",
+        1
+      ],
+      [
+        "sizes",
+        0.9
+      ],
+      [
+        "handwriting",
+        1.1
+      ],
+      [
+        "wash",
+        0.95,
+        "toned"
+      ]
+    ]
+  ],
+  "width": 40,
+  "colors": [
+    "#e2622b",
+    "#2f7fa6"
+  ],
+  "sizes": {
+    "handwriting": 0.24,
+    "sizes": 0.6,
+    "speeds": 0.9
+  }
+}

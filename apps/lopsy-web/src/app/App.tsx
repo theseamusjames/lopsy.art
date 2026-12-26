@@ -166,7 +166,7 @@ export function App({ hasWebGL2 }: AppProps) {
   );
 
   // Canvas interaction (drawing tools)
-  const { handleToolDown, handleToolMove, handleToolUp, nudgeMove, nudgeSelection } = useCanvasInteraction(screenToCanvas, containerRef, screenToPixel);
+  const { handleToolDown, handleToolMove, handleToolUp, nudgeMove, nudgeSelection } = useCanvasInteraction(screenToCanvas, containerRef, screenToPixel, screenToDocument);
 
   // Pre-warm brush GPU resources on paint-tool activation so the first
   // stroke on a large canvas doesn't pay a visible allocation cost.

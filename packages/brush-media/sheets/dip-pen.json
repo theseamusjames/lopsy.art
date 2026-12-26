@@ -1,0 +1,57 @@
+{
+  "layout": [
+    [
+      400,
+      [
+        "copperplate",
+        1.2
+      ],
+      [
+        "strokes",
+        1
+      ]
+    ],
+    [
+      400,
+      [
+        "handwriting",
+        1.2
+      ],
+      [
+        "speeds",
+        0.8
+      ],
+      [
+        "sizes",
+        0.8
+      ]
+    ],
+    [
+      400,
+      [
+        "still-life",
+        1.1
+      ],
+      [
+        "hatching",
+        0.9
+      ],
+      [
+        "wash",
+        0.95
+      ],
+      [
+        "sphere",
+        0.8
+      ]
+    ]
+  ],
+  "width": 8,
+  "colors": [
+    "#0b0b10",
+    "#a5341c"
+  ],
+  "sizes": {
+    "handwriting": 0.85
+  }
+}

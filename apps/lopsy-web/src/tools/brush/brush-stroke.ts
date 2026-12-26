@@ -6,6 +6,8 @@ import { interpolatePointsWithScatter } from './brush';
 import type { SymmetryConfig } from '../symmetry';
 import { brushDabBatchSymmetric } from '../../app/interactions/symmetric-dabs';
 import type { BrushDabParams } from '../../app/interactions/symmetric-dabs';
+import { drawDabs } from '../../app/interactions/dab-stroke-drawing';
+import type { PenReading } from './pen-reading';
 import type { SubBrush } from '../../types/brush';
 
 interface BrushStrokeDeps {
@@ -13,6 +15,8 @@ interface BrushStrokeDeps {
   state: InteractionState;
   layerLocalPos: { x: number; y: number };
   sym: SymmetryConfig;
+  pen: PenReading | null;
+  time: number;
   interpolateWithSpacing: (from: { x: number; y: number }, to: { x: number; y: number }, spacing: number, remainder: number) => { points: Float64Array; remainder: number };
   emitFlatDabsWithFade: (engine: Engine, layerId: string, pts: Float64Array, size: number, hardness: number, r: number, g: number, b: number, a: number, opacity: number, fade: number, state: InteractionState, sym: SymmetryConfig, angle: number, aJ: number, oJ: number) => void;
   emitDabsWithFade: (engine: Engine, layerId: string, scatterPts: Array<{ x: number; y: number }>, from: { x: number; y: number }, size: number, hardness: number, r: number, g: number, b: number, a: number, opacity: number, fade: number, state: InteractionState, sym: SymmetryConfig, angle: number, aJ: number, oJ: number) => void;
@@ -24,6 +28,15 @@ interface BrushStrokeDeps {
 export function handleBrushStroke(deps: BrushStrokeDeps): void {
   const { engine, state, layerLocalPos, sym } = deps;
   if (!state.lastPoint || !state.layerId) return;
+
+  if (state.dabStroke) {
+    const color = state.strokeColor ?? useToolSettingsStore.getState().foregroundColor;
+    drawDabs(engine, state.layerId, state.dabStroke.add(layerLocalPos, deps.pen, deps.time), color, sym);
+    state.strokePoints?.push({ x: layerLocalPos.x, y: layerLocalPos.y });
+    state.lastPoint = layerLocalPos;
+    useEditorStore.getState().notifyRender();
+    return;
+  }
 
   const toolSettings = useToolSettingsStore.getState();
   const brush = toolSettings.settings.brush;

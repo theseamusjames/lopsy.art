@@ -18,9 +18,17 @@ interface BrushStrokePreviewProps {
   speedSize: number;
   speedSizeInvert: boolean;
   taper: number;
+  isTurnedByStroke: boolean;
+  /** Percent of the size a pen leaves at no pressure. */
+  lightestSize: number;
+  /** What of the pressure is felt: it to the power of a hundredth of this. */
+  pressureCurve: number;
   texture: BrushTextureData | null;
   textureBlendMode: BrushTextureBlendMode;
   textureScale: number;
+  textureFill: number;
+  textureSoftness: number;
+  textureHaze: number;
 }
 
 function cubicBezier(
@@ -131,13 +139,44 @@ function tiledTextureMask(
 // Mirrors the per-dab texture blend in include/brush_dab_footer.wgsl. The engine
 // MAX-blends dabs and every mode is monotonic in the dab alpha, so applying
 // the texture to the accumulated stroke gives the same result.
+interface HeightLook {
+  fill: number;
+  softness: number;
+  haze: number;
+}
+
+// Paint covers the texture from its peaks down: `height` in the same shader.
+function coveredHeight(stroke: OffscreenCanvas, mask: OffscreenCanvas, texture: BrushTextureData, { fill, softness, haze }: HeightLook): OffscreenCanvas {
+  const [canvas, ctx] = blankLike(stroke);
+  // Each height as the share of the texture below it (`height_ranks` in the engine).
+  const ranks = new Array<number>(256).fill(0);
+  for (const v of texture.data) ranks[v]! += 1 / texture.data.length;
+  ranks.reduce((below, share, v) => {
+    ranks[v] = below + share / 2;
+    return below + share;
+  }, 0);
+  const paint = stroke.getContext('2d')!.getImageData(0, 0, stroke.width, stroke.height);
+  const height = mask.getContext('2d')!.getImageData(0, 0, mask.width, mask.height).data;
+  for (let i = 3; i < paint.data.length; i += 4) {
+    const coverage = paint.data[i]! / 255;
+    const level = 1 + softness - (1 + 2 * softness) * coverage * fill;
+    const t = Math.max(0, Math.min(1, (ranks[height[i]!]! - level + softness) / (2 * softness)));
+    const grain = t * t * (3 - 2 * t);
+    paint.data[i] = Math.round((grain + (1 - grain) * haze * coverage) * 255);
+  }
+  ctx.putImageData(paint, 0, 0);
+  return canvas;
+}
+
 function applyPreviewTexture(
   stroke: OffscreenCanvas,
   texture: BrushTextureData,
   blendMode: BrushTextureBlendMode,
   placement: TexturePlacement,
+  height: HeightLook,
 ): OffscreenCanvas {
   const mask = tiledTextureMask(stroke, texture, placement);
+  if (blendMode === 'height') return coveredHeight(stroke, mask, texture, height);
   if (blendMode === 'multiply') return maskedBy(stroke, mask);
   if (blendMode === 'subtract') return maskedBy(stroke, invertAlpha(mask));
 
@@ -249,8 +288,12 @@ export function BrushStrokePreview(props: BrushStrokePreviewProps) {
         const speedT = Math.sin(t * Math.PI);
         const normalizedSpeed = speedT;
 
+        // A pen pressed lightly at both ends
+        const lightest = props.lightestSize / 100;
+        const pressed = lightest + (1 - lightest) * (0.12 + 0.88 * Math.max(0, speedT) ** 0.8) ** (props.pressureCurve / 100);
+
         // Speed-based size
-        let dabSize = previewSize;
+        let dabSize = lightest < 1 ? Math.max(1, previewSize * pressed) : previewSize;
         if (speedAmt > 0) {
           const scale = props.speedSizeInvert
             ? 1 + speedAmt * normalizedSpeed
@@ -304,6 +347,7 @@ export function BrushStrokePreview(props: BrushStrokePreviewProps) {
 
         // Angle jitter
         let dabAngle = (props.angle * Math.PI) / 180;
+        if (props.isTurnedByStroke) dabAngle += Math.atan2(dy, dx);
         if (angleJ > 0) {
           dabAngle += (rand() - 0.5) * 2 * angleJ * Math.PI;
         }
@@ -380,7 +424,7 @@ export function BrushStrokePreview(props: BrushStrokePreviewProps) {
           scale: (props.textureScale / 100) * dpr,
           originX: p0.x * dpr,
           originY: p0.y * dpr,
-        })
+        }, { fill: props.textureFill / 100, softness: props.textureSoftness / 100, haze: props.textureHaze / 100 })
       : strokeCanvas;
 
     // Composite the stroke canvas onto the preview at base opacity

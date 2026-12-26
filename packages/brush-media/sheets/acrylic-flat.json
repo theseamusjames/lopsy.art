@@ -1,0 +1,12 @@
+{
+  "layout": [
+    [320, ["strokes", 1.3], ["ten-alike", 0.9], ["start-turn-end", 0.65]],
+    [380, ["wash-in-strokes", 1.2], ["painted-in-strokes", 1], ["light-over-dark", 0.7]],
+    [280, ["until-empty", 1.1], ["long-fill", 0.75], ["dabs", 0.5], ["sizes", 1]],
+    [240, ["worked-together", 0.9], ["thin-edge", 0.9], ["wash-in-strokes", 0.9, "dark"]]
+  ],
+  "width": 58,
+  "colors": ["#1f6f8b", "#e0a21b", "#22303a", "#f3e6c4"],
+  "onToned": { "colors": ["#f0c23c", "#c8402f"] },
+  "sizes": { "sizes": 0.45, "strokes": 0.8, "until-empty": 0.42, "long-fill": 0.7, "worked-together": 0.6, "slab-and-edge": 0.7, "thin-edge": 0.6, "light-over-dark": 0.8 }
+}

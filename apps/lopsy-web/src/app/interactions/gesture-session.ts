@@ -10,6 +10,10 @@ import {
 import { flushLayerSync, resetTrackedState, syncDocumentSize, syncSelection } from '../../engine-wasm/engine-sync';
 import { smoothStroke, HOLD_TIMEOUT_MS } from '../../tools/smooth-line/smooth-line';
 import { brushDabBatchSymmetric } from './symmetric-dabs';
+import { drawDabs, finishDabStroke, symmetryOf } from './dab-stroke-drawing';
+import { syncBrushForStroke } from '../rendering/sync-brush';
+import { readPen } from '../../tools/brush/pen-reading';
+import type { PenFields } from '../../tools/brush/pen-reading';
 import { isSymmetryOn } from '../../tools/symmetry';
 import { forgetLayerAlphaSelection } from './layer-alpha-selection';
 import { useToolSettingsStore } from '../tool-settings-store';
@@ -66,7 +70,8 @@ import { refuseMaskEditSelectionMove } from './mask-edit-move-guard';
 
 import type { Point, Layer } from '../../types';
 
-export interface ToolEvent {
+/** A PointerEvent, or what stands for one. Its pen's fields are absent where nothing tells of a pen. */
+export interface ToolEvent extends PenFields {
   readonly clientX: number;
   readonly clientY: number;
   readonly button: number;
@@ -76,6 +81,8 @@ export interface ToolEvent {
   readonly ctrlKey: boolean;
   /** Click count (MouseEvent.detail); 2 for a double-click. */
   readonly detail?: number;
+  /** When the pointer was there, on `performance.now()`'s clock. */
+  readonly timeStamp?: number;
 }
 
 /** Maps a client point to the document; supplied by whoever drives the gesture. */
@@ -84,6 +91,10 @@ export interface GestureEnvironment {
   toCanvas(clientX: number, clientY: number): Point | null;
   /** Floored document pixel under the client point, or undefined when it cannot be measured. */
   toPixel(clientX: number, clientY: number): Point | undefined;
+  /** Unrounded document position under the client point, for a stroke with a smooth path. */
+  toExact?(clientX: number, clientY: number): Point | null;
+  /** Document pixels in one of the pointer's own, which is how finely it says where it is; absent when it is exact. */
+  pointerStep?(): number;
 }
 
 /** Where a stroke ended by hold-to-smooth may resume if the drag goes on. */
@@ -187,6 +198,11 @@ function toolCanvasPos(tool: string | null, canvasPos: Point, e: ToolEvent, env:
   return eraserDabCenter(useToolSettingsStore.getState().settings.eraser.size, canvasPos, pixel);
 }
 
+/** What a stroke of dabs that differ reads of an event. */
+function strokePoint(e: ToolEvent, env: GestureEnvironment): Pick<InteractionContext, 'pen' | 'time' | 'exactPos' | 'pointerStep'> {
+  return { pen: readPen(e), time: e.timeStamp, exactPos: env.toExact?.(e.clientX, e.clientY) ?? undefined, pointerStep: env.pointerStep?.() };
+}
+
 function buildContext(
   e: ToolEvent, canvasPos: Point, layerPos: Point, activeLayerId: string, activeLayer: Layer, env: GestureEnvironment,
 ): InteractionContext {
@@ -195,6 +211,7 @@ function buildContext(
     pixelPos: env.toPixel(e.clientX, e.clientY),
     shiftKey: e.shiftKey, altKey: e.altKey, metaKey: e.metaKey,
     clickDetail: e.detail,
+    ...strokePoint(e, env),
     clientX: e.clientX, clientY: e.clientY,
     activeLayerId, activeLayer,
     stateRef: session.stateRef, floatingSelectionRef: session.floatingSelectionRef, persistentTransformRef: session.persistentTransformRef,
@@ -278,6 +295,7 @@ export function gestureDown(e: ToolEvent, env: GestureEnvironment): void {
       syncDocumentSize(engine, currentState.document.width, currentState.document.height);
       flushLayerSync(currentState);
       syncSelection(engine, currentState.selection);
+      syncBrushForStroke(engine);
       // Dodge/Burn, Sponge, Clone Stamp and Healing push their own
       // correctly-labeled history entry from their own down-handler
       // (or, for a clone/healing source-set click, correctly push
@@ -394,6 +412,13 @@ export function gestureMove(e: ToolEvent, env: GestureEnvironment): void {
       altKey: e.altKey,
       metaKey: false,
       ctrlKey: false,
+      pointerType: e.pointerType,
+      pressure: e.pressure,
+      altitudeAngle: e.altitudeAngle,
+      azimuthAngle: e.azimuthAngle,
+      tiltX: e.tiltX,
+      tiltY: e.tiltY,
+      timeStamp: e.timeStamp,
     }, env);
     return;
   }
@@ -447,6 +472,7 @@ export function gestureMove(e: ToolEvent, env: GestureEnvironment): void {
     pixelPos: env.toPixel(e.clientX, e.clientY),
     shiftKey: e.shiftKey, altKey: e.altKey, metaKey: e.metaKey,
     clientX: e.clientX, clientY: e.clientY,
+    ...strokePoint(e, env),
     activeLayerId: state.layerId,
     activeLayer: useEditorStore.getState().document.layers.find((l) => l.id === state.layerId)!,
     stateRef: session.stateRef, floatingSelectionRef: session.floatingSelectionRef, persistentTransformRef: session.persistentTransformRef,
@@ -470,6 +496,7 @@ export function gestureMove(e: ToolEvent, env: GestureEnvironment): void {
     const strokePoints = state.strokePoints;
     const layerId = state.layerId;
     const symmetryCenter = state.symmetryCenter;
+    const dabStroke = state.dabStroke;
 
     const holdClientX = e.clientX;
     const holdClientY = e.clientY;
@@ -548,19 +575,15 @@ export function gestureMove(e: ToolEvent, env: GestureEnvironment): void {
         arr[i * 2] = result.sampledPoints[i]!.x;
         arr[i * 2 + 1] = result.sampledPoints[i]!.y;
       }
-      const { symmetryHorizontal, symmetryVertical, symmetryRadialSegments } = useToolSettingsStore.getState();
-      const hasCenter = Boolean(symmetryCenter);
-      const sym = {
-        horizontal: hasCenter && symmetryHorizontal,
-        vertical: hasCenter && symmetryVertical,
-        centerX: symmetryCenter?.x ?? 0,
-        centerY: symmetryCenter?.y ?? 0,
-        radialSegments: hasCenter ? symmetryRadialSegments : 0,
-      };
-      brushDabBatchSymmetric(eng, layerId, arr, sym, {
-        size, hardness, r, g, b, a: color.a, opacity,
-        flow: 1, sizeJitter: 0, angleJitter: 0, opacityJitter: 0,
-      });
+      const sym = symmetryOf(symmetryCenter);
+      if (dabStroke) {
+        drawDabs(eng, layerId, dabStroke.redrawnAlong(result.sampledPoints), color, sym);
+      } else {
+        brushDabBatchSymmetric(eng, layerId, arr, sym, {
+          size, hardness, r, g, b, a: color.a, opacity,
+          flow: 1, sizeJitter: 0, angleJitter: 0, opacityJitter: 0,
+        });
+      }
 
       endStroke(eng, layerId);
 
@@ -666,6 +689,7 @@ export function gestureUp(e: ToolEvent, env: GestureEnvironment): void {
   if (PAINT_TOOLS.has(state.tool) && state.layerId && !state.maskMode) {
     const engine = getEngine();
     if (engine && gestureUsedGpuStroke(state.gesture)) {
+      finishDabStroke(engine, state);
       endStroke(engine, state.layerId);
       clearJsPixelData(state.layerId);
       useEditorStore.getState().notifyRender();

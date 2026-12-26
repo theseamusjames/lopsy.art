@@ -86,6 +86,12 @@ export interface TrackedState {
   brushHasTexture: boolean;
   brushTextureScale: number;
   brushTextureBlendMode: BrushTextureBlendMode;
+  /** The settings of the blend `height`, joined. */
+  brushHeightBlend: string;
+  brushTipVariation: number;
+  brushMarks: string;
+  brushTextureIsPaper: boolean;
+  brushWetEdge: number;
   /** Reference equality on the active Curves object so we only re-upload
    *  the LUT texture when the user actually edited a control point. */
   curvesRef: unknown;
@@ -202,6 +208,11 @@ function createTrackedState(): TrackedState {
     brushHasTexture: false,
     brushTextureScale: 1,
     brushTextureBlendMode: 'multiply',
+    brushHeightBlend: '',
+    brushTipVariation: 0,
+    brushMarks: '0,0,0,0,0,0,0,0,0',
+    brushTextureIsPaper: false,
+    brushWetEdge: 0,
     curvesRef: null,
     curvesIdentity: null,
     levelsRef: null,

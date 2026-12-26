@@ -143,5 +143,43 @@ uniforms! {
         pub brush_texture_size: [f32; 2],
         pub stroke_origin: [f32; 2],
         pub texture_rotation: f32,
+        /// `HeightBlend`'s fill, softness, haze and build-up.
+        pub height: [f32; 4],
+        pub stroke_place: [f32; 2],
+        pub strength: f32,
+        /// `BrushDab`'s dryness, how far it has come, and its way.
+        pub dry: [f32; 4],
+        pub full_size: f32,
+        /// `BrushDab::lifts`.
+        pub lifts: f32,
+        /// `tip_warp`: which side is up (0 for the tip as it is), and how its hairs move.
+        pub tip_warp: [f32; 4],
+        /// `MarkStyle::dry_look`, and 1 where the texture is the paper's.
+        pub dry_look: [f32; 2],
+        pub is_fine: i32,
+        pub edge_variation: f32,
+        pub streakiness: f32,
+        /// Whether heights count as the picture has them.
+        pub has_own_heights: i32,
+        /// 1 for a dab's thickness instead of its colour, `MarkStyle::push`, and `BrushDab::lip`.
+        pub relief: [f32; 3],
+    }
+}
+
+uniforms! {
+    /// `brush/stroke_light.wgsl`
+    pub struct StrokeLightParams {
+        pub tex_size: [f32; 2],
+        pub relief: f32,
+        pub step: f32,
+    }
+}
+
+uniforms! {
+    /// `brush/wet_edge.wgsl`
+    pub struct WetEdgeParams {
+        pub tex_size: [f32; 2],
+        pub width: f32,
+        pub strength: f32,
     }
 }

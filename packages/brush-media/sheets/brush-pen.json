@@ -1,0 +1,75 @@
+{
+  "layout": [
+    [
+      390,
+      [
+        "strokes",
+        1.1
+      ],
+      [
+        "leaves",
+        1
+      ]
+    ],
+    [
+      230,
+      [
+        "until-empty",
+        1.6
+      ],
+      [
+        "ten-alike",
+        1
+      ]
+    ],
+    [
+      300,
+      [
+        "handwriting",
+        1.2
+      ],
+      [
+        "speeds",
+        0.9
+      ],
+      [
+        "sizes",
+        1
+      ]
+    ],
+    [
+      262,
+      [
+        "still-life",
+        1
+      ],
+      [
+        "hatching",
+        0.9
+      ],
+      [
+        "wash-in-strokes",
+        1.1
+      ],
+      [
+        "sphere",
+        0.7
+      ]
+    ]
+  ],
+  "width": 30,
+  "colors": [
+    "#0b0b0d",
+    "#b3261e"
+  ],
+  "sizes": {
+    "handwriting": 0.3,
+    "still-life": 0.24,
+    "sphere": 0.24,
+    "hatching": 0.36,
+    "wash-in-strokes": 0.5,
+    "speeds": 0.6,
+    "sizes": 0.45,
+    "ten-alike": 0.9
+  }
+}

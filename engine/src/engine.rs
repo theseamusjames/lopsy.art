@@ -188,6 +188,26 @@ pub struct BrushState {
     pub has_texture: bool,
     pub texture_scale: f32,
     pub texture_blend_mode: u32,
+    /// For a texture that is a height.
+    pub height_blend: crate::document::paint::brush_gpu::HeightBlend,
+    /// How differently each stroke has the tip, 0 (as it is) to 1.
+    pub tip_variation: f32,
+    pub marks: crate::document::paint::brush_gpu::MarkStyle,
+    /// Counts the strokes begun, so that each may differ. A host that draws
+    /// one again may put it back.
+    pub stroke_number: u32,
+    /// The brush's own opacity, which a dab's is of: what of it a light touch
+    /// takes off is coverage.
+    pub strength: f32,
+    /// The texture lies still under every stroke, as a paper's grain does,
+    /// instead of starting anew at each stroke's first dab.
+    pub is_texture_of_paper: bool,
+    /// How much darker than its middle a stroke's rim is, 0 to 1.
+    pub wet_edge: f32,
+    /// The last wash while it may be wet, and what the host says of the time.
+    pub wet_wash: Option<crate::document::paint::wash_gpu::WetWash>,
+    pub wash_clock: Option<crate::document::paint::wash_gpu::WashClock>,
+    pub stroke_finish: HashMap<String, crate::document::paint::stroke_finish_gpu::FinishingStroke>,
 }
 
 pub use crate::imaging::adjustments::ImageAdjustmentState;
@@ -559,6 +579,16 @@ impl EngineInner {
                 has_texture: false,
                 texture_scale: 1.0,
                 texture_blend_mode: 0,
+                height_blend: Default::default(),
+                tip_variation: 0.0,
+                marks: Default::default(),
+                stroke_number: 0,
+                strength: 1.0,
+                is_texture_of_paper: false,
+                wet_edge: 0.0,
+                wet_wash: None,
+                wash_clock: None,
+                stroke_finish: HashMap::new(),
             },
         })
     }
@@ -802,7 +832,9 @@ impl EngineInner {
             layer.width = new_w;
             layer.height = new_h;
         }
+        let content = self.layer_content_gen(layer_id);
         self.mark_layer_dirty(layer_id);
+        crate::document::paint::wash_gpu::same_content(self, layer_id, content);
         Ok(())
     }
 
@@ -864,6 +896,8 @@ impl EngineInner {
         for (_, tex) in self.brush.stroke_textures.drain() {
             self.texture_pool.release(tex);
         }
+        crate::document::paint::stroke_finish_gpu::forget_all(self);
+        crate::document::paint::wash_gpu::dry(self);
         self.brush.stroke_opacity.clear();
         if let Some(fbo) = self.brush.stroke_fbo.take() {
             self.fbo_pool.release(fbo);

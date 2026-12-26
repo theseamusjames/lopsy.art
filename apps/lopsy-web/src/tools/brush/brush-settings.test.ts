@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { DEFAULT_BRUSH_MARKS } from './brush-mark-settings';
 import { DEFAULT_BRUSH_SETTINGS, clampBrushSetting } from './brush-settings';
 
 describe('brush-settings (#453)', () => {
@@ -10,8 +11,15 @@ describe('brush-settings (#453)', () => {
       spacing: 0,
       scatter: 0,
       angle: 0,
+      isTurnedByStroke: false,
+      tipVariation: 0,
+      isSmooth: false,
       fade: 0,
       taper: 0,
+      dryOut: 0,
+      pooling: 0,
+      wetEdge: 0,
+      ...DEFAULT_BRUSH_MARKS,
     });
   });
 

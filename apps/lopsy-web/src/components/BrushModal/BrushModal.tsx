@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useDraggablePanel } from '../../app/hooks/useDraggablePanel';
 import { useToolSettingsStore, abrBrushToPreset } from '../../app/tool-settings-store';
 import { useUIStore } from '../../app/ui-store';
@@ -15,12 +15,14 @@ import { BrushStrokePreview } from './BrushStrokePreview';
 import { BrushExportModal } from './BrushExportModal';
 import styles from './BrushModal.module.css';
 
-type TabKey = 'shape' | 'dynamics' | 'texture' | 'presets' | 'sub-brushes';
+type TabKey = 'shape' | 'dynamics' | 'paint' | 'pen' | 'texture' | 'presets' | 'sub-brushes';
 
 const TABS: Array<{ key: TabKey; label: string }> = [
   { key: 'presets', label: 'Presets' },
   { key: 'shape', label: 'Shape' },
   { key: 'dynamics', label: 'Dynamics' },
+  { key: 'paint', label: 'Paint' },
+  { key: 'pen', label: 'Pen' },
   { key: 'texture', label: 'Texture' },
   { key: 'sub-brushes', label: 'Sub-Brushes' },
 ];
@@ -33,6 +35,11 @@ export function BrushModal() {
   const [activeTab, setActiveTab] = useState<TabKey>('presets');
   const [showExportModal, setShowExportModal] = useState(false);
   const { offset: dragOffset, dragProps: titleDragProps } = useDraggablePanel();
+
+  // Here a person first sees them; the grids show each as it is there.
+  useEffect(() => {
+    import('../../tools/brush/builtin-brushes').then((m) => m.loadMediaBrushes()).catch(() => {});
+  }, []);
 
   const presets = useToolSettingsStore((s) => s.presets);
   const activePresetId = useToolSettingsStore((s) => s.activePresetId);
@@ -49,6 +56,10 @@ export function BrushModal() {
   const brushSpacing = useToolSettingsStore((s) => s.settings.brush.spacing);
   const brushScatter = useToolSettingsStore((s) => s.settings.brush.scatter);
   const brushAngle = useToolSettingsStore((s) => s.settings.brush.angle);
+  const isSmooth = useToolSettingsStore((s) => s.settings.brush.isSmooth);
+  const tipVariation = useToolSettingsStore((s) => s.settings.brush.tipVariation);
+  const brush = useToolSettingsStore((s) => s.settings.brush);
+  const isTurnedByStroke = useToolSettingsStore((s) => s.settings.brush.isTurnedByStroke);
   const brushTaper = useToolSettingsStore((s) => s.settings.brush.taper);
   const activeBrushTip = useToolSettingsStore((s) => s.activeBrushTip);
 
@@ -75,9 +86,14 @@ export function BrushModal() {
   const setOpacityJitter = (v: number) => setBrushJitterSetting('opacity', v);
   const setBrushSpeedSetting = useToolSettingsStore((s) => s.setBrushSpeedSetting);
 
+  const pen = useToolSettingsStore((s) => s.settings.brushPen);
+  const setBrushPenSetting = useToolSettingsStore((s) => s.setBrushPenSetting);
+
   const textureData = useToolSettingsStore((s) => s.settings.brushTexture.data);
   const textureBlendMode = useToolSettingsStore((s) => s.settings.brushTexture.blendMode);
   const textureScale = useToolSettingsStore((s) => s.settings.brushTexture.scale);
+  const texture = useToolSettingsStore((s) => s.settings.brushTexture);
+  const isTextureOfPaper = useToolSettingsStore((s) => s.settings.brushTexture.isPaper);
   const textures = useToolSettingsStore((s) => s.brushTextures);
   const setBrushTextureSetting = useToolSettingsStore((s) => s.setBrushTextureSetting);
   const addBrushTexture = useToolSettingsStore((s) => s.addBrushTexture);
@@ -113,7 +129,7 @@ export function BrushModal() {
           try {
             const parsed = JSON.parse(reader.result as string) as { presets: unknown[] };
             if (Array.isArray(parsed.presets)) {
-              importPresetsFromFile(file, (p) => useToolSettingsStore.getState().addPresets(p));
+              importPresetsFromFile(file, addPresets, useToolSettingsStore.getState().brushTextures);
             }
           } catch { /* not valid JSON, ignore */ }
         };
@@ -123,7 +139,7 @@ export function BrushModal() {
       }
     };
     input.click();
-  }, []);
+  }, [addPresets]);
 
   const handleAbrFile = useCallback((file: File) => {
     const reader = new FileReader();
@@ -275,8 +291,50 @@ export function BrushModal() {
               <Slider label="Opacity" value={brushOpacity} min={1} max={100} onChange={setBrushOpacity} />
               <Slider label="Taper" value={brushTaper} min={0} max={taperMax} sliderMax={1000} onChange={setBrushTaper} suffix="px" />
             </div>
+            <div className={styles.speedToggleRow}>
+              <span className={styles.speedToggleLabel}>Path</span>
+              <div className={styles.speedToggleGroup} role="group" aria-label="Path">
+                {[false, true].map((isCurve) => (
+                  <button
+                    key={String(isCurve)}
+                    className={`${styles.speedToggle}${isSmooth === isCurve ? ` ${styles.speedToggleActive}` : ''}`}
+                    aria-pressed={isSmooth === isCurve}
+                    onClick={() => setBrushSetting('isSmooth', isCurve)}
+                  >
+                    {isCurve ? 'Smooth' : 'As drawn'}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className={styles.speedToggleRow}>
+              <span className={styles.speedToggleLabel}>Thin lines</span>
+              <div className={styles.speedToggleGroup} role="group" aria-label="Thin lines">
+                {[false, true].map((isOn) => (
+                  <button
+                    key={String(isOn)}
+                    className={`${styles.speedToggle}${brush.fineLines === isOn ? ` ${styles.speedToggleActive}` : ''}`}
+                    aria-pressed={brush.fineLines === isOn}
+                    onClick={() => setBrushSetting('fineLines', isOn)}
+                  >
+                    {isOn ? 'Fade' : 'Stay solid'}
+                  </button>
+                ))}
+              </div>
+            </div>
             <div className={styles.angleRow}>
               <AngleControl angle={brushAngle} onAngleChange={setBrushAngle} />
+              <div className={styles.speedToggleGroup} role="group" aria-label="Tip direction">
+                {[false, true].map((isTurned) => (
+                  <button
+                    key={String(isTurned)}
+                    className={`${styles.speedToggle}${isTurnedByStroke === isTurned ? ` ${styles.speedToggleActive}` : ''}`}
+                    aria-pressed={isTurnedByStroke === isTurned}
+                    onClick={() => setBrushSetting('isTurnedByStroke', isTurned)}
+                  >
+                    {isTurned ? 'Turns with the stroke' : 'Fixed'}
+                  </button>
+                ))}
+              </div>
               <BrushDabPreview
                 size={brushSize}
                 hardness={brushHardness}
@@ -295,6 +353,8 @@ export function BrushModal() {
             <Slider label="Hardness Jitter" value={hardnessJitter} min={0} max={100} onChange={setHardnessJitter} />
             <Slider label="Angle Jitter" value={angleJitter} min={0} max={100} onChange={setAngleJitter} />
             <Slider label="Opacity Jitter" value={opacityJitter} min={0} max={100} onChange={setOpacityJitter} />
+            <Slider label="Tip Variation" value={tipVariation} min={0} max={100} onChange={(v) => setBrushSetting('tipVariation', v)} />
+            <Slider label="Edge Variation" value={brush.edgeVariation} min={0} max={100} onChange={(v) => setBrushSetting('edgeVariation', v)} />
             <Slider label="Speed Size" value={speedSize} min={0} max={speedSizeInvert ? 300 : 100} onChange={(v) => setBrushSpeedSetting('size', v)} />
             <div className={styles.speedToggleRow}>
               <span className={styles.speedToggleLabel}>Faster is</span>
@@ -334,6 +394,96 @@ export function BrushModal() {
                 </button>
               </div>
             </div>
+          </div>
+        );
+      case 'paint':
+        return (
+          <div className={styles.sliderSection}>
+            <Slider label="Runs Dry" value={brush.dryOut} min={0} max={400} sliderMax={120} onChange={(v) => setBrushSetting('dryOut', v)} suffix="×" />
+            <Slider label="Dry Look" value={brush.dryLook} min={0} max={100} onChange={(v) => setBrushSetting('dryLook', v)} disabled={brush.dryOut === 0} />
+            <Slider label="Streaks" value={brush.streakiness} min={0} max={100} onChange={(v) => setBrushSetting('streakiness', v)} />
+            <Slider label="Pooling" value={brush.pooling} min={0} max={100} onChange={(v) => setBrushSetting('pooling', v)} />
+            <Slider label="Pooling at Lift" value={brush.liftPooling} min={0} max={100} onChange={(v) => setBrushSetting('liftPooling', v)} />
+            <Slider label="Wet Edges" value={brush.wetEdge} min={0} max={100} onChange={(v) => setBrushSetting('wetEdge', v)} />
+            <Slider label="Thickness" value={brush.body} min={0} max={100} onChange={(v) => setBrushSetting('body', v)} />
+            <Slider label="Pushed Aside" value={brush.push} min={0} max={100} onChange={(v) => setBrushSetting('push', v)} disabled={brush.body === 0} />
+            <div className={styles.speedToggleRow}>
+              <span className={styles.speedToggleLabel}>Wet strokes</span>
+              <div className={styles.speedToggleGroup} role="group" aria-label="Wet strokes">
+                {[false, true].map((isWash) => (
+                  <button
+                    key={String(isWash)}
+                    className={`${styles.speedToggle}${brush.isWash === isWash ? ` ${styles.speedToggleActive}` : ''}`}
+                    aria-pressed={brush.isWash === isWash}
+                    onClick={() => setBrushSetting('isWash', isWash)}
+                    title={isWash ? 'Strokes of one color laid within four seconds are one wash' : 'Every stroke darkens the ones under it'}
+                  >
+                    {isWash ? 'Merge' : 'Glaze'}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        );
+      case 'pen':
+        return (
+          <div className={styles.sliderSection}>
+            <p className={styles.penNote}>What is left when a pen presses lightly.</p>
+            <Slider label="Lightest Size" value={pen.lightestSize} min={0} max={100} onChange={(v) => setBrushPenSetting('lightestSize', v)} />
+            <Slider label="Lightest Opacity" value={pen.lightestOpacity} min={0} max={100} onChange={(v) => setBrushPenSetting('lightestOpacity', v)} />
+            <Slider label="Pressure Curve" value={pen.curve} min={20} max={300} onChange={(v) => setBrushPenSetting('curve', v)} />
+            <Slider label="Lying Down Size" value={pen.flatSize} min={100} max={500} onChange={(v) => setBrushPenSetting('flatSize', v)} />
+            <div className={styles.speedToggleRow}>
+              <span className={styles.speedToggleLabel}>Tip</span>
+              <div className={styles.speedToggleGroup} role="group" aria-label="Tip direction with a pen">
+                {[false, true].map((isTurned) => (
+                  <button
+                    key={String(isTurned)}
+                    className={`${styles.speedToggle}${pen.isTurnedByPen === isTurned ? ` ${styles.speedToggleActive}` : ''}`}
+                    aria-pressed={pen.isTurnedByPen === isTurned}
+                    onClick={() => setBrushPenSetting('isTurnedByPen', isTurned)}
+                  >
+                    {isTurned ? 'Turns with the pen' : 'Stays'}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className={styles.speedToggleRow}>
+              <span className={styles.speedToggleLabel}>Ends</span>
+              <div className={styles.speedToggleGroup} role="group" aria-label="Stroke ends with a pen">
+                {[false, true].map((isPointed) => (
+                  <button
+                    key={String(isPointed)}
+                    className={`${styles.speedToggle}${pen.isPointed === isPointed ? ` ${styles.speedToggleActive}` : ''}`}
+                    aria-pressed={pen.isPointed === isPointed}
+                    onClick={() => setBrushPenSetting('isPointed', isPointed)}
+                  >
+                    {isPointed ? 'Close to a point' : 'As pressed'}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <p className={styles.penNote}>What a mouse is taken to press with, as it cannot say.</p>
+            <Slider label="Mouse Pressure" value={pen.mousePressure} min={1} max={100} onChange={(v) => setBrushPenSetting('mousePressure', v)} />
+            <Slider label="Mouse Speed" value={pen.mouseSpeed} min={0} max={100} onChange={(v) => setBrushPenSetting('mouseSpeed', v)} />
+            <Slider label="Mouse Taper" value={pen.mouseTaper} min={0} max={100} onChange={(v) => setBrushPenSetting('mouseTaper', v)} />
+            <Slider label="Taper Length" value={pen.mouseTaperLength} min={20} max={400} onChange={(v) => setBrushPenSetting('mouseTaperLength', v)} />
+            <div className={styles.speedToggleRow}>
+              <span className={styles.speedToggleLabel}>Tip</span>
+              <div className={styles.speedToggleGroup} role="group" aria-label="Tip direction with a mouse">
+                {[false, true].map((isTurned) => (
+                  <button
+                    key={String(isTurned)}
+                    className={`${styles.speedToggle}${pen.mouseTurns === isTurned ? ` ${styles.speedToggleActive}` : ''}`}
+                    aria-pressed={pen.mouseTurns === isTurned}
+                    onClick={() => setBrushPenSetting('mouseTurns', isTurned)}
+                  >
+                    {isTurned ? 'Turns with the stroke' : 'Stays'}
+                  </button>
+                ))}
+              </div>
+            </div>
+            {pen.mouseTurns && <Slider label="Mouse Angle" value={pen.mouseAngle} min={0} max={360} onChange={(v) => setBrushPenSetting('mouseAngle', v)} suffix="°" />}
           </div>
         );
       case 'texture':
@@ -377,8 +527,43 @@ export function BrushModal() {
                   <option value="multiply">Multiply</option>
                   <option value="subtract">Subtract</option>
                   <option value="overlay">Overlay</option>
+                  <option value="height">Height</option>
                 </select>
+                {textureBlendMode === 'height' && (
+                  <>
+                    <Slider label="Fill" value={texture.fill} min={10} max={100} onChange={(v) => setBrushTextureSetting('fill', v)} />
+                    <Slider label="Softness" value={texture.softness} min={1} max={100} onChange={(v) => setBrushTextureSetting('softness', v)} />
+                    <Slider label="Haze" value={texture.haze} min={0} max={100} onChange={(v) => setBrushTextureSetting('haze', v)} />
+                  </>
+                )}
+                {(textureBlendMode === 'height' || textureBlendMode === 'overlay') && (
+                  <Slider label="Build-up" value={texture.buildUp} min={0} max={100} onChange={(v) => setBrushTextureSetting('buildUp', v)} />
+                )}
+                {textureBlendMode === 'height' && (
+                  <select
+                    className={styles.select}
+                    value={texture.isRanked ? 'ranked' : 'own'}
+                    onChange={(e) => setBrushTextureSetting('isRanked', e.target.value === 'ranked')}
+                    title="Texture heights"
+                  >
+                    <option value="ranked">Heights spread evenly</option>
+                    <option value="own">Heights as in the picture</option>
+                  </select>
+                )}
                 <Slider label="Scale" value={textureScale} min={10} max={300} onChange={(v) => setBrushTextureSetting('scale', v)} />
+                <select
+                  className={styles.select}
+                  value={isTextureOfPaper ? 'paper' : texture.startsAnywhere ? 'anywhere' : 'stroke'}
+                  onChange={(e) => {
+                    setBrushTextureSetting('isPaper', e.target.value === 'paper');
+                    setBrushTextureSetting('startsAnywhere', e.target.value === 'anywhere');
+                  }}
+                  title="Texture position"
+                >
+                  <option value="stroke">Starts with each stroke</option>
+                  <option value="anywhere">Starts anywhere with each stroke</option>
+                  <option value="paper">Fixed to the canvas</option>
+                </select>
               </>
             )}
           </div>
@@ -481,9 +666,15 @@ export function BrushModal() {
         speedSize={speedSize}
         speedSizeInvert={speedSizeInvert}
         taper={brushTaper}
+        isTurnedByStroke={isTurnedByStroke}
+        lightestSize={pen.lightestSize}
+        pressureCurve={pen.curve}
         texture={textureData}
         textureBlendMode={textureBlendMode}
         textureScale={textureScale}
+        textureFill={texture.fill}
+        textureSoftness={texture.softness}
+        textureHaze={texture.haze}
       />
       <div className={styles.footer}>
         <button className={styles.smallButton} onClick={() => setShowExportModal(true)}>Export</button>

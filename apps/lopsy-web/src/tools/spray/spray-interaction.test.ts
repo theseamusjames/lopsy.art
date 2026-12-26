@@ -4,6 +4,7 @@ const applyBrushDab = vi.fn();
 
 vi.mock('../../engine-wasm/wasm-bridge', () => ({
   applyBrushDab: (...args: unknown[]) => applyBrushDab(...args),
+  setBrushStrength: vi.fn(),
 }));
 
 let engine: { __engine: string } | null = { __engine: 'mock' };

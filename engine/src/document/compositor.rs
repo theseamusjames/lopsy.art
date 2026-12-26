@@ -310,8 +310,8 @@ pub fn composite(engine: &mut EngineInner) -> Result<(), String> {
         // of the layer. Without this, effects lag by one stroke because
         // endStroke is deferred until the next mousedown (shift-click
         // continuation).
-        let merged_handle: Option<TextureHandle> = engine.brush.stroke_textures.get(&layer_id)
-            .copied()
+        let live_stroke = crate::document::paint::stroke_finish_gpu::shown_stroke(engine, &layer_id);
+        let merged_handle: Option<TextureHandle> = live_stroke
             .and_then(|stroke_handle| render_layer_plus_stroke(engine, tex_handle, stroke_handle, tw, th));
         let effect_tex_handle = merged_handle.unwrap_or(tex_handle);
 
@@ -436,7 +436,7 @@ pub fn composite(engine: &mut EngineInner) -> Result<(), String> {
         // Skipped when we merged the stroke into effect_tex_handle above —
         // it's already in the composite source.
         if merged_handle.is_none() {
-            if let Some(&stroke_handle) = engine.brush.stroke_textures.get(&layer_id) {
+            if let Some(stroke_handle) = live_stroke {
                 let (sw, sh) = engine.texture_pool.get_size(stroke_handle).unwrap_or((1, 1));
                 let source = BlendSource {
                     opacity,

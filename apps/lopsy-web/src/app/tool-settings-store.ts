@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { BrushPreset } from '../types/brush';
+import type { BrushPreset, BrushTextureData } from '../types/brush';
 import type { ToolSettings } from './tool-settings-types';
 import { BUILTIN_PRESETS, BUILTIN_TEXTURES, createPresetId } from '../tools/brush/builtin-presets';
 import { colorEquals } from '../utils/color';
@@ -18,7 +18,7 @@ import { clampMagneticLassoSetting } from '../tools/magnetic-lasso/magnetic-lass
 import { clampTextSetting } from '../tools/text/text-settings';
 import { clampSpraySetting } from '../tools/spray/spray-settings';
 import { clampHealingSetting } from '../tools/healing/healing-settings';
-import { clampBrushTextureSetting } from '../tools/brush/brush-texture-settings';
+import { clampBrushTextureSetting, DEFAULT_BRUSH_TEXTURE_SETTINGS, DEFAULT_HEIGHT_SETTINGS, heightSettingsOf } from '../tools/brush/brush-texture-settings';
 import { clampDodgeSetting } from '../tools/dodge/dodge-settings';
 import { clampQuickSelectSetting } from '../tools/quick-select/quick-select-settings';
 import { clampShapeSetting } from '../tools/shape/shape-settings';
@@ -30,6 +30,8 @@ import {
 } from '../tools/gradient/gradient-settings';
 import { clampCropSetting } from '../tools/crop/crop-settings';
 import { clampBrushSetting } from '../tools/brush/brush-settings';
+import { brushMarksOf, brushMarksSaid } from '../tools/brush/brush-mark-settings';
+import { brushPenSettings, clampBrushPenSetting, isChangedByPen, isMousePressing } from '../tools/brush/brush-pen-settings';
 import { clampBrushSpeedSetting } from '../tools/brush/brush-speed-settings';
 import { clampBrushJitterSetting } from '../tools/brush/brush-jitter-settings';
 
@@ -54,6 +56,13 @@ function warnIfNormalisedOpacity(setter: string, value: number): void {
       `This setter expects percent (1–100). Did you mean ${Math.round(value * 100)}?`,
     );
   }
+}
+
+/** `textures` and those the presets bring that are not among them. */
+function withPresetTextures(textures: BrushTextureData[], presets: readonly BrushPreset[]): BrushTextureData[] {
+  const added = new Map(presets.flatMap((p) => (p.texture ? [[p.texture.data.id, p.texture.data] as const] : [])));
+  for (const { id } of textures) added.delete(id);
+  return added.size > 0 ? [...textures, ...added.values()] : textures;
 }
 
 export const useToolSettingsStore = create<ToolSettings>((set, get) => ({
@@ -108,6 +117,12 @@ export const useToolSettingsStore = create<ToolSettings>((set, get) => ({
     settings: {
       ...s.settings,
       brushJitter: { ...s.settings.brushJitter, [key]: clampBrushJitterSetting(key, value) },
+    },
+  })),
+  setBrushPenSetting: (key, value) => set((s) => ({
+    settings: {
+      ...s.settings,
+      brushPen: { ...s.settings.brushPen, [key]: clampBrushPenSetting(key, value) },
     },
   })),
   setBrushSpeedSetting: (key, value) => set((s) => ({
@@ -325,10 +340,14 @@ export const useToolSettingsStore = create<ToolSettings>((set, get) => ({
   })),
   clearSubBrushes: () => set({ activeSubBrushes: [] }),
   addPreset: (preset) => set((s) => ({ presets: [...s.presets, preset] })),
-  addPresets: (presets) => set((s) => ({ presets: [...s.presets, ...presets] })),
+  addPresets: (presets) => set((s) => ({
+    presets: [...s.presets, ...presets],
+    brushTextures: withPresetTextures(s.brushTextures, presets),
+  })),
   saveCurrentAsPreset: (name) => {
     const s = get();
     const b = s.settings.brush;
+    const texture = s.settings.brushTexture;
     const preset: BrushPreset = {
       id: createPresetId(),
       name,
@@ -338,6 +357,10 @@ export const useToolSettingsStore = create<ToolSettings>((set, get) => ({
       spacing: b.spacing,
       scatter: b.scatter,
       angle: b.angle,
+      isTurnedByStroke: b.isTurnedByStroke || undefined,
+      isSmooth: b.isSmooth || undefined,
+      tipVariation: b.tipVariation || undefined,
+      ...brushMarksSaid(b),
       opacity: b.opacity,
       flow: 100,
       isCustom: true,
@@ -350,7 +373,14 @@ export const useToolSettingsStore = create<ToolSettings>((set, get) => ({
       speedSensitivity: s.settings.brushSpeed.sensitivity,
       fade: b.fade,
       taper: b.taper,
+      wetEdge: b.wetEdge,
+      dryOut: b.dryOut || undefined,
+      pooling: b.pooling || undefined,
+      pen: isChangedByPen(s.settings.brushPen) || isMousePressing(s.settings.brushPen) ? s.settings.brushPen : undefined,
       subBrushes: s.activeSubBrushes.length > 0 ? s.activeSubBrushes : undefined,
+      texture: texture.data
+        ? { data: texture.data, blendMode: texture.blendMode, scale: texture.scale, isPaper: texture.isPaper, ...heightSettingsOf(texture), isRanked: texture.isRanked, startsAnywhere: texture.startsAnywhere }
+        : undefined,
     };
     set((state) => ({ presets: [...state.presets, preset], activePresetId: preset.id }));
   },
@@ -378,15 +408,34 @@ export const useToolSettingsStore = create<ToolSettings>((set, get) => ({
           spacing: preset.spacing,
           scatter: preset.scatter,
           angle: preset.angle,
+          isTurnedByStroke: preset.isTurnedByStroke ?? false,
+          isSmooth: preset.isSmooth ?? false,
+          tipVariation: preset.tipVariation ?? 0,
+          ...brushMarksOf(preset),
           fade: preset.fade ?? 0,
           taper: preset.taper ?? 0,
+          wetEdge: preset.wetEdge ?? 0,
+          dryOut: preset.dryOut ?? 0,
+          pooling: preset.pooling ?? 0,
         },
-        brushTexture: { data: null, blendMode: 'multiply', scale: 100 },
+        brushTexture: preset.texture
+          ? {
+              data: preset.texture.data,
+              blendMode: preset.texture.blendMode,
+              scale: clampBrushTextureSetting('scale', preset.texture.scale),
+              isPaper: preset.texture.isPaper ?? false,
+              ...DEFAULT_HEIGHT_SETTINGS,
+              ...heightSettingsOf(preset.texture),
+              isRanked: preset.texture.isRanked ?? true,
+              startsAnywhere: preset.texture.startsAnywhere ?? false,
+            }
+          : { ...DEFAULT_BRUSH_TEXTURE_SETTINGS },
         brushSpeed: {
           size: clampBrushSpeedSetting('size', preset.speedSize ?? 0),
           sizeInvert: preset.speedSizeInvert ?? false,
           sensitivity: clampBrushSpeedSetting('sensitivity', preset.speedSensitivity ?? 'med'),
         },
+        brushPen: brushPenSettings(preset.pen),
         brushJitter: {
           size: preset.sizeJitter ?? 0,
           hardness: preset.hardnessJitter ?? 0,
