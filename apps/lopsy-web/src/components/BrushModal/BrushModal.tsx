@@ -51,6 +51,7 @@ export function BrushModal() {
   const brushScatter = useToolSettingsStore((s) => s.settings.brush.scatter);
   const brushAngle = useToolSettingsStore((s) => s.settings.brush.angle);
   const isSmooth = useToolSettingsStore((s) => s.settings.brush.isSmooth);
+  const tipVariation = useToolSettingsStore((s) => s.settings.brush.tipVariation);
   const dryOut = useToolSettingsStore((s) => s.settings.brush.dryOut);
   const pooling = useToolSettingsStore((s) => s.settings.brush.pooling);
   const isTurnedByStroke = useToolSettingsStore((s) => s.settings.brush.isTurnedByStroke);
@@ -334,6 +335,7 @@ export function BrushModal() {
             <Slider label="Hardness Jitter" value={hardnessJitter} min={0} max={100} onChange={setHardnessJitter} />
             <Slider label="Angle Jitter" value={angleJitter} min={0} max={100} onChange={setAngleJitter} />
             <Slider label="Opacity Jitter" value={opacityJitter} min={0} max={100} onChange={setOpacityJitter} />
+            <Slider label="Tip Variation" value={tipVariation} min={0} max={100} onChange={(v) => setBrushSetting('tipVariation', v)} />
             <Slider label="Runs Dry" value={dryOut} min={0} max={400} sliderMax={120} onChange={(v) => setBrushSetting('dryOut', v)} suffix="×" />
             <Slider label="Pooling" value={pooling} min={0} max={100} onChange={(v) => setBrushSetting('pooling', v)} />
             <Slider label="Wet Edges" value={brushWetEdge} min={0} max={100} onChange={setBrushWetEdge} />

@@ -88,6 +88,7 @@ export interface TrackedState {
   brushTextureBlendMode: BrushTextureBlendMode;
   /** The settings of the blend `height`, joined. */
   brushHeightBlend: string;
+  brushTipVariation: number;
   brushTextureIsPaper: boolean;
   brushWetEdge: number;
   /** Reference equality on the active Curves object so we only re-upload
@@ -207,6 +208,7 @@ function createTrackedState(): TrackedState {
     brushTextureScale: 1,
     brushTextureBlendMode: 'multiply',
     brushHeightBlend: '',
+    brushTipVariation: 0,
     brushTextureIsPaper: false,
     brushWetEdge: 0,
     curvesRef: null,

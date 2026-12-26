@@ -86,6 +86,7 @@ vi.mock('./wasm-bridge', () => ({
   clearBrushTexture: vi.fn(),
   setBrushTextureState: vi.fn(),
   setBrushHeightBlend: vi.fn(),
+  setBrushTipVariation: vi.fn(),
   setBrushPaperState: vi.fn(),
   setTextLayerContent: vi.fn(),
   renderTextLayer: vi.fn(() => new Int32Array([100, 50, 0, 0])),

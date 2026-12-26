@@ -96,6 +96,7 @@ import {
   clearBrushTexture,
   setBrushTextureState,
   setBrushHeightBlend,
+  setBrushTipVariation,
   setBrushPaperState,
   setTextLayerContent,
   renderTextLayer,
@@ -993,6 +994,14 @@ export function syncBrushTexture(
     setBrushHeightBlend(engine, fill / 100, softness / 100, haze / 100, buildUp / 100);
     tracked.brushHeightBlend = heightKey;
   }
+}
+
+/** How differently strokes that begin from now on have the brush's tip. */
+export function syncBrushTipVariation(engine: Engine, percent: number): void {
+  const tracked = getTracked(engine);
+  if (tracked.brushTipVariation === percent) return;
+  setBrushTipVariation(engine, percent / 100);
+  tracked.brushTipVariation = percent;
 }
 
 /** What strokes that begin from now on do with their paper; `wetEdge` in percent. */

@@ -92,6 +92,12 @@ export interface BrushPreset {
   readonly isTurnedByStroke?: boolean;
   /** The path is a smooth curve through the pointer's exact positions, for a mouse too. */
   readonly isSmooth?: boolean;
+  /**
+   * Percent: how differently each stroke has the tip. It is turned over or not
+   * and its hairs are moved between its upper and lower side, so that strokes
+   * over each other do not lay their streaks in the same places.
+   */
+  readonly tipVariation?: number;
   readonly opacity: number;
   readonly flow: number;
   /** true for user-created or imported presets; false for built-in. */
