@@ -205,14 +205,37 @@ describe('DabStroke', () => {
     const dabs = [...held, ...stroke.finish()];
     const sizeAt = (x: number): number => dabs.find((d) => d.x >= x)!.size;
     expect(dabs[0]!.size).toBeCloseTo(1);
-    expect(sizeAt(12.5)).toBeCloseTo(5.5, 0);
+    // Most of the way in half the length, and no corner where it is full.
+    expect(sizeAt(12.5)).toBeCloseTo(8.7, 0);
     expect(sizeAt(100)).toBe(10);
-    expect(sizeAt(187.5)).toBeCloseTo(5.5, 0);
+    expect(sizeAt(187.5)).toBeCloseTo(7.7, 0);
+    const steps = dabs.slice(1).map((d, i) => (d.size - dabs[i]!.size) / (d.x - dabs[i]!.x));
+    steps.slice(1).forEach((s, i) => expect(Math.abs(s - steps[i]!)).toBeLessThan(0.15));
     expect(dabs.slice(-1)[0]!.x).toBeGreaterThan(198);
     expect(dabs.slice(-1)[0]!.size).toBeLessThan(1.5);
     expect(draw(brush, [[7, 7, null]])).toMatchObject([{ x: 7, y: 7, size: 10 }]);
     // A pen presses for itself.
     expect(draw(brush, [[0, 0, press(1)], [100, 0, press(1)]])[0]!.size).toBe(10);
+  });
+
+  it('closes a mouse stroke to a point if the brush is to, and a short one to a leaf', () => {
+    const pen = brushPenSettings({ lightestSize: 40, curve: 100, isPointed: true, mousePressure: 50, mouseTaper: 80, mouseTaperLength: 200 });
+    const drawn = (length: number, isPointed = true): Dab[] =>
+      draw({ size: 20, spacing: 3, pen: { ...pen, isPointed } }, Array.from({ length: 21 }, (_, i): Sample => [(length * i) / 20, 0, null]));
+    const widest = (dabs: Dab[]): number => Math.max(...dabs.map((d) => d.size));
+    const whole = drawn(200);
+    expect(whole[0]!.size).toBeLessThan(0.5);
+    expect(whole[whole.length - 1]!.size).toBeLessThan(1.5);
+    expect(widest(whole)).toBeCloseTo(14);
+    expect(drawn(200, false)[0]!.size).toBeGreaterThan(8);
+    // Shorter than both its ends: still wide, and pointed; longer is never thinner by much.
+    for (const length of [20, 40, 50, 60, 80]) {
+      const leaf = drawn(length);
+      expect(leaf[0]!.size).toBeLessThan(0.5);
+      expect(widest(leaf)).toBeGreaterThan(11.5);
+    }
+    // All but a tap is all but a whole mark.
+    expect(widest(drawn(1))).toBeGreaterThan(13);
   });
 
   it('says where a brush that runs dry lifts, and only then', () => {

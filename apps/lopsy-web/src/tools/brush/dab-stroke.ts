@@ -108,6 +108,18 @@ const PRESS_MS = 120;
  */
 const TAPER_LEAST = 4;
 const TAPER_MOST = 60;
+/** The curve is walked in as many pieces over that length, or its swell would be seen to be made of them. */
+const TAPER_PIECES = 12;
+/**
+ * A brush lands sooner than it lifts: over this share of that length. A mark shorter
+ * than the length lands and lifts over these shares of itself, and where the two
+ * meet, its fullest place is rounded by so much of them.
+ */
+const LANDS = 0.8;
+const LIFTS = 0.75;
+const ROUNDED = 0.5;
+/** A mark shorter than this share of the length is less and less tapered: a tap is a whole mark. */
+const TAP = 0.5;
 /** Dabs of a tip whose edge is under a pixel thick leave pixels bare between them when they are a pixel apart. */
 const LEAST_STEP = 0.5;
 /** The smallest a dab gets, in pixels, and that of a brush with fine lines. */
@@ -222,6 +234,23 @@ const GOING = 0.3;
 /** 0 for a pen held to write, 1 for one lying down. */
 function leaning(node: PenReading): number {
   return Math.max(0, Math.min(1, (Math.hypot(node.leanX, node.leanY) - LEAN_FROM) / (LEAN_TO - LEAN_FROM)));
+}
+
+/**
+ * How far a mouse's stroke is pressed in, 0 to 1, `at` so far along the `whole` of it
+ * (`Infinity` while nobody knows), if it tapers over `reach`; and how far its width
+ * has opened, for one that closes to a point over `closes` of that. Both swell and come
+ * to their full on a curve, without a corner.
+ */
+function pressedIn(at: number, whole: number, reach: number, closes: number): { press: number; open: number } {
+  const landing = LANDS * Math.min(reach, whole);
+  const [landed, held] = [at / landing, (whole - at) / Math.min(reach, LIFTS * whole)];
+  // What is painted before the end is known has not been rounded.
+  const rounded = Math.max(0, Math.min(ROUNDED, 1 - (whole - reach) / landing));
+  const near = Math.max(0, rounded - Math.abs(landed - held));
+  const t = Math.max(0, Math.min(1, Math.min(landed, held) - (near > 0 ? (near * near) / (4 * rounded) : 0)));
+  const swell = (u: number): number => mix(1, 1 - (1 - Math.min(1, u)) ** 2, Math.min(1, whole / (TAP * reach)));
+  return { press: swell(t), open: swell(t / closes) };
 }
 
 export class DabStroke {
@@ -353,7 +382,9 @@ export class DabStroke {
     dabs.push(...this.startWaiting());
     const newest = this.path[this.path.length - 1];
     if (this.settled && newest && this.settled !== newest) {
-      this.follow(this.settled, newest, dabs);
+      // In pieces if it tapers: its width goes by a curve.
+      if (this.isTapering) this.curve(this.settled, between(this.settled, newest, 0.5), newest, dabs);
+      else this.follow(this.settled, newest, dabs);
       this.settled = newest;
     }
     this.letGo(dabs, true);
@@ -490,7 +521,7 @@ export class DabStroke {
 
   private curve(from: Node, control: Node, to: Node, dabs: Dab[]): void {
     const length = distance(from, control) + distance(control, to);
-    const chords = Math.max(1, Math.min(256, Math.ceil(length / CHORD)));
+    const chords = Math.max(1, Math.min(256, Math.ceil(length / (this.isTapering ? Math.min(CHORD, this.taperReach() / TAPER_PIECES) : CHORD))));
     let start = from;
     for (let i = 1; i <= chords; i++) {
       const t = i / chords;
@@ -508,16 +539,27 @@ export class DabStroke {
     else this.trail.push({ node: to, at: last.at + distance(from, to) });
   }
 
+  /** Over how many pixels a mouse's stroke tapers. */
+  private taperReach(): number {
+    return Math.max(TAPER_LEAST, Math.min(TAPER_MOST, (this.brush.size * this.brush.pen.mouseTaperLength) / 100));
+  }
+
   /** Draw what a tapering path holds back but for the last of it, or that too, lifting off. */
   private letGo(dabs: Dab[], isEnd: boolean): void {
     const end = this.trail[this.trail.length - 1];
     if (!this.isTapering || !end) return;
-    const reach = Math.max(TAPER_LEAST, Math.min(TAPER_MOST, (this.brush.size * this.brush.pen.mouseTaperLength) / 100));
+    const reach = this.taperReach();
     // A click is a whole mark.
     const isClick = isEnd && end.at === 0;
     const pressed = ({ node, at }: { node: Node; at: number }): Node => {
-      const share = Math.min(1, at / reach, isEnd ? (end.at - at) / reach : 1);
-      return isClick ? node : { ...node, pressure: node.pressure * (1 - (this.brush.pen.mouseTaper / 100) * (1 - share)) };
+      if (isClick) return node;
+      const by = this.brush.pen.mouseTaper / 100;
+      const { press, open } = pressedIn(at, isEnd ? end.at : Infinity, reach, by);
+      const light = { ...node, pressure: node.pressure * (1 - by * (1 - press)) };
+      if (!this.brush.pen.isPointed) return light;
+      // Its width goes all the way to a point, whatever the lightest touch leaves.
+      const size = this.pressedSize(light);
+      return { ...light, down: size > 0 ? (open * this.pressedSize(node)) / size : 0 };
     };
     while (this.trail.length > 1 && (isEnd || end.at - this.trail[1]!.at >= reach)) {
       const from = this.trail.shift()!;
