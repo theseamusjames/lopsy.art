@@ -372,7 +372,7 @@ export const useToolSettingsStore = create<ToolSettings>((set, get) => ({
       pen: isChangedByPen(s.settings.brushPen) ? s.settings.brushPen : undefined,
       subBrushes: s.activeSubBrushes.length > 0 ? s.activeSubBrushes : undefined,
       texture: texture.data
-        ? { data: texture.data, blendMode: texture.blendMode, scale: texture.scale, isPaper: texture.isPaper }
+        ? { data: texture.data, blendMode: texture.blendMode, scale: texture.scale, isPaper: texture.isPaper, fill: texture.fill }
         : undefined,
     };
     set((state) => ({ presets: [...state.presets, preset], activePresetId: preset.id }));
@@ -411,6 +411,7 @@ export const useToolSettingsStore = create<ToolSettings>((set, get) => ({
               blendMode: preset.texture.blendMode,
               scale: clampBrushTextureSetting('scale', preset.texture.scale),
               isPaper: preset.texture.isPaper ?? false,
+              fill: clampBrushTextureSetting('fill', preset.texture.fill ?? DEFAULT_BRUSH_TEXTURE_SETTINGS.fill),
             }
           : { ...DEFAULT_BRUSH_TEXTURE_SETTINGS },
         brushSpeed: {

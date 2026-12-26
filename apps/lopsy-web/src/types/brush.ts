@@ -19,7 +19,12 @@ export interface BrushTextureData {
   readonly data: Uint8ClampedArray;
 }
 
-export type BrushTextureBlendMode = 'multiply' | 'subtract' | 'overlay';
+/**
+ * How a texture takes a dab's paint. The first three weaken it by the texture;
+ * for `height` the texture is the paper's height, covered from its peaks down
+ * as far as the brush is pressed, at the brush's own opacity.
+ */
+export type BrushTextureBlendMode = 'multiply' | 'subtract' | 'overlay' | 'height';
 
 /** Additional nozzle that fires alongside the primary brush at each dab position. */
 export interface SubBrush {
@@ -42,6 +47,8 @@ export interface BrushPresetTexture {
   readonly scale: number;
   /** It lies still under every stroke, as a paper's grain does. */
   readonly isPaper?: boolean;
+  /** For the blend `height`: percent of the height a full press reaches (10-100). */
+  readonly fill?: number;
 }
 
 /** What a pen does to a brush. What is left out it does not do; a mouse does none of it. */

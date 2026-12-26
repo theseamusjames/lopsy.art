@@ -23,6 +23,7 @@ interface BrushStrokePreviewProps {
   texture: BrushTextureData | null;
   textureBlendMode: BrushTextureBlendMode;
   textureScale: number;
+  textureFill: number;
 }
 
 function cubicBezier(
@@ -133,13 +134,30 @@ function tiledTextureMask(
 // Mirrors the per-dab texture blend in include/brush_dab_footer.wgsl. The engine
 // MAX-blends dabs and every mode is monotonic in the dab alpha, so applying
 // the texture to the accumulated stroke gives the same result.
+// Paint covers the texture from its peaks down: `height` in the same shader.
+function coveredHeight(stroke: OffscreenCanvas, mask: OffscreenCanvas, fill: number): OffscreenCanvas {
+  const [canvas, ctx] = blankLike(stroke);
+  const softness = 0.12;
+  const paint = stroke.getContext('2d')!.getImageData(0, 0, stroke.width, stroke.height);
+  const height = mask.getContext('2d')!.getImageData(0, 0, mask.width, mask.height).data;
+  for (let i = 3; i < paint.data.length; i += 4) {
+    const level = 1 + softness - (1 + 2 * softness) * (paint.data[i]! / 255) * fill;
+    const t = Math.max(0, Math.min(1, (height[i]! / 255 - level + softness) / (2 * softness)));
+    paint.data[i] = Math.round(t * t * (3 - 2 * t) * 255);
+  }
+  ctx.putImageData(paint, 0, 0);
+  return canvas;
+}
+
 function applyPreviewTexture(
   stroke: OffscreenCanvas,
   texture: BrushTextureData,
   blendMode: BrushTextureBlendMode,
   placement: TexturePlacement,
+  fill: number,
 ): OffscreenCanvas {
   const mask = tiledTextureMask(stroke, texture, placement);
+  if (blendMode === 'height') return coveredHeight(stroke, mask, fill);
   if (blendMode === 'multiply') return maskedBy(stroke, mask);
   if (blendMode === 'subtract') return maskedBy(stroke, invertAlpha(mask));
 
@@ -386,7 +404,7 @@ export function BrushStrokePreview(props: BrushStrokePreviewProps) {
           scale: (props.textureScale / 100) * dpr,
           originX: p0.x * dpr,
           originY: p0.y * dpr,
-        })
+        }, props.textureFill / 100)
       : strokeCanvas;
 
     // Composite the stroke canvas onto the preview at base opacity

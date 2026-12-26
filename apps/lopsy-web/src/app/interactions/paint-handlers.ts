@@ -21,6 +21,7 @@ import {
   paintMaskDab as gpuMaskDab,
   paintMaskDabBatch as gpuMaskDabBatch,
   drawMaskPencilLine as gpuMaskPencilLine,
+  setBrushStrength,
 } from '../../engine-wasm/wasm-bridge';
 import { uploadLayerMaskIfChanged } from '../../engine-wasm/engine-sync';
 import type { SymmetryConfig } from '../../tools/symmetry';
@@ -44,11 +45,13 @@ function emitSubBrushDabs(
   subBrushes: readonly SubBrush[],
   sym: SymmetryConfig,
 ): void {
+  const strength = useToolSettingsStore.getState().settings.brush.opacity / 100;
   for (let i = 0; i < subBrushes.length; i++) {
     const sub = subBrushes[i]!;
     swapBrushTip(engine, i, sub.tip, sub.angleOffset);
     const subSize = baseSize * sub.sizeRatio;
     const subOpacity = opacity * sub.opacityRatio;
+    setBrushStrength(engine, strength * sub.opacityRatio);
     const subHardness = sub.hardness / 100;
     const sJ = sub.sizeJitter / 100;
     const subAJ = sub.angleJitter / 100;
@@ -58,6 +61,7 @@ function emitSubBrushDabs(
       flow: 1, sizeJitter: sJ, angleJitter: subAJ, opacityJitter: subOJ,
     });
   }
+  setBrushStrength(engine, strength);
   restorePrimaryBrushTip(engine);
 }
 
@@ -348,6 +352,7 @@ export function handlePaintDown(
     const spacing = Math.max(1, baseSize * brushSpacing / 100);
     const pen = ctx.pen ?? null;
     const dabStroke = dabStrokeFor(pen);
+    setBrushStrength(engine, opacity);
 
     if (dabStroke) {
       state.dabStroke = dabStroke;

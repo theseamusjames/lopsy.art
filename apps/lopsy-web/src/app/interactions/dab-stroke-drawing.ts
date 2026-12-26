@@ -1,3 +1,4 @@
+import { setBrushStrength } from '../../engine-wasm/wasm-bridge';
 import type { Engine } from '../../engine-wasm/wasm-bridge';
 import type { SymmetryConfig } from '../../tools/symmetry';
 import type { Point } from '../../types';
@@ -32,8 +33,10 @@ export function drawDabs(engine: Engine, layerId: string, dabs: readonly Dab[], 
   });
   if (activeSubBrushes.length === 0) return;
   const toRadians = -Math.PI / 180;
+  const strength = settings.brush.opacity / 100;
   activeSubBrushes.forEach((sub, i) => {
     swapBrushTip(engine, i, sub.tip, sub.angleOffset);
+    setBrushStrength(engine, strength * sub.opacityRatio);
     // Turned as the brush's own tip is, but from an angle of its own.
     const turn = (sub.angleOffset - settings.brush.angle) * toRadians;
     const own = dabs.map((d) => ({
@@ -43,6 +46,7 @@ export function drawDabs(engine: Engine, layerId: string, dabs: readonly Dab[], 
       ...ink, sizeJitter: sub.sizeJitter / 100, angleJitter: sub.angleJitter / 100, opacityJitter: sub.opacityJitter / 100,
     });
   });
+  setBrushStrength(engine, strength);
   restorePrimaryBrushTip(engine);
 }
 

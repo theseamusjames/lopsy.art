@@ -262,7 +262,7 @@ function renderFrameGpu(
   syncGroupAdjustments(engine, layers);
   syncMaskEditMode(engine, uiState.maskMode === 'layerMask', doc.activeLayerId);
   syncBrushTip(engine, toolState.activeBrushTip, -toolState.settings.brush.angle * Math.PI / 180, toolState.settings.brush.hardness);
-  syncBrushTexture(engine, toolState.settings.brushTexture.data, toolState.settings.brushTexture.scale, toolState.settings.brushTexture.blendMode);
+  syncBrushTexture(engine, toolState.settings.brushTexture.data, toolState.settings.brushTexture.scale, toolState.settings.brushTexture.blendMode, toolState.settings.brushTexture.fill);
   const activeTool = uiState.activeTool;
   // The texture is every dab's, Spray's too; wet edges are the Brush's alone.
   syncBrushPaper(engine, toolState.settings.brushTexture.isPaper, activeTool === 'brush' ? toolState.settings.brush.wetEdge : 0);

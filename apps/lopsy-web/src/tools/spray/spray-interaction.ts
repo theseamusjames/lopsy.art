@@ -10,6 +10,7 @@ import {
   applyBrushDab as gpuBrushDab,
   paintMaskDab as gpuMaskDab,
   paintQuickMaskDab as gpuQuickMaskDab,
+  setBrushStrength,
 } from '../../engine-wasm/wasm-bridge';
 import type { Layer } from '../../types';
 import { generateSprayDots, sprayDabHardness } from './spray';
@@ -68,6 +69,7 @@ function emitSprayDabs(
   a: number,
   baseOpacity: number,
 ): void {
+  setBrushStrength(engine, baseOpacity);
   const dots = generateSprayDots(centerX, centerY, brushRadius, density, baseOpacity);
   for (const dot of dots) {
     if (target.kind === 'layerMask') {
