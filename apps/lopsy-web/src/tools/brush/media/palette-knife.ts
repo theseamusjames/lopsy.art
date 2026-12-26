@@ -7,13 +7,17 @@ const paletteKnife: MediaBrush = {
   tip: 'knife-edge',
   size: 80,
   hardness: 100,
-  spacing: 2,
+  spacing: 1.5,
   scatter: 0,
   angle: 329,
   opacity: 100,
   isSmooth: true,
-  pen: { lightestSize: 95, lightestOpacity: 55, isTurnedByPen: true },
-  texture: { picture: 'knife-skips', blendMode: 'height', fill: 100, softness: 6, buildUp: 0, scale: 120 },
+  dryOut: 16,
+  pen: {
+    lightestSize: 95, lightestOpacity: 85, isTurnedByPen: true,
+    mousePressure: 75, mouseSpeed: 20, mouseTaper: 10,
+  },
+  texture: { picture: 'paint-thickness', blendMode: 'overlay', scale: 300 },
 };
 
 export default paletteKnife;
