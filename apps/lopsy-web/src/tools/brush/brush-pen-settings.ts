@@ -23,6 +23,8 @@ export interface BrushPenSettings {
   mouseSpeed: number;
   /** Percent: how much its stroke is pressed in at the start and lifted off at the end. */
   mouseTaper: number;
+  /** Percent of the brush's size: over what length. The end trails the pointer by it until the button is up. */
+  mouseTaperLength: number;
 }
 
 export const DEFAULT_BRUSH_PEN_SETTINGS: BrushPenSettings = {
@@ -34,6 +36,7 @@ export const DEFAULT_BRUSH_PEN_SETTINGS: BrushPenSettings = {
   mousePressure: 100,
   mouseSpeed: 0,
   mouseTaper: 0,
+  mouseTaperLength: 150,
 };
 
 const RANGES = {
@@ -44,6 +47,7 @@ const RANGES = {
   mousePressure: [1, 100],
   mouseSpeed: [0, 100],
   mouseTaper: [0, 100],
+  mouseTaperLength: [20, 400],
 } as const;
 
 export function clampBrushPenSetting<K extends keyof BrushPenSettings>(key: K, value: BrushPenSettings[K]): BrushPenSettings[K] {
@@ -65,6 +69,7 @@ export function brushPenSettings(said: Partial<BrushPenSettings> | undefined): B
     mousePressure: clampBrushPenSetting('mousePressure', all.mousePressure),
     mouseSpeed: clampBrushPenSetting('mouseSpeed', all.mouseSpeed),
     mouseTaper: clampBrushPenSetting('mouseTaper', all.mouseTaper),
+    mouseTaperLength: clampBrushPenSetting('mouseTaperLength', all.mouseTaperLength),
   };
 }
 

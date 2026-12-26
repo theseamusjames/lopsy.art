@@ -82,6 +82,8 @@ export interface BrushPresetPen {
   readonly mouseSpeed?: number;
   /** Percent (0-100): how much a stroke is pressed in at its start and lifted off at its end. */
   readonly mouseTaper?: number;
+  /** Percent of the brush's size (20-400, 150 if left out): over what length. The end trails the pointer by it until the button is up. */
+  readonly mouseTaperLength?: number;
 }
 
 /** A saved brush preset with tip shape and stroke parameters. */
