@@ -1,23 +1,21 @@
-import { clamp, drawn, mix } from '../../picture.mjs';
+import { clamp, drawn } from '../../picture.mjs';
 
 /**
- * A pointed brush laid down, as a height: a flame, its point to the left where
- * the hairs end. Turned with the stroke, that trails: a stroke starts from a
- * point. All round it rises over the same narrow rim, so that every side of a
- * stroke is as crisp. Blend it by height with an even texture.
+ * A pointed brush laid down, as a height: drops within drops, from a hair at
+ * its belly to a long one whose hairs draw together behind. Blended by height
+ * with an even texture, how far it is pressed is how much of it marks: the edge
+ * is as crisp for a hair as for a full stroke. It turns with the stroke, its
+ * right side ahead; its length rounds a stroke's shoulders.
  */
 export default function inkBrushPoint() {
-  const side = 80;
-  // Discs along the middle, from the belly to the point: round shoulders.
-  const discs = Array.from({ length: 40 }, (_, i) => {
-    const t = i / 39;
-    return [mix(0.38, -0.78, t), 0.5 * (1 - t ** 1.7) + 0.06];
-  });
+  const side = 128;
+  const [ahead, behind, wide] = [0.52, 1.05, 0.42];
   const values = drawn(side, side, (px, py) => {
-    const [x, y] = [px * 2 - 1, py * 2 - 1];
-    let inside = -1;
-    for (const [cx, r] of discs) inside = Math.max(inside, r - Math.hypot(x - cx, y));
-    return clamp((inside * side) / 2 / 6);
+    const x = (px - 0.64) * 2;
+    // The point lies a little to one side.
+    const y = (py - 0.5) * 2 + (x < 0 ? 0.05 * x : 0);
+    const [length, bend] = x < 0 ? [behind, 1.55] : [ahead, 1.8];
+    return clamp(1 - ((Math.abs(x) / length) ** bend + (Math.abs(y) / wide) ** bend) ** (1 / bend));
   });
   return { width: side, values };
 }
