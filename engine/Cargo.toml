@@ -68,6 +68,11 @@ required-features = ["native"]
 name = "lens"
 required-features = ["native"]
 
+# Brush strokes: a paper's grain and wet edges, on a real GPU; see the file's header.
+[[test]]
+name = "brush"
+required-features = ["native"]
+
 # The texture pool's bound on free textures on a real GPU; see the file's header.
 [[test]]
 name = "texture_pool"
