@@ -16,7 +16,7 @@ use std::task::{Context, Poll, Waker};
 
 use lopsy_engine::commands::{layer, paint};
 use lopsy_engine::document::compositor;
-use lopsy_engine::document::paint::brush_gpu::HeightBlend;
+use lopsy_engine::document::paint::brush_gpu::{HeightBlend, MarkStyle};
 use lopsy_engine::engine::EngineInner;
 use lopsy_engine::gpu::context::GpuContext;
 use lopsy_engine::gpu::shader::ShaderPrograms;
@@ -329,7 +329,12 @@ fn strokes_elsewhere_and_strokes_of_its_own_colour_leave_a_colour_as_it_is() {
 /// A stroke to the right along the middle, as dry all the way as `dryness`,
 /// whose dabs differ in size by up to `jitter`.
 fn dry_stroke(dryness: f64, jitter: f64) -> Option<Vec<f32>> {
+    dry_stroke_of(MarkStyle::default(), dryness, jitter)
+}
+
+fn dry_stroke_of(marks: MarkStyle, dryness: f64, jitter: f64) -> Option<Vec<f32>> {
     let mut e = engine(0)?;
+    paint::set_brush_marks(&mut e, marks);
     paint::begin_stroke(&mut e, LAYER).unwrap();
     let dabs: Vec<f64> = (30..=170).flat_map(|x| numbers([f64::from(x), 60.0, 40.0 - jitter * f64::from(x % 5), 1.0, 0.8], 0.0, dryness)).collect();
     paint::apply_brush_dab_run(&mut e, LAYER, &dabs, [0.2, 0.4, 0.8, 1.0], 0.0, 0.0, 0.0);
@@ -361,6 +366,22 @@ fn a_drying_brush_leaves_gaps_along_its_way_not_a_paler_mark() {
         };
         assert!(unlike(0, 4) > unlike(4, 0) * 2.0, "across {} along {}", unlike(0, 4), unlike(4, 0));
     }
+}
+
+#[test]
+fn the_last_of_thick_paint_is_paler_finer_and_broken() {
+    let paint = MarkStyle { dry_look: 1.0 };
+    let Some(ink) = dry_stroke(0.6, 0.0) else { return };
+    let scratched = dry_stroke_of(paint, 0.6, 0.0).unwrap();
+    let inside: Vec<(i32, i32)> = (45..75).flat_map(|y| (60..140).map(move |x| (x, y))).collect();
+    let strongest = |p: &[f32]| inside.iter().map(|(x, y)| alpha(p, *x, *y)).fold(0.0, f32::max);
+    assert!(strongest(&ink) > 0.75 && (0.4..0.6).contains(&strongest(&scratched)), "{} {}", strongest(&ink), strongest(&scratched));
+    // How often a line along the stroke starts anew, for the same paint in all.
+    let starts = |p: &[f32]| inside.iter().filter(|(x, y)| alpha(p, *x, *y) < 0.1 && alpha(p, x + 1, *y) >= 0.1).count();
+    assert!(starts(&scratched) > starts(&ink) * 3, "{} {}", starts(&ink), starts(&scratched));
+    // Nothing of it shows before the paint runs out.
+    assert_eq!(dry_stroke(0.0, 0.0), dry_stroke_of(paint, 0.0, 0.0));
+    assert_eq!(MarkStyle::from_numbers(&[f32::NAN]), MarkStyle::default());
 }
 
 #[test]

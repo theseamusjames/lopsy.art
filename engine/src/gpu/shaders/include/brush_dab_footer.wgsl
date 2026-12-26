@@ -45,11 +45,17 @@ const DRY_TOUCH: f32 = 0.06;
 // or dabs over each other would fill each other's gaps. For the same reason a dry
 // hair marks only where it touches, in a strip across the tip: in a turn, or where
 // the stroke narrows, the hairs of the dabs before and after lie elsewhere.
+//
+// `u_dryLook.x` is how the last of it looks: at 0 ink, whose tracks stay whole
+// and as strong; at 1 thick paint, dragged into fine scratches that the paper
+// breaks up and that pale. How pale follows from the dryness alone, or the
+// strongest of the dabs over each other would undo it.
 fn stillMarks(fragPos: vec2<f32>, paper: f32) -> f32 {
+    let look = params.u_dryLook.x;
     let way = params.u_dry.zw;
     let offset = params.u_dabTransform * (fragPos - params.u_center);
-    let along = (params.u_dry.y + dot(offset, way)) / params.u_fullSize * 0.25;
-    let hairs = clamp(params.u_fullSize / 3.2, 5.0, 48.0);
+    let along = (params.u_dry.y + dot(offset, way)) / params.u_fullSize * 0.25 * (1.0 + 3.0 * look);
+    let hairs = clamp(params.u_fullSize / 3.2, 5.0, 48.0) * (1.0 + look);
     let level = mix(-DRY_SOFTNESS - DRY_SIDES, 1.0 + DRY_SOFTNESS, params.u_dry.x);
     // Three places across a texel, for a track's edge without steps.
     var marks = 0.0;
@@ -57,12 +63,12 @@ fn stillMarks(fragPos: vec2<f32>, paper: f32) -> f32 {
         let across = (dot(offset, vec2<f32>(-way.y, way.x)) + f32(i) * 0.34) / params.u_size;
         let own = latticeNoise(vec2<f32>(across * hairs, 0.0) + params.u_strokePlace * 61.0);
         let faltering = latticeNoise(vec2<f32>(across * hairs, along) + params.u_strokePlace.yx * 83.0);
-        let holds = metHeight(metHeight(own, faltering, 0.35), paper, 0.12) - DRY_SIDES * min(4.0 * across * across, 1.0);
+        let holds = metHeight(metHeight(own, faltering, 0.35), paper, 0.12 + 0.38 * look) - DRY_SIDES * min(4.0 * across * across, 1.0);
         marks += smoothstep(level - DRY_SOFTNESS, level + DRY_SOFTNESS, holds);
     }
     let ahead = abs(dot(offset, way));
     let touch = max(mix(0.75, DRY_TOUCH, smoothstep(0.0, 0.15, params.u_dry.x)) * params.u_size, 1.5);
-    return marks / 3.0 * (1.0 - smoothstep(touch - 1.0, touch, ahead));
+    return marks / 3.0 * (1.0 - 0.6 * look * params.u_dry.x) * (1.0 - smoothstep(touch - 1.0, touch, ahead));
 }
 
 @fragment
@@ -115,8 +121,9 @@ fn fs_main(@location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {
     }
 
     if (params.u_dry.x > 0.0) {
-        // Without a texture the paper is a fine grain that lies still.
-        if (paper < 0.0) { paper = latticeNoise((fragPos + params.u_layerOffset) / 2.3); }
+        // Without a texture the paper is a fine grain that lies still; so it is for
+        // scratches, where the texture is not the paper's.
+        if (paper < 0.0 || params.u_dryLook.x > params.u_dryLook.y) { paper = latticeNoise((fragPos + params.u_layerOffset) / 2.3); }
         result *= stillMarks(fragPos, paper);
     }
 

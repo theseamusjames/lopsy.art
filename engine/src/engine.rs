@@ -192,6 +192,7 @@ pub struct BrushState {
     pub height_blend: crate::document::paint::brush_gpu::HeightBlend,
     /// How differently each stroke has the tip, 0 (as it is) to 1.
     pub tip_variation: f32,
+    pub marks: crate::document::paint::brush_gpu::MarkStyle,
     /// Counts the strokes begun, so that each may differ. A host that draws
     /// one again may put it back.
     pub stroke_number: u32,
@@ -577,6 +578,7 @@ impl EngineInner {
                 texture_blend_mode: 0,
                 height_blend: Default::default(),
                 tip_variation: 0.0,
+                marks: Default::default(),
                 stroke_number: 0,
                 strength: 1.0,
                 is_texture_of_paper: false,

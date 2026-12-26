@@ -152,6 +152,8 @@ uniforms! {
         pub full_size: f32,
         /// `tip_warp`: which side is up (0 for the tip as it is), and how its hairs move.
         pub tip_warp: [f32; 4],
+        /// `MarkStyle::dry_look`, and 1 where the texture is the paper's.
+        pub dry_look: [f32; 2],
     }
 }
 

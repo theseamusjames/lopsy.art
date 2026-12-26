@@ -291,6 +291,7 @@ fn draw_dabs(
         dry: first.dry(),
         full_size: first.full_size.max(1.0),
         tip_warp: tip_warp(engine.brush.tip_variation, engine.brush.stroke_number),
+        dry_look: [engine.brush.marks.dry_look, f32::from(use_brush_texture && engine.brush.is_texture_of_paper)],
     };
     let mut pass = engine.pass(shader, base);
     if let Some(mask) = live_texture(engine, engine.selection_mask_texture) {
@@ -368,6 +369,24 @@ impl HeightBlend {
             within(self.haze, 0.0, 1.0, usual.haze),
             within(self.build_up, 0.0, 1.0, usual.build_up),
         ]
+    }
+}
+
+/// How a brush marks, beyond its tip, its texture and its dabs. All of it is off
+/// by default, and then a stroke is what it is without any.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct MarkStyle {
+    /// How the last of the paint looks, 0 to 1: 0 is ink, whose tracks stay
+    /// whole and strong; 1 thick paint, in fine, broken, paler scratches.
+    pub dry_look: f32,
+}
+
+impl MarkStyle {
+    /// From what a host sends: its numbers in the order of the fields. Those it
+    /// leaves out, or that make no sense, are off.
+    pub fn from_numbers(numbers: &[f32]) -> Self {
+        let share = |i: usize| numbers.get(i).copied().filter(|v| v.is_finite()).unwrap_or(0.0).clamp(0.0, 1.0);
+        MarkStyle { dry_look: share(0) }
     }
 }
 
