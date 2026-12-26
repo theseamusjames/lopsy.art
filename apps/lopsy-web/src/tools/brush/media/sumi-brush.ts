@@ -5,21 +5,22 @@ const sumiBrush: MediaBrush = {
   order: 5,
   name: 'Sumi Brush',
   tip: 'ink-sumi-belly',
-  size: 56,
+  size: 92,
   hardness: 100,
-  spacing: 2,
+  spacing: 1,
   scatter: 0,
   angle: 0,
   opacity: 100,
   isSmooth: true,
   isTurnedByStroke: true,
-  sizeJitter: 12,
+  tipVariation: 100,
+  sizeJitter: 20,
   speedSize: 60,
   speedSensitivity: 'low',
-  dryOut: 15,
-  pen: { lightestSize: 3, curve: 90 },
-  // The paper only roughens the edge, and breaks up the streaks of a brush that runs dry.
-  texture: { picture: 'ink-soft-paper', blendMode: 'height', fill: 100, softness: 30, scale: 80 },
+  dryOut: 6.5,
+  pen: { lightestSize: 45, lightestOpacity: 55, curve: 80 },
+  // The tip is a height, and the texture even: how far the pen is pressed is how much of it marks.
+  texture: { picture: 'ink-even', blendMode: 'height', fill: 100, softness: 4.5, scale: 100 },
 };
 
 export default sumiBrush;
