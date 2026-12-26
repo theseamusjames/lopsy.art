@@ -7,4 +7,9 @@ fn computeDab(fragPos: vec2<f32>, center: vec2<f32>, jSize: f32, jOpacity: f32, 
     return vec4<f32>(params.u_brushColor.rgb * a, a);
 }
 
+// What the tip marks at one place, for the footer.
+fn tapAt(fragPos: vec2<f32>, center: vec2<f32>, jSize: f32, jAngle: f32) -> f32 {
+    return tipAt(fragPos, center, jSize, jAngle);
+}
+
 //#include brush_dab_footer

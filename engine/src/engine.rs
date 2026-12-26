@@ -185,8 +185,6 @@ pub struct BrushState {
     pub texture: Option<TextureHandle>,
     pub texture_width: u32,
     pub texture_height: u32,
-    /// Of its brightness, 0 to 1.
-    pub texture_mean: f32,
     pub has_texture: bool,
     pub texture_scale: f32,
     pub texture_blend_mode: u32,
@@ -578,7 +576,6 @@ impl EngineInner {
                 texture: None,
                 texture_width: 0,
                 texture_height: 0,
-                texture_mean: 0.5,
                 has_texture: false,
                 texture_scale: 1.0,
                 texture_blend_mode: 0,

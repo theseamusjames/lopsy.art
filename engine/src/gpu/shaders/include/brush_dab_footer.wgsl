@@ -20,13 +20,13 @@ fn metHeight(own: f32, other: f32, share: f32) -> f32 {
     return (sum - less * 0.5) / (1.0 - less);
 }
 
-// The same for heights as the picture has them, which are not spread evenly: a
-// mean of two places has less contrast than either, and gets it back about
-// `u_grain.y`, the picture's own mean.
-fn metGrain(own: f32, other: f32, share: f32) -> f32 {
+// The same for heights as the picture has them, which are not spread evenly, and
+// of which a mean would have less contrast and be paler or darker once a brush
+// bends it: here and there, in specks, a stroke finds the other place's instead.
+fn metGrain(fragPos: vec2<f32>, own: f32, other: f32, share: f32) -> f32 {
     if (share <= 0.0) { return own; }
-    let less = 1.0 - share;
-    return clamp(params.u_grain.y + (mix(own, other, share) - params.u_grain.y) / sqrt(share * share + less * less), 0.0, 1.0);
+    let speck = latticeNoise((fragPos + params.u_layerOffset) / 2.6 + params.u_strokePlace * 97.0);
+    return mix(other, own, smoothstep(share - 0.1, share + 0.1, speck));
 }
 
 fn latticeNoise(at: vec2<f32>) -> f32 {
@@ -155,8 +155,20 @@ fn fs_main(@location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {
             let level = mix(1.0 + softness, -softness, coverage * params.u_height.x);
             let elsewhere = textureSampleLevel(u_brushTexture, u_brushTexture_sampler, fract(texUV + params.u_strokePlace), 0.0);
             var height = metHeight(texel.g, elsewhere.g, params.u_height.w * MOST_ELSEWHERE);
-            if (params.u_grain.x > 0.0) { height = metGrain(texVal, elsewhere.r, params.u_height.w * MOST_ELSEWHERE); }
-            let grain = smoothstep(level - softness, level + softness, height);
+            if (params.u_hasOwnHeights == 1) { height = metGrain(fragPos, texVal, elsewhere.r, params.u_height.w * MOST_ELSEWHERE); }
+            var grain = smoothstep(level - softness, level + softness, height);
+            if (params.u_isFine == 1 && jSize < FINE_TIP) {
+                // Cut by the height at each of the places in the pixel, whose mean is
+                // taken after: the other way about an edge would be sharp again.
+                let pressed = jOpacity * params.u_flow / max(params.u_strength, 0.001);
+                grain = 0.0;
+                for (var i = 0; i < 16; i++) {
+                    let reach = clamp(tapAt(fragPos + tapPlace(i), params.u_center, jSize, jAngle) * pressed, 0.0, 1.0);
+                    let cut = mix(1.0 + softness, -softness, reach * params.u_height.x);
+                    grain += smoothstep(cut - softness, cut + softness, height) / 16.0;
+                }
+                grain = min(grain / clamp(jSize, 0.25, 1.0), 1.0);
+            }
             // Haze lies in the pits too, as dust does.
             let m = params.u_strength * mix(grain, 1.0, params.u_height.z * coverage);
             result = vec4<f32>(result.rgb * (m / max(result.a, 0.001)), m);
@@ -164,7 +176,7 @@ fn fs_main(@location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {
             var grain = texVal;
             if (params.u_height.w > 0.0) {
                 let elsewhere = textureSampleLevel(u_brushTexture, u_brushTexture_sampler, fract(texUV + params.u_strokePlace), 0.0).r;
-                grain = metGrain(texVal, elsewhere, params.u_height.w * MOST_ELSEWHERE);
+                grain = metGrain(fragPos, texVal, elsewhere, params.u_height.w * MOST_ELSEWHERE);
             }
             var m = 1.0 - 2.0 * (1.0 - result.a) * (1.0 - grain);
             if (result.a < 0.5) { m = 2.0 * result.a * grain; }
@@ -181,7 +193,13 @@ fn fs_main(@location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {
 
     if (params.u_relief.x > 0.0) { return vec4<f32>(0.5 * thickness(fragPos, result.a)); }
 
-    if (params.u_streakiness > 0.0) { result *= mix(1.0, hairLoad(fragPos), params.u_streakiness); }
+    if (params.u_streakiness > 0.0) {
+        // Most hairs are well loaded and a few bare. What those lack the others have
+        // more, as far as a stroke can be darker, so that it stays as dark.
+        let bare = pow(1.0 - hairLoad(fragPos), 2.5);
+        let load = (1.0 - params.u_streakiness * bare) / (1.0 - params.u_streakiness * 0.29);
+        result *= min(load, 1.0 / max(result.a, 0.001));
+    }
 
     if (params.u_hasSelection == 1) {
         let docPos = fragPos + params.u_layerOffset;
