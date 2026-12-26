@@ -3,6 +3,7 @@ import { MEDIA_BRUSHES, MEDIA_FAMILIES, MEDIA_TEXTURE_URLS, MEDIA_TIP_URLS, medi
 import { BUILTIN_PRESETS, BUILTIN_TEXTURES } from './builtin-presets';
 import { clampBrushSetting } from './brush-settings';
 import { clampBrushJitterSetting } from './brush-jitter-settings';
+import { brushPenSettings } from './brush-pen-settings';
 import { clampBrushSpeedSetting } from './brush-speed-settings';
 import { clampBrushTextureSetting } from './brush-texture-settings';
 
@@ -48,6 +49,7 @@ describe('built-in media brushes', () => {
     }
     expect(clampBrushSpeedSetting('size', b.speedSize ?? 0)).toBe(b.speedSize ?? 0);
     if (!b.speedSizeInvert) expect(b.speedSize ?? 0).toBeLessThanOrEqual(100);
+    if (b.pen) expect(brushPenSettings(b.pen)).toMatchObject(b.pen);
     if (b.texture) expect(clampBrushTextureSetting('scale', b.texture.scale)).toBe(b.texture.scale);
     const { tips, textures } = picturesOf(b);
     for (const tip of tips) expect([...MEDIA_TIP_URLS.keys()]).toContain(tip);

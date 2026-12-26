@@ -40,6 +40,8 @@ import type { BrushSettings } from '../tools/brush/brush-settings';
 import { DEFAULT_BRUSH_SETTINGS } from '../tools/brush/brush-settings';
 import type { BrushSpeedSettings } from '../tools/brush/brush-speed-settings';
 import { DEFAULT_BRUSH_SPEED_SETTINGS } from '../tools/brush/brush-speed-settings';
+import type { BrushPenSettings } from '../tools/brush/brush-pen-settings';
+import { DEFAULT_BRUSH_PEN_SETTINGS } from '../tools/brush/brush-pen-settings';
 import type { BrushJitterSettings } from '../tools/brush/brush-jitter-settings';
 import { DEFAULT_BRUSH_JITTER_SETTINGS } from '../tools/brush/brush-jitter-settings';
 
@@ -75,6 +77,7 @@ export interface ToolSettingsSlices {
   brush: BrushSettings;
   brushSpeed: BrushSpeedSettings;
   brushJitter: BrushJitterSettings;
+  brushPen: BrushPenSettings;
 }
 
 export const DEFAULT_TOOL_SETTINGS_SLICES: ToolSettingsSlices = {
@@ -100,4 +103,5 @@ export const DEFAULT_TOOL_SETTINGS_SLICES: ToolSettingsSlices = {
   brush: DEFAULT_BRUSH_SETTINGS,
   brushSpeed: DEFAULT_BRUSH_SPEED_SETTINGS,
   brushJitter: DEFAULT_BRUSH_JITTER_SETTINGS,
+  brushPen: DEFAULT_BRUSH_PEN_SETTINGS,
 };

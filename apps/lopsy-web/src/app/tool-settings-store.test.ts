@@ -1171,7 +1171,7 @@ describe('per-tool slice: brushTexture (#453)', () => {
     const tex = { id: 'texture-of-preset', name: 'Paper', width: 1, height: 1, data: new Uint8ClampedArray([9]) };
     const store = useToolSettingsStore.getState();
     const first = store.presets[0]!;
-    store.addPresets([{ ...first, id: 'textured', wetEdge: 40, texture: { data: tex, blendMode: 'overlay', scale: 150, isPaper: true } }]);
+    store.addPresets([{ ...first, id: 'textured', wetEdge: 40, pen: { lightestSize: 20 }, texture: { data: tex, blendMode: 'overlay', scale: 150, isPaper: true } }]);
     expect(useToolSettingsStore.getState().brushTextures).toContain(tex);
     store.setActivePreset('textured');
     expect(useToolSettingsStore.getState().settings.brushTexture).toEqual({ data: tex, blendMode: 'overlay', scale: 150, isPaper: true });
@@ -1181,9 +1181,11 @@ describe('per-tool slice: brushTexture (#453)', () => {
     const saved = useToolSettingsStore.getState().presets.slice(-1)[0]!;
     expect(saved.texture).toEqual({ data: tex, blendMode: 'overlay', scale: 80, isPaper: true });
     expect(saved.wetEdge).toBe(40);
+    expect(saved.pen).toEqual({ lightestSize: 20, lightestOpacity: 100, flatSize: 100, isTurnedByPen: false });
     store.setActivePreset(first.id);
     expect(useToolSettingsStore.getState().settings.brushTexture).toEqual({ data: null, blendMode: 'multiply', scale: 100, isPaper: false });
     expect(useToolSettingsStore.getState().settings.brush.wetEdge).toBe(0);
+    expect(useToolSettingsStore.getState().settings.brushPen.lightestSize).toBe(100);
     store.removePreset('textured');
     store.removePreset(saved.id);
     store.removeBrushTexture(tex.id);

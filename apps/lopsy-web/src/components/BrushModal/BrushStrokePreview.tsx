@@ -18,6 +18,8 @@ interface BrushStrokePreviewProps {
   speedSize: number;
   speedSizeInvert: boolean;
   taper: number;
+  /** Percent of the size a pen leaves at no pressure. */
+  lightestSize: number;
   texture: BrushTextureData | null;
   textureBlendMode: BrushTextureBlendMode;
   textureScale: number;
@@ -249,8 +251,12 @@ export function BrushStrokePreview(props: BrushStrokePreviewProps) {
         const speedT = Math.sin(t * Math.PI);
         const normalizedSpeed = speedT;
 
+        // A pen pressed lightly at both ends
+        const lightest = props.lightestSize / 100;
+        const pressed = lightest + (1 - lightest) * (0.12 + 0.88 * Math.max(0, speedT) ** 0.8) ** 0.6;
+
         // Speed-based size
-        let dabSize = previewSize;
+        let dabSize = lightest < 1 ? Math.max(1, previewSize * pressed) : previewSize;
         if (speedAmt > 0) {
           const scale = props.speedSizeInvert
             ? 1 + speedAmt * normalizedSpeed

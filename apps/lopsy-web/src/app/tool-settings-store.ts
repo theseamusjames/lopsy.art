@@ -30,6 +30,7 @@ import {
 } from '../tools/gradient/gradient-settings';
 import { clampCropSetting } from '../tools/crop/crop-settings';
 import { clampBrushSetting } from '../tools/brush/brush-settings';
+import { brushPenSettings, clampBrushPenSetting, isChangedByPen } from '../tools/brush/brush-pen-settings';
 import { clampBrushSpeedSetting } from '../tools/brush/brush-speed-settings';
 import { clampBrushJitterSetting } from '../tools/brush/brush-jitter-settings';
 
@@ -115,6 +116,12 @@ export const useToolSettingsStore = create<ToolSettings>((set, get) => ({
     settings: {
       ...s.settings,
       brushJitter: { ...s.settings.brushJitter, [key]: clampBrushJitterSetting(key, value) },
+    },
+  })),
+  setBrushPenSetting: (key, value) => set((s) => ({
+    settings: {
+      ...s.settings,
+      brushPen: { ...s.settings.brushPen, [key]: clampBrushPenSetting(key, value) },
     },
   })),
   setBrushSpeedSetting: (key, value) => set((s) => ({
@@ -362,6 +369,7 @@ export const useToolSettingsStore = create<ToolSettings>((set, get) => ({
       fade: b.fade,
       taper: b.taper,
       wetEdge: b.wetEdge,
+      pen: isChangedByPen(s.settings.brushPen) ? s.settings.brushPen : undefined,
       subBrushes: s.activeSubBrushes.length > 0 ? s.activeSubBrushes : undefined,
       texture: texture.data
         ? { data: texture.data, blendMode: texture.blendMode, scale: texture.scale, isPaper: texture.isPaper }
@@ -410,6 +418,7 @@ export const useToolSettingsStore = create<ToolSettings>((set, get) => ({
           sizeInvert: preset.speedSizeInvert ?? false,
           sensitivity: clampBrushSpeedSetting('sensitivity', preset.speedSensitivity ?? 'med'),
         },
+        brushPen: brushPenSettings(preset.pen),
         brushJitter: {
           size: preset.sizeJitter ?? 0,
           hardness: preset.hardnessJitter ?? 0,

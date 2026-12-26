@@ -15,12 +15,13 @@ import { BrushStrokePreview } from './BrushStrokePreview';
 import { BrushExportModal } from './BrushExportModal';
 import styles from './BrushModal.module.css';
 
-type TabKey = 'shape' | 'dynamics' | 'texture' | 'presets' | 'sub-brushes';
+type TabKey = 'shape' | 'dynamics' | 'pen' | 'texture' | 'presets' | 'sub-brushes';
 
 const TABS: Array<{ key: TabKey; label: string }> = [
   { key: 'presets', label: 'Presets' },
   { key: 'shape', label: 'Shape' },
   { key: 'dynamics', label: 'Dynamics' },
+  { key: 'pen', label: 'Pen' },
   { key: 'texture', label: 'Texture' },
   { key: 'sub-brushes', label: 'Sub-Brushes' },
 ];
@@ -76,6 +77,9 @@ export function BrushModal() {
   const setAngleJitter = (v: number) => setBrushJitterSetting('angle', v);
   const setOpacityJitter = (v: number) => setBrushJitterSetting('opacity', v);
   const setBrushSpeedSetting = useToolSettingsStore((s) => s.setBrushSpeedSetting);
+
+  const pen = useToolSettingsStore((s) => s.settings.brushPen);
+  const setBrushPenSetting = useToolSettingsStore((s) => s.setBrushPenSetting);
 
   const textureData = useToolSettingsStore((s) => s.settings.brushTexture.data);
   const textureBlendMode = useToolSettingsStore((s) => s.settings.brushTexture.blendMode);
@@ -340,6 +344,30 @@ export function BrushModal() {
             </div>
           </div>
         );
+      case 'pen':
+        return (
+          <div className={styles.sliderSection}>
+            <p className={styles.penNote}>What is left when a pen presses lightly. A mouse draws at full size and opacity.</p>
+            <Slider label="Lightest Size" value={pen.lightestSize} min={0} max={100} onChange={(v) => setBrushPenSetting('lightestSize', v)} />
+            <Slider label="Lightest Opacity" value={pen.lightestOpacity} min={0} max={100} onChange={(v) => setBrushPenSetting('lightestOpacity', v)} />
+            <Slider label="Lying Down Size" value={pen.flatSize} min={100} max={500} onChange={(v) => setBrushPenSetting('flatSize', v)} />
+            <div className={styles.speedToggleRow}>
+              <span className={styles.speedToggleLabel}>Tip</span>
+              <div className={styles.speedToggleGroup} role="group" aria-label="Tip direction with a pen">
+                {[false, true].map((isTurned) => (
+                  <button
+                    key={String(isTurned)}
+                    className={`${styles.speedToggle}${pen.isTurnedByPen === isTurned ? ` ${styles.speedToggleActive}` : ''}`}
+                    aria-pressed={pen.isTurnedByPen === isTurned}
+                    onClick={() => setBrushPenSetting('isTurnedByPen', isTurned)}
+                  >
+                    {isTurned ? 'Turns with the pen' : 'Stays'}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        );
       case 'texture':
         return (
           <div className={styles.textureSection}>
@@ -494,6 +522,7 @@ export function BrushModal() {
         speedSize={speedSize}
         speedSizeInvert={speedSizeInvert}
         taper={brushTaper}
+        lightestSize={pen.lightestSize}
         texture={textureData}
         textureBlendMode={textureBlendMode}
         textureScale={textureScale}
