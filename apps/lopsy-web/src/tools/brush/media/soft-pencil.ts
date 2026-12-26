@@ -17,7 +17,10 @@ const softPencil: MediaBrush = {
   angleJitter: 12,
   speedSize: 10,
   speedSensitivity: 'low',
-  pen: { lightestSize: 45, lightestOpacity: 7, flatSize: 300 },
+  pen: {
+    lightestSize: 45, lightestOpacity: 7, flatSize: 300,
+    mousePressure: 36, mouseSpeed: 60, mouseTaper: 55,
+  },
   texture: { picture: 'pencil-soft-tooth', blendMode: 'overlay', scale: 90, isPaper: true },
 };
 
