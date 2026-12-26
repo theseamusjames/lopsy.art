@@ -10,6 +10,7 @@ describe('brush-settings (#453)', () => {
       spacing: 0,
       scatter: 0,
       angle: 0,
+      isTurnedByStroke: false,
       fade: 0,
       taper: 0,
       wetEdge: 0,

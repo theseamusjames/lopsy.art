@@ -50,6 +50,7 @@ export function BrushModal() {
   const brushSpacing = useToolSettingsStore((s) => s.settings.brush.spacing);
   const brushScatter = useToolSettingsStore((s) => s.settings.brush.scatter);
   const brushAngle = useToolSettingsStore((s) => s.settings.brush.angle);
+  const isTurnedByStroke = useToolSettingsStore((s) => s.settings.brush.isTurnedByStroke);
   const brushTaper = useToolSettingsStore((s) => s.settings.brush.taper);
   const brushWetEdge = useToolSettingsStore((s) => s.settings.brush.wetEdge);
   const activeBrushTip = useToolSettingsStore((s) => s.activeBrushTip);
@@ -285,6 +286,18 @@ export function BrushModal() {
             </div>
             <div className={styles.angleRow}>
               <AngleControl angle={brushAngle} onAngleChange={setBrushAngle} />
+              <div className={styles.speedToggleGroup} role="group" aria-label="Tip direction">
+                {[false, true].map((isTurned) => (
+                  <button
+                    key={String(isTurned)}
+                    className={`${styles.speedToggle}${isTurnedByStroke === isTurned ? ` ${styles.speedToggleActive}` : ''}`}
+                    aria-pressed={isTurnedByStroke === isTurned}
+                    onClick={() => setBrushSetting('isTurnedByStroke', isTurned)}
+                  >
+                    {isTurned ? 'Turns with the stroke' : 'Fixed'}
+                  </button>
+                ))}
+              </div>
               <BrushDabPreview
                 size={brushSize}
                 hardness={brushHardness}
@@ -527,6 +540,7 @@ export function BrushModal() {
         speedSize={speedSize}
         speedSizeInvert={speedSizeInvert}
         taper={brushTaper}
+        isTurnedByStroke={isTurnedByStroke}
         lightestSize={pen.lightestSize}
         texture={textureData}
         textureBlendMode={textureBlendMode}

@@ -1,7 +1,7 @@
 /**
  * A brush stroke whose dabs each have their own size, opacity and angle, for
- * the settings that change along the way: what a pen does. Everything else is
- * drawn by the batches in `brush-stroke.ts`, whose dabs share one size a
+ * the settings that change along the way: what a pen does, and a tip that
+ * turns with the stroke. Everything else is drawn by the batches in `brush-stroke.ts`, whose dabs share one size a
  * pointer event.
  *
  * What makes a dab, in this order:
@@ -9,7 +9,7 @@
  *   size      the brush's x pressure x lean x speed x size jitter x taper
  *   opacity   the brush's x pressure / the width a lean adds x fade
  *   hardness  the brush's x hardness jitter
- *   angle     the brush's + the pen's
+ *   angle     the brush's + the stroke's, or the pen's
  *   place     on the path, then aside by scatter
  *
  * The rules for jitter, taper, fade and scatter are those of the batches.
@@ -42,6 +42,7 @@ export interface DabStrokeBrush {
   readonly spacing: number;
   readonly scatter: number;
   readonly angle: number;
+  readonly isTurnedByStroke: boolean;
   readonly fade: number;
   readonly taper: number;
   readonly sizeJitter: number;
@@ -65,6 +66,13 @@ const LEAN_FROM = 0.643;
 const LEAN_TO = 0.94;
 /** The widest spacing, in percent, at which dabs make one line. */
 const CLOSE = 25;
+/**
+ * A tip that turns with the stroke points away from what it tows, on a rope of
+ * this share of its size, and no shorter than so many pixels: a hand's tremor
+ * does not shake it, and it sweeps round a corner.
+ */
+const TURN_SHARE = 0.15;
+const TURN_LEAST = 3;
 /** Document pixels a millisecond that count as full speed. */
 const FULL_SPEED = 5;
 /** The share of the way to the size its speed asks for that a stroke goes in `EASE_MS`. */
@@ -120,6 +128,13 @@ function leaning(node: PenReading): number {
 export class DabStroke {
   /** What was drawn so far, for a stroke that is drawn again along a smoother path. */
   private readonly path: Node[] = [];
+  /**
+   * Which way a tip that turns with the stroke points. Null until the stroke
+   * has gone far enough to say; the points until then wait.
+   */
+  private heading: Point | null = null;
+  private towed: Point = { x: 0, y: 0 };
+  private waiting: Node[] = [];
   private sinceDab = 0;
   private travelled = 0;
   private lastDabSize = 0;
@@ -136,10 +151,20 @@ export class DabStroke {
 
   /** The pointer is at `point`, at `time` in milliseconds: the dabs due. */
   add(point: Point, pen: PenReading | null, time: number): Dab[] {
-    const last = this.path[this.path.length - 1];
+    const last = this.waiting[this.waiting.length - 1] ?? this.path[this.path.length - 1];
     const node: Node = { x: point.x, y: point.y, ...(pen ?? NO_PEN), pace: last ? this.paceTo(last, point, time) : 1 };
     this.lastTime = time;
     return this.addNode(node);
+  }
+
+  /** The pointer is up: the dabs of what still waits, which a dot does. */
+  finish(): Dab[] {
+    const first = this.waiting[0];
+    const last = this.waiting[this.waiting.length - 1];
+    if (!first || !last) return [];
+    const way = distance(first, last);
+    // A dot points right, where a stroke would begin.
+    return this.startTowards(way > 0 ? { x: (last.x - first.x) / way, y: (last.y - first.y) / way } : { x: 1, y: 0 });
   }
 
   /** The same brush and pen along `points`, which run about where this stroke did. */
@@ -160,10 +185,43 @@ export class DabStroke {
       const node = between(from, to, piece > 0 ? Math.min(1, (at - own[i]!) / piece) : 0);
       dabs.push(...again.addNode({ ...node, x: point.x, y: point.y }));
     });
+    dabs.push(...again.finish());
     return dabs;
   }
 
   private addNode(node: Node): Dab[] {
+    if (!this.brush.isTurnedByStroke || this.heading) return this.leadTo(node);
+    this.waiting.push(node);
+    const first = this.waiting[0]!;
+    const way = distance(first, node);
+    return way >= this.rope() / 2 ? this.startTowards({ x: (node.x - first.x) / way, y: (node.y - first.y) / way }) : [];
+  }
+
+  private rope(): number {
+    return Math.max(TURN_LEAST, this.brush.size * TURN_SHARE);
+  }
+
+  /** Draw what waited for a heading. */
+  private startTowards(heading: Point): Dab[] {
+    this.heading = heading;
+    const nodes = this.waiting;
+    this.waiting = [];
+    const first = nodes[0]!;
+    this.towed = { x: first.x - heading.x * this.rope(), y: first.y - heading.y * this.rope() };
+    return nodes.flatMap((node) => this.leadTo(node));
+  }
+
+  /** The stroke has come to `at`: turn the tip there. */
+  private turnAt(at: Point): void {
+    if (!this.heading) return;
+    const rope = this.rope();
+    const length = distance(this.towed, at);
+    // On its way back over what it tows it keeps its heading.
+    if (length > rope / 2) this.heading = { x: (at.x - this.towed.x) / length, y: (at.y - this.towed.y) / length };
+    if (length > rope) this.towed = { x: at.x - this.heading.x * rope, y: at.y - this.heading.y * rope };
+  }
+
+  private leadTo(node: Node): Dab[] {
     const dabs: Dab[] = [];
     const last = this.path[this.path.length - 1];
     this.path.push(node);
@@ -202,7 +260,9 @@ export class DabStroke {
         if (next > length) break;
         const gone = this.sinceDab + next - done;
         done = next;
-        this.place(between(from, to, done / length), gone, dirX, dirY, dabs);
+        const node = between(from, to, done / length);
+        this.turnAt(node);
+        this.place(node, gone, dirX, dirY, dabs);
       }
     }
     this.sinceDab += length - done;
@@ -245,14 +305,16 @@ export class DabStroke {
     // The same graphite over a wider mark.
     const spread = 1 / Math.sqrt(mix(1, pen.flatSize / 100, leaning(node)));
     const aside = brush.scatter > 0 ? (this.random() - 0.5) * 2 * (brush.scatter / 100) * size * 2 : 0;
-    const lean = pen.isTurnedByPen && Math.hypot(node.leanX, node.leanY) > 0.05 ? Math.atan2(node.leanY, node.leanX) : 0;
+    let turned = 0;
+    if (this.heading) turned = Math.atan2(this.heading.y, this.heading.x);
+    else if (pen.isTurnedByPen && Math.hypot(node.leanX, node.leanY) > 0.05) turned = Math.atan2(node.leanY, node.leanX);
     dabs.push({
       x: node.x - dirY * aside,
       y: node.y + dirX * aside,
       size,
       hardness,
       opacity: (brush.opacity / 100) * pressedOpacity * spread * unfaded,
-      angle: (-brush.angle * Math.PI) / 180 - lean,
+      angle: (-brush.angle * Math.PI) / 180 - turned,
     });
     this.lastDabSize = size;
     this.lastPressed = pressed;

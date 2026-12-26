@@ -18,6 +18,7 @@ interface BrushStrokePreviewProps {
   speedSize: number;
   speedSizeInvert: boolean;
   taper: number;
+  isTurnedByStroke: boolean;
   /** Percent of the size a pen leaves at no pressure. */
   lightestSize: number;
   texture: BrushTextureData | null;
@@ -335,6 +336,7 @@ export function BrushStrokePreview(props: BrushStrokePreviewProps) {
 
         // Angle jitter
         let dabAngle = (props.angle * Math.PI) / 180;
+        if (props.isTurnedByStroke) dabAngle += Math.atan2(dy, dx);
         if (angleJ > 0) {
           dabAngle += (rand() - 0.5) * 2 * angleJ * Math.PI;
         }

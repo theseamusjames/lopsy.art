@@ -6,7 +6,7 @@ import { DEFAULT_BRUSH_SPEED_SETTINGS } from './brush-speed-settings';
 import type { PenReading } from './pen-reading';
 
 const plain: DabStrokeBrush = {
-  size: 20, hardness: 100, opacity: 100, spacing: 10, scatter: 0, angle: 0, fade: 0, taper: 0, sizeJitter: 0, hardnessJitter: 0,
+  size: 20, hardness: 100, opacity: 100, spacing: 10, scatter: 0, angle: 0, isTurnedByStroke: false, fade: 0, taper: 0, sizeJitter: 0, hardnessJitter: 0,
   speed: DEFAULT_BRUSH_SPEED_SETTINGS, pen: brushPenSettings(undefined),
 };
 const press = (pressure: number, altitude = 90, azimuth = 0): PenReading => {
@@ -22,7 +22,8 @@ function chance(): () => number {
 type Sample = [x: number, y: number, pen: PenReading | null, time?: number];
 function draw(brush: Partial<DabStrokeBrush>, samples: Sample[]): Dab[] {
   const stroke = new DabStroke({ ...plain, ...brush }, chance());
-  return samples.flatMap(([x, y, pen, time]) => stroke.add({ x, y }, pen, time ?? 0));
+  const dabs = samples.flatMap(([x, y, pen, time]) => stroke.add({ x, y }, pen, time ?? 0));
+  return [...dabs, ...stroke.finish()];
 }
 
 describe('DabStroke', () => {
@@ -66,6 +67,35 @@ describe('DabStroke', () => {
     expect(draw({ pen, angle: 30 }, [[0, 0, press(1, 45, 0.5)]])[0]!.angle).toBeCloseTo(-Math.PI / 6 - 0.5);
     expect(draw({ pen, angle: 30 }, [[0, 0, press(1)]])[0]!.angle).toBeCloseTo(-Math.PI / 6);
     for (const d of draw({ pen }, [[0, 0, press(1, 35, 3)], [50, 0, press(1, 35, -3)]])) expect(Math.abs(d.angle)).toBeGreaterThan(2.9);
+  });
+
+  it('turns the tip with the stroke from its first dab, before the pen', () => {
+    const way = (d: Dab): number => (((-d.angle * 180) / Math.PI - 90) % 360 + 360) % 360;
+    const pen = brushPenSettings({ isTurnedByPen: true });
+    const down = Array.from({ length: 101 }, (_, y): Sample => [0, y, press(1, 35)]);
+    for (const d of draw({ angle: 90, isTurnedByStroke: true, pen }, down)) expect(way(d)).toBeCloseTo(90);
+    // Round a circle it lags a little and never jumps.
+    const circle = Array.from({ length: 361 }, (_, a): Sample => [100 * Math.sin((a * Math.PI) / 180), -100 * Math.cos((a * Math.PI) / 180), null]);
+    const dabs = draw({ angle: 90, isTurnedByStroke: true }, circle);
+    expect(dabs[0]).toMatchObject({ x: 0, y: -100 });
+    for (const d of dabs) {
+      const along = (Math.atan2(d.x, -d.y) * 180) / Math.PI;
+      const behind = ((along - way(d) + 720 + 180) % 360) - 180;
+      expect(behind).toBeGreaterThan(-1.5);
+      expect(behind).toBeLessThan(4);
+    }
+  });
+
+  it('does not turn the tip while the hand rests', () => {
+    const rest = Array.from({ length: 60 }, (_, i): Sample => [100 + Math.sin(i * 2.1) * 0.7, Math.cos(i * 1.7) * 0.7, null]);
+    for (const d of draw({ isTurnedByStroke: true }, [[0, 0, null], [100, 0, null], ...rest])) expect(Math.abs(d.angle)).toBeLessThan(0.35);
+  });
+
+  it('holds a turning tip\'s dot back until the pointer is up', () => {
+    const stroke = new DabStroke({ ...plain, isTurnedByStroke: true }, chance());
+    expect(stroke.add({ x: 9, y: 9 }, null, 0)).toEqual([]);
+    expect(stroke.finish()).toMatchObject([{ x: 9, y: 9, angle: -0 }]);
+    expect(stroke.finish()).toEqual([]);
   });
 
   it('fades and tapers to nothing and then paints no more', () => {

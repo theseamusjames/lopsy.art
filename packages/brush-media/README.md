@@ -52,6 +52,10 @@ one that is in `engine/brushes/` is taken.
   and so how much bare paper a mouse, which always presses fully, leaves.
   Heights count by their order, not their brightness: a press that reaches 30 %
   covers 30 % of the paper, however light or dark the picture is.
+- **`isTurnedByStroke: true`** turns the tip to the way the stroke goes. `angle`
+  is then from that way: draw the tip as if the stroke goes to the right, a flat
+  brush as an upright bar and bristles as rows of specks above each other, and
+  leave `angle` 0.
 - **`pen`** says what a pen does, in percent: `lightestSize` and `lightestOpacity`
   (0 to 100) are what is left at no pressure, `flatSize` (100 to 500) the size
   with the pen lying down, and `isTurnedByPen` turns the tip to its lean. Half

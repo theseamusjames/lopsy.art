@@ -7,13 +7,14 @@ import { DabStroke } from '../../tools/brush/dab-stroke';
 import type { Dab } from '../../tools/brush/dab-stroke';
 import { isChangedByPen } from '../../tools/brush/brush-pen-settings';
 import type { PenReading } from '../../tools/brush/pen-reading';
+import type { InteractionState } from './interaction-types';
 import { useToolSettingsStore } from '../tool-settings-store';
 import { brushDabRunSymmetric } from './symmetric-dabs';
 
 /** A stroke of dabs that differ, or null where the brush, in this hand, has none: `brush-stroke.ts` draws it then. */
 export function dabStrokeFor(pen: PenReading | null): DabStroke | null {
   const { brush, brushJitter, brushSpeed, brushPen } = useToolSettingsStore.getState().settings;
-  if (!(pen && isChangedByPen(brushPen))) return null;
+  if (!(pen && isChangedByPen(brushPen)) && !brush.isTurnedByStroke) return null;
   return new DabStroke({
     ...brush,
     sizeJitter: brushJitter.size,
@@ -55,4 +56,23 @@ export function startDabs(stroke: DabStroke, from: Point | null, to: Point, pen:
   if (!from) return stroke.add(to, pen, time);
   // Nobody drew the line, so it has no speed.
   return [...stroke.add(from, pen, time), ...stroke.add(to, pen, time)];
+}
+
+/** The symmetry that is on, about `center`; none without one. */
+export function symmetryOf(center: Point | undefined): SymmetryConfig {
+  const { symmetryHorizontal, symmetryVertical, symmetryRadialSegments } = useToolSettingsStore.getState();
+  const hasCenter = Boolean(center);
+  return {
+    horizontal: hasCenter && symmetryHorizontal,
+    vertical: hasCenter && symmetryVertical,
+    centerX: center?.x ?? 0,
+    centerY: center?.y ?? 0,
+    radialSegments: hasCenter ? symmetryRadialSegments : 0,
+  };
+}
+
+/** The pointer is up: paint what the stroke still held back. */
+export function finishDabStroke(engine: Engine, state: InteractionState): void {
+  if (!state.dabStroke || !state.layerId || !state.strokeColor) return;
+  drawDabs(engine, state.layerId, state.dabStroke.finish(), state.strokeColor, symmetryOf(state.symmetryCenter));
 }

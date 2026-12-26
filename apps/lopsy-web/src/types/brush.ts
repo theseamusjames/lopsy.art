@@ -77,6 +77,8 @@ export interface BrushPreset {
   readonly scatter: number;
   /** Brush tip rotation in degrees (0-360). */
   readonly angle: number;
+  /** The tip turns with the way the stroke goes, `angle` from it: at 0 its picture's right side leads. */
+  readonly isTurnedByStroke?: boolean;
   readonly opacity: number;
   readonly flow: number;
   /** true for user-created or imported presets; false for built-in. */
