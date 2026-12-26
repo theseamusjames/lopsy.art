@@ -16,8 +16,8 @@ export default function oilBristle() {
     const round = Math.sqrt(Math.max(0, 1 - Math.abs(v) ** 3));
     const beside = (c.middle * c.wide * height) / 2;
     // At the two sides there is no clump beyond, and no furrow.
-    const furrow = mix(0.24 + 0.2 * c.chance[1], 1, Math.max(smoothstep(0.2, 3.6, beside), smoothstep(0.9, 0.97, Math.abs(v))));
-    const load = mix(0.8, 1, c.chance[0]) * mix(0.62, 1, hairs(y, 13, 824)) * furrow;
+    const furrow = mix(0.5 + 0.2 * c.chance[1], 1, Math.max(smoothstep(0.2, 3.6, beside), smoothstep(0.9, 0.97, Math.abs(v))));
+    const load = mix(0.92, 1, c.chance[0]) * mix(0.82, 1, hairs(y, 13, 824)) * furrow;
     const [long, short] = [hairs(y, 11, 826), hairs(y, 9, 828)];
     const [from, to] = [0.5 - (0.27 + 0.1 * c.chance[1] + 0.09 * long) * round, 0.5 + (0.2 + 0.14 * c.chance[0] + 0.14 * short) * round];
     return load * clamp((x - from) * width / 2) * clamp((to - x) * width / 2) * clamp(((1 - Math.abs(v)) * height) / 2 / 1.8);
