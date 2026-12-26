@@ -1,0 +1,6 @@
+{
+  "layout": "fine",
+  "width": 8,
+  "colors": ["#0b0b10", "#5a2d16"],
+  "sizes": { "handwriting": 0.75 }
+}
