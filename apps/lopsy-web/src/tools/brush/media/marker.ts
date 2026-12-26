@@ -14,7 +14,7 @@ const marker: MediaBrush = {
   isSmooth: true,
   sizeJitter: 4,
   pooling: 45,
-  pen: { lightestSize: 90 },
+  pen: { lightestSize: 90, mousePressure: 60 },
 };
 
 export default marker;
