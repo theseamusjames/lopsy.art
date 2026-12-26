@@ -248,3 +248,26 @@ fn a_height_is_covered_from_its_peaks_down_at_the_brushs_own_opacity() {
     assert!((0.65..0.85).contains(&kept) && peak > 0.59, "unless it is not to be: {kept} at {peak}");
     assert_eq!(painted(0.0, 0.6, 1.0).unwrap().1, 0.0);
 }
+
+#[test]
+fn strokes_elsewhere_and_strokes_of_its_own_colour_leave_a_colour_as_it_is() {
+    let Some(mut e) = engine(0) else { return };
+    let dot = |e: &mut EngineInner, x: f64, hardness: f32, opacity: f32| {
+        paint::begin_stroke(e, LAYER).unwrap();
+        paint::apply_brush_dab(e, LAYER, x, 60.0, 50.0, hardness, 0.886, 0.384, 0.169, 1.0, opacity, 1.0, 0.0, 0.0, 0.0);
+        paint::end_stroke(e, LAYER);
+    };
+    // Every alpha there is.
+    dot(&mut e, 40.0, 0.0, 1.0);
+    let before = layer_pixels(&e);
+    for _ in 0..60 {
+        dot(&mut e, 160.0, 1.0, 0.5);
+    }
+    let after = layer_pixels(&e);
+    for y in 0..H as usize {
+        let row = y * W as usize * 4..(y * W as usize + 80) * 4;
+        assert!(before[row.clone()] == after[row], "row {y} has changed though nothing was painted there");
+    }
+    let middle = (60 * W as usize + 160) * 4;
+    assert!((after[middle] - 0.886).abs() < 0.002, "sixty times over itself it is {}", after[middle]);
+}
