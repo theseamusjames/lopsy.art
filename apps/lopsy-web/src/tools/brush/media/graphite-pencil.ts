@@ -7,17 +7,17 @@ const graphitePencil: MediaBrush = {
   tip: 'pencil-lead',
   size: 6,
   hardness: 100,
-  spacing: 10,
-  scatter: 3,
+  spacing: 8,
+  scatter: 1,
   angle: 0,
   isSmooth: true,
-  opacity: 68,
-  sizeJitter: 18,
+  opacity: 80,
+  sizeJitter: 10,
   angleJitter: 100,
   speedSize: 20,
   speedSensitivity: 'low',
-  pen: { lightestSize: 50, lightestOpacity: 7, flatSize: 400 },
-  texture: { picture: 'pencil-graphite-tooth', blendMode: 'overlay', scale: 85, isPaper: true },
+  pen: { lightestSize: 50, lightestOpacity: 6, flatSize: 400, curve: 85 },
+  texture: { picture: 'pencil-graphite-tooth', blendMode: 'overlay', scale: 80, isPaper: true },
 };
 
 export default graphitePencil;
