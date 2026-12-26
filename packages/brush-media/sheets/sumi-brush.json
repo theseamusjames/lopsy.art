@@ -1,0 +1,10 @@
+{
+  "layout": [
+    [440, ["strokes", 1.4], ["passes", 0.8]],
+    [400, ["handwriting", 1], ["still-life", 1]],
+    [370, ["hatching", 1], ["wash", 0.9], ["sphere", 0.8, "toned"]]
+  ],
+  "width": 54,
+  "colors": ["#0b0b0c", "#0b0b0c"],
+  "sizes": { "handwriting": 0.27, "still-life": 0.24, "sphere": 0.3, "hatching": 0.42, "wash": 0.75 }
+}
