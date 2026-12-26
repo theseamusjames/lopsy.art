@@ -413,3 +413,36 @@ fn strokes_vary_their_tip_only_if_they_are_to_and_keep_its_sides() {
         assert!((7..=9).contains(&hairs), "no hair is lost or folded over another: {hairs}");
     }
 }
+
+#[test]
+fn a_dry_brush_stays_dry_where_it_turns_and_where_its_dabs_shrink() {
+    // Round a corner of its own width, or straight while its dabs shrink to a third.
+    let left = |turns: bool| {
+        let mut e = engine(0)?;
+        paint::begin_stroke(&mut e, LAYER).unwrap();
+        let dabs: Vec<f64> = (0..=120).flat_map(|i| {
+            let t = f64::from(i) / 120.0;
+            let (x, y, size, heading) = if turns {
+                let a = t * std::f64::consts::PI;
+                (100.0 + 24.0 * a.sin(), 60.0 - 24.0 * a.cos(), 40.0, a)
+            } else {
+                (40.0 + 120.0 * t, 60.0, 48.0 - 32.0 * t, 0.0)
+            };
+            let mut dab = numbers([x, y, size, 1.0, 1.0], 0.0, 0.7);
+            (dab[7], dab[8]) = (75.0 * t, heading);
+            dab
+        }).collect();
+        paint::apply_brush_dab_run(&mut e, LAYER, &dabs, [0.0, 0.0, 0.0, 1.0], 0.0, 0.0, 0.0);
+        paint::end_stroke(&mut e, LAYER);
+        let pixels = layer_pixels(&e);
+        let alphas: Vec<f32> = pixels.chunks_exact(4).map(|t| t[3]).collect();
+        let marked = alphas.iter().filter(|a| **a > 0.02).count() as f32;
+        let grey = alphas.iter().filter(|a| (0.1..0.9).contains(*a)).count() as f32;
+        Some((marked, grey / marked))
+    };
+    let Some((turned, _)) = left(true) else { return };
+    // The ring it goes over has some 5800 texels, of which it is to leave most bare.
+    assert!(turned < 3000.0, "{turned} texels are marked in the turn");
+    let (straight, grey) = left(false).unwrap();
+    assert!(straight < 2200.0 && grey < 0.5, "{straight} marked, {grey} of them grey");
+}
