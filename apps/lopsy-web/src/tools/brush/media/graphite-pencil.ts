@@ -12,7 +12,7 @@ const graphitePencil: MediaBrush = {
   angle: 0,
   isSmooth: true,
   fineLines: true,
-  opacity: 86,
+  opacity: 82,
   sizeJitter: 10,
   angleJitter: 100,
   speedSize: 20,
