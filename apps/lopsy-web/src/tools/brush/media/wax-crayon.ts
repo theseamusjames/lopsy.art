@@ -12,19 +12,18 @@ const waxCrayon: MediaBrush = {
   angle: 0,
   isTurnedByStroke: true,
   isSmooth: true,
-  opacity: 90,
-  streakiness: 25,
+  opacity: 81,
   sizeJitter: 14,
   angleJitter: 3,
   speedSize: 8,
   speedSensitivity: 'low',
   pen: {
-    lightestSize: 75, lightestOpacity: 50, flatSize: 320,
+    lightestSize: 75, lightestOpacity: 46, flatSize: 320,
     mousePressure: 34, mouseSpeed: 60, mouseTaper: 65,
   },
   texture: {
-    picture: 'crayon-skips', blendMode: 'height', scale: 90, isPaper: true,
-    fill: 80, softness: 46, haze: 14, buildUp: 45, isRanked: false,
+    picture: 'crayon-skips', blendMode: 'height', scale: 115, isPaper: true,
+    fill: 90, softness: 42, buildUp: 15, isRanked: false,
   },
 };
 
