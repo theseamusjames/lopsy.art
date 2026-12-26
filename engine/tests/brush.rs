@@ -385,6 +385,32 @@ fn the_last_of_thick_paint_is_paler_finer_and_broken() {
 }
 
 #[test]
+fn a_strokes_own_texture_starts_at_its_middle_unless_it_may_start_anywhere() {
+    // White but for its middle, which is where a stroke starts.
+    let hole: Vec<u8> = (0..64 * 64).map(|i: i32| if (i % 64 - 32).abs() < 12 && (i / 64 - 32).abs() < 12 { 0 } else { 255 }).collect();
+    let starts = |marks: MarkStyle, is_paper: bool| {
+        let mut e = engine(0)?;
+        paint::upload_brush_texture(&mut e, &hole, 64, 64).unwrap();
+        paint::set_brush_texture_state(&mut e, true, 1.0, 0);
+        paint::set_brush_paper_state(&mut e, is_paper, 0.0);
+        paint::set_brush_marks(&mut e, marks);
+        Some((0..12).map(|_| {
+            paint::begin_stroke(&mut e, LAYER).unwrap();
+            dabs(&mut e, 100, 100);
+            let stroke = block_on(e.gpu().read_rgba_f32(e.brush.stroke_textures[LAYER], 0, 0, W, H)).expect("pixels");
+            paint::end_stroke(&mut e, LAYER);
+            alpha(&stroke, 100, 60)
+        }).collect::<Vec<f32>>())
+    };
+    let anywhere = MarkStyle { is_grain_anywhere: true, ..MarkStyle::default() };
+    let Some(middle) = starts(MarkStyle::default(), false) else { return };
+    assert!(middle.iter().all(|a| *a == 0.0), "{middle:?}");
+    let marked = starts(anywhere, false).unwrap().iter().filter(|a| **a > 0.4).count();
+    assert!((7..12).contains(&marked), "a hole of a seventh is met by few: {marked}");
+    assert_eq!(starts(anywhere, true), starts(MarkStyle::default(), true), "the paper stays where it is");
+}
+
+#[test]
 fn a_fine_line_is_as_much_paint_as_it_is_wide() {
     // A shallow climb, whose steps would show.
     let line = |marks: MarkStyle, size: f64, has_tip: bool| {

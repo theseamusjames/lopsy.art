@@ -383,6 +383,9 @@ pub struct MarkStyle {
     /// Lines under two pixels thin and pale, instead of staying a pixel and a
     /// half wide and climbing in steps.
     pub is_fine: bool,
+    /// A texture that starts with each stroke does so at a place of the stroke's
+    /// own, not at its middle.
+    pub is_grain_anywhere: bool,
 }
 
 impl MarkStyle {
@@ -390,7 +393,7 @@ impl MarkStyle {
     /// leaves out, or that make no sense, are off.
     pub fn from_numbers(numbers: &[f32]) -> Self {
         let share = |i: usize| numbers.get(i).copied().filter(|v| v.is_finite()).unwrap_or(0.0).clamp(0.0, 1.0);
-        MarkStyle { dry_look: share(0), is_fine: share(1) >= 0.5 }
+        MarkStyle { dry_look: share(0), is_fine: share(1) >= 0.5, is_grain_anywhere: share(2) >= 0.5 }
     }
 }
 
@@ -425,7 +428,12 @@ fn grain_place(engine: &EngineInner, layer_offset: (f32, f32)) -> ([f32; 2], f32
     if engine.brush.is_texture_of_paper {
         return ([-layer_offset.0, -layer_offset.1], 0.0);
     }
-    let (x, y) = engine.brush.stroke_texture_origin;
+    let (mut x, mut y) = engine.brush.stroke_texture_origin;
+    if engine.brush.marks.is_grain_anywhere {
+        let [across, down] = stroke_place(engine.brush.stroke_number);
+        x += across * engine.brush.texture_width as f32 * engine.brush.texture_scale;
+        y += down * engine.brush.texture_height as f32 * engine.brush.texture_scale;
+    }
     ([x, y], engine.brush.stroke_texture_rotation)
 }
 
