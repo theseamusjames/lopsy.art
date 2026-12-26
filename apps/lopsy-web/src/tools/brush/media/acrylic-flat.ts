@@ -13,7 +13,7 @@ const acrylicFlat: MediaBrush = {
   opacity: 100,
   isTurnedByStroke: true,
   pen: { lightestSize: 85, lightestOpacity: 50 },
-  texture: { picture: 'paint-load', blendMode: 'height', fill: 100, scale: 300 },
+  texture: { picture: 'paint-load', blendMode: 'height', fill: 100, softness: 7, buildUp: 55, scale: 300 },
   subBrushes: [
     { tip: 'acrylic-body', sizeRatio: 1, hardness: 100, opacityRatio: 0.88, angleOffset: 0, sizeJitter: 0, angleJitter: 0, opacityJitter: 0 },
   ],
