@@ -15,14 +15,17 @@ const gouache: MediaBrush = {
   isSmooth: true,
   isTurnedByStroke: true,
   tipVariation: 100,
+  edgeVariation: 25,
+  streakiness: 5,
   dryOut: 55,
+  dryLook: 75,
   pooling: 30,
   wetEdge: 7,
   pen: {
-    lightestSize: 8, lightestOpacity: 90, curve: 50,
-    mousePressure: 66, mouseSpeed: 75, mouseTaper: 45,
+    lightestSize: 45, lightestOpacity: 90, curve: 70,
+    mousePressure: 75, mouseSpeed: 75, mouseTaper: 50, mouseTaperLength: 100,
   },
-  texture: { picture: 'paint-thickness', blendMode: 'overlay', scale: 300 },
+  texture: { picture: 'paint-thickness', blendMode: 'overlay', scale: 300, startsAnywhere: true },
 };
 
 export default gouache;
