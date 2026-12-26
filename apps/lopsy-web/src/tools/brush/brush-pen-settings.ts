@@ -27,6 +27,9 @@ export interface BrushPenSettings {
   mouseTaper: number;
   /** Percent of the brush's size: over what length. The end trails the pointer by it until the button is up. */
   mouseTaperLength: number;
+  /** With what has no lean the tip turns with the stroke instead, `mouseAngle` degrees further than the brush's angle. */
+  mouseTurns: boolean;
+  mouseAngle: number;
 }
 
 export const DEFAULT_BRUSH_PEN_SETTINGS: BrushPenSettings = {
@@ -40,6 +43,8 @@ export const DEFAULT_BRUSH_PEN_SETTINGS: BrushPenSettings = {
   mouseSpeed: 0,
   mouseTaper: 0,
   mouseTaperLength: 150,
+  mouseTurns: false,
+  mouseAngle: 0,
 };
 
 const RANGES = {
@@ -51,10 +56,11 @@ const RANGES = {
   mouseSpeed: [0, 100],
   mouseTaper: [0, 100],
   mouseTaperLength: [20, 400],
+  mouseAngle: [0, 360],
 } as const;
 
 export function clampBrushPenSetting<K extends keyof BrushPenSettings>(key: K, value: BrushPenSettings[K]): BrushPenSettings[K] {
-  if (key === 'isTurnedByPen' || key === 'isPointed') return (value === true) as BrushPenSettings[K];
+  if (key === 'isTurnedByPen' || key === 'isPointed' || key === 'mouseTurns') return (value === true) as BrushPenSettings[K];
   const [min, max] = RANGES[key as keyof typeof RANGES];
   const n = value as number;
   return (Number.isFinite(n) ? Math.max(min, Math.min(max, n)) : DEFAULT_BRUSH_PEN_SETTINGS[key]) as BrushPenSettings[K];
@@ -74,6 +80,8 @@ export function brushPenSettings(said: Partial<BrushPenSettings> | undefined): B
     mouseSpeed: clampBrushPenSetting('mouseSpeed', all.mouseSpeed),
     mouseTaper: clampBrushPenSetting('mouseTaper', all.mouseTaper),
     mouseTaperLength: clampBrushPenSetting('mouseTaperLength', all.mouseTaperLength),
+    mouseTurns: clampBrushPenSetting('mouseTurns', all.mouseTurns),
+    mouseAngle: clampBrushPenSetting('mouseAngle', all.mouseAngle),
   };
 }
 
@@ -82,7 +90,7 @@ export function isChangedByPen(pen: BrushPenSettings): boolean {
   return pen.lightestSize < 100 || pen.lightestOpacity < 100 || pen.flatSize > 100 || pen.isTurnedByPen || pen.isPointed;
 }
 
-/** Whether a mouse presses otherwise than fully all along. */
+/** Whether a mouse draws otherwise than the brush as it is set. */
 export function isMousePressing(pen: BrushPenSettings): boolean {
-  return pen.mousePressure < 100 || pen.mouseSpeed > 0 || pen.mouseTaper > 0;
+  return pen.mousePressure < 100 || pen.mouseSpeed > 0 || pen.mouseTaper > 0 || pen.mouseTurns;
 }

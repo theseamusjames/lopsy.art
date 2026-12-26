@@ -449,6 +449,22 @@ export function BrushModal() {
             <Slider label="Mouse Speed" value={pen.mouseSpeed} min={0} max={100} onChange={(v) => setBrushPenSetting('mouseSpeed', v)} />
             <Slider label="Mouse Taper" value={pen.mouseTaper} min={0} max={100} onChange={(v) => setBrushPenSetting('mouseTaper', v)} />
             <Slider label="Taper Length" value={pen.mouseTaperLength} min={20} max={400} onChange={(v) => setBrushPenSetting('mouseTaperLength', v)} />
+            <div className={styles.speedToggleRow}>
+              <span className={styles.speedToggleLabel}>Tip</span>
+              <div className={styles.speedToggleGroup} role="group" aria-label="Tip direction with a mouse">
+                {[false, true].map((isTurned) => (
+                  <button
+                    key={String(isTurned)}
+                    className={`${styles.speedToggle}${pen.mouseTurns === isTurned ? ` ${styles.speedToggleActive}` : ''}`}
+                    aria-pressed={pen.mouseTurns === isTurned}
+                    onClick={() => setBrushPenSetting('mouseTurns', isTurned)}
+                  >
+                    {isTurned ? 'Turns with the stroke' : 'Stays'}
+                  </button>
+                ))}
+              </div>
+            </div>
+            {pen.mouseTurns && <Slider label="Mouse Angle" value={pen.mouseAngle} min={0} max={360} onChange={(v) => setBrushPenSetting('mouseAngle', v)} suffix="°" />}
           </div>
         );
       case 'texture':

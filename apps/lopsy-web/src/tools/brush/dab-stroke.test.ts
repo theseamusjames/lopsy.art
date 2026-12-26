@@ -219,6 +219,16 @@ describe('DabStroke', () => {
     expect(Math.max(...stopped.map((d) => d.x))).toBeLessThanOrEqual(200);
   });
 
+  it('turns a tip with the stroke for a mouse alone, where the brush says so', () => {
+    const brush = { angle: 338, pen: brushPenSettings({ isTurnedByPen: true, mouseTurns: true, mouseAngle: 22 }) };
+    const down = (pen: PenReading | null): Dab[] => draw(brush, [[0, 0, pen], [0, 100, pen]]);
+    const turned = (d: Dab): number => (((-d.angle * 180) / Math.PI) % 360 + 360) % 360;
+    down(null).forEach((d) => expect(turned(d)).toBeCloseTo(90));
+    // A pen's lean, upright or not, has it as before.
+    down(press(1)).forEach((d) => expect(turned(d)).toBeCloseTo(338));
+    down(press(1, 45, 1)).forEach((d) => expect(turned(d)).toBeCloseTo((338 + 180 / Math.PI) % 360));
+  });
+
   it('feels pressure by the curve of the brush', () => {
     const size = (curve: number): number => draw({ pen: brushPenSettings({ lightestSize: 0, curve }) }, [[0, 0, press(0.5)]])[0]!.size;
     expect(size(100)).toBeCloseTo(10);
