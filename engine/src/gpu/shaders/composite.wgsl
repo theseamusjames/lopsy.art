@@ -20,6 +20,12 @@ fn fs_main(@location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {
     if (outA < 0.001) {
         return vec4<f32>(0.0);
     }
-    let outRGB = (srcRGB * sa + dst.rgb * da * (1.0 - sa)) / outA;
+    // Where nothing is painted the layer stays as it is, to the bit: every stroke
+    // passes over all of it, and a colour multiplied by its alpha and divided
+    // again would lose a step each time.
+    if (sa <= 0.0) { return dst; }
+    // A step from the layer's colour towards the stroke's, so that one colour over
+    // itself is no step at all, and faint strokes do not wear a colour down.
+    let outRGB = dst.rgb + (srcRGB - dst.rgb) * (sa / outA);
     return vec4<f32>(outRGB, outA);
 }
