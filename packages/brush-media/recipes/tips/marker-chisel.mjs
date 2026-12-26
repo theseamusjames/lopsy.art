@@ -1,15 +1,17 @@
-import { clamp, drawn } from '../../picture.mjs';
+import { drawn, noise, smoothstep } from '../../picture.mjs';
 
-/** A cut felt tip: a slab with worn corners, and an edge the paper drinks from. */
+/** A cut felt tip, worn round: soft all round, and here and there a fibre that gives a little less. */
 export default function markerChisel() {
   const side = 80;
-  const [long, thick, round] = [37, 17, 8];
+  const [long, thick, round] = [37, 18, 15];
   const values = drawn(side, side, (px, py) => {
-    const x = Math.abs(px - 0.5) * side - (long - round);
-    const y = Math.abs(py - 0.5) * side - (thick - round);
-    const outside = Math.hypot(Math.max(0, x), Math.max(0, y)) + Math.min(0, Math.max(x, y)) - round;
-    const t = clamp(0.5 - outside / 3.6);
-    return t * t * (3 - 2 * t);
+    const x = (px - 0.5) * side;
+    const y = (py - 0.5) * side;
+    // One end is worn more than the other.
+    const dx = Math.abs(x + 0.6) - (long - round);
+    const dy = Math.abs(y + x * 0.05) - (thick + (x > 0 ? -1.5 : 0) - round);
+    const outside = Math.hypot(Math.max(0, dx), Math.max(0, dy)) + Math.min(0, Math.max(dx, dy)) - round;
+    return (1 - smoothstep(-4.5, 0.5, outside)) * (0.9 + 0.1 * noise(px, py, 23, 23, 41));
   });
   return { width: side, values };
 }
