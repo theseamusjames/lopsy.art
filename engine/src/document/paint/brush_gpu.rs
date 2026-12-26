@@ -130,13 +130,13 @@ pub fn apply_dab_batch(
 
     let ink = DabInk { color: [r, g, b, a], flow, size_jitter, angle_jitter, opacity_jitter };
     let angle = engine.brush.angle;
-    let dabs = points.chunks_exact(2).map(|p| BrushDab { x: p[0] as f32, y: p[1] as f32, size, hardness, opacity, angle });
+    let dabs = points.chunks_exact(2).map(|p| BrushDab { x: p[0] as f32, y: p[1] as f32, size, hardness, opacity, angle, ..BrushDab::default() });
     paint_dabs(engine, layer_id, &ink, dabs);
 }
 
 /// One dab with its own dynamics, for a host whose pen changes them from
 /// dab to dab (pressure, tilt, azimuth).
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct BrushDab {
     /// The centre, in the layer texture's texels.
     pub x: f32,
@@ -149,6 +149,20 @@ pub struct BrushDab {
     pub opacity: f32,
     /// Radians the brush tip is turned anticlockwise; a round brush has none.
     pub angle: f32,
+    /// How far the brush has run out of paint, 0 to 1: it leaves streaks and
+    /// the peaks of the paper, then nothing.
+    pub dryness: f32,
+    /// For a brush that runs dry: how far the stroke has come, in texels, and
+    /// which way it goes, in radians clockwise from the right.
+    pub travelled: f32,
+    pub heading: f32,
+}
+
+impl BrushDab {
+    fn dry(&self) -> [f32; 4] {
+        let (y, x) = self.heading.sin_cos();
+        [self.dryness, self.travelled / self.size.max(1.0), x, y]
+    }
 }
 
 /// What every dab of a run is drawn with.
@@ -270,8 +284,9 @@ fn draw_dabs(
         stroke_origin,
         texture_rotation,
         height: engine.brush.height_blend.packed(),
-        height_shift: height_shift(engine.brush.stroke_number),
+        stroke_place: stroke_place(engine.brush.stroke_number),
         strength: engine.brush.strength,
+        dry: first.dry(),
     };
     let mut pass = engine.pass(shader, base);
     if let Some(mask) = live_texture(engine, engine.selection_mask_texture) {
@@ -303,6 +318,7 @@ fn draw_dabs(
             hardness: dab.hardness,
             opacity: dab.opacity,
             angle: if use_brush_tip { dab.angle } else { 0.0 },
+            dry: dab.dry(),
             ..base
         });
         pass.draw_in(rect);
@@ -350,9 +366,10 @@ impl HeightBlend {
     }
 }
 
-/// Where in the texture stroke `number` finds the other height it meets, in
-/// tiles: far from its own and from the last strokes'.
-fn height_shift(number: u32) -> [f32; 2] {
+/// What sets stroke `number` apart from the last ones, each 0 to 1: where in
+/// the texture, in tiles, it finds the other height it meets, and which hairs
+/// of its brush run dry first.
+fn stroke_place(number: u32) -> [f32; 2] {
     // The two-dimensional golden ratio's steps, which spread evenly.
     [0.754_877_7, 0.569_840_3].map(|step| (0.5 + f64::from(number % 4096) * step).fract() as f32)
 }
