@@ -30,6 +30,7 @@ import {
 } from '../tools/gradient/gradient-settings';
 import { clampCropSetting } from '../tools/crop/crop-settings';
 import { clampBrushSetting } from '../tools/brush/brush-settings';
+import { brushMarksOf, brushMarksSaid } from '../tools/brush/brush-mark-settings';
 import { brushPenSettings, clampBrushPenSetting, isChangedByPen, isMousePressing } from '../tools/brush/brush-pen-settings';
 import { clampBrushSpeedSetting } from '../tools/brush/brush-speed-settings';
 import { clampBrushJitterSetting } from '../tools/brush/brush-jitter-settings';
@@ -359,6 +360,7 @@ export const useToolSettingsStore = create<ToolSettings>((set, get) => ({
       isTurnedByStroke: b.isTurnedByStroke || undefined,
       isSmooth: b.isSmooth || undefined,
       tipVariation: b.tipVariation || undefined,
+      ...brushMarksSaid(b),
       opacity: b.opacity,
       flow: 100,
       isCustom: true,
@@ -377,7 +379,7 @@ export const useToolSettingsStore = create<ToolSettings>((set, get) => ({
       pen: isChangedByPen(s.settings.brushPen) || isMousePressing(s.settings.brushPen) ? s.settings.brushPen : undefined,
       subBrushes: s.activeSubBrushes.length > 0 ? s.activeSubBrushes : undefined,
       texture: texture.data
-        ? { data: texture.data, blendMode: texture.blendMode, scale: texture.scale, isPaper: texture.isPaper, ...heightSettingsOf(texture) }
+        ? { data: texture.data, blendMode: texture.blendMode, scale: texture.scale, isPaper: texture.isPaper, ...heightSettingsOf(texture), isRanked: texture.isRanked, startsAnywhere: texture.startsAnywhere }
         : undefined,
     };
     set((state) => ({ presets: [...state.presets, preset], activePresetId: preset.id }));
@@ -409,6 +411,7 @@ export const useToolSettingsStore = create<ToolSettings>((set, get) => ({
           isTurnedByStroke: preset.isTurnedByStroke ?? false,
           isSmooth: preset.isSmooth ?? false,
           tipVariation: preset.tipVariation ?? 0,
+          ...brushMarksOf(preset),
           fade: preset.fade ?? 0,
           taper: preset.taper ?? 0,
           wetEdge: preset.wetEdge ?? 0,
@@ -423,6 +426,8 @@ export const useToolSettingsStore = create<ToolSettings>((set, get) => ({
               isPaper: preset.texture.isPaper ?? false,
               ...DEFAULT_HEIGHT_SETTINGS,
               ...heightSettingsOf(preset.texture),
+              isRanked: preset.texture.isRanked ?? true,
+              startsAnywhere: preset.texture.startsAnywhere ?? false,
             }
           : { ...DEFAULT_BRUSH_TEXTURE_SETTINGS },
         brushSpeed: {

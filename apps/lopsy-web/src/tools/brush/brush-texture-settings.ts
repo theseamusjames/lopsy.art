@@ -32,11 +32,15 @@ export interface BrushTextureSettings {
   softness: number;
   /** For `height`: percent of the paint that lies in the pits too. */
   haze: number;
-  /** For `height`: how much strokes over each other fill what one leaves bare. */
+  /** For `height` and `overlay`: how much strokes over each other fill what one leaves bare. */
   buildUp: number;
+  /** For `height`: heights count by their order in the picture, not by how bright they are. */
+  isRanked: boolean;
+  /** Where it starts with each stroke, at a place of the stroke's own instead of the picture's middle. */
+  startsAnywhere: boolean;
 }
 
-/** The settings the blend `height` alone has. */
+/** The numbers of the blend `height`; the last is `overlay`'s too. */
 export const HEIGHT_KEYS = ['fill', 'softness', 'haze', 'buildUp'] as const;
 
 export type HeightSettings = Pick<BrushTextureSettings, (typeof HEIGHT_KEYS)[number]>;
@@ -51,6 +55,8 @@ export const DEFAULT_BRUSH_TEXTURE_SETTINGS: BrushTextureSettings = {
   scale: 100,
   isPaper: false,
   ...DEFAULT_HEIGHT_SETTINGS,
+  isRanked: true,
+  startsAnywhere: false,
 };
 
 export function clampBrushTextureSetting<K extends keyof BrushTextureSettings>(

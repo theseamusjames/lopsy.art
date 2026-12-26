@@ -56,8 +56,12 @@ export interface BrushPresetTexture {
   readonly softness?: number;
   /** For `height`: percent of the paint that lies in the pits too (0-100). */
   readonly haze?: number;
-  /** For `height`: how much strokes over each other fill what one leaves bare (0-100). */
+  /** For `height` and `overlay`: how much strokes over each other fill what one leaves bare (0-100). */
   readonly buildUp?: number;
+  /** For `height`: heights count by their order in the picture; `false` has them as bright as they are. */
+  readonly isRanked?: boolean;
+  /** One that starts with each stroke does so at a place of the stroke's own, not at the picture's middle. */
+  readonly startsAnywhere?: boolean;
 }
 
 /** What a pen does to a brush. What is left out it does not do. A mouse presses fully, unless `mouse…` says otherwise. */
@@ -86,8 +90,20 @@ export interface BrushPresetPen {
   readonly mouseTaperLength?: number;
 }
 
+/** How a brush marks beyond its dabs and its texture. Each is off at 0 or `false`; numbers are percent (0-100). */
+export interface BrushMarks {
+  /** Lines under two pixels wide thin and pale, instead of staying a pixel and a half wide and climbing in steps. */
+  readonly fineLines: boolean;
+  /** How unevenly each stroke's tip ends along the stroke, so that no two are set down or lift alike. For a tip that is a picture. */
+  readonly edgeVariation: number;
+  /** How much less paint some of its hairs carry than others: tones along the stroke. */
+  readonly streakiness: number;
+  /** For a brush that runs dry: how the last of it looks. 0 is ink, whose tracks stay whole and strong; 100 thick paint, in fine, broken, paler scratches. */
+  readonly dryLook: number;
+}
+
 /** A saved brush preset with tip shape and stroke parameters. */
-export interface BrushPreset {
+export interface BrushPreset extends Partial<BrushMarks> {
   readonly id: string;
   readonly name: string;
   /** null = procedural circle (default round brush). */

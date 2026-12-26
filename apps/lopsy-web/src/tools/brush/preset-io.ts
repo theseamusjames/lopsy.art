@@ -1,5 +1,6 @@
-import type { BrushPreset, BrushPresetPen, BrushPresetTexture, BrushTextureBlendMode, BrushTextureData, BrushTipData, SubBrush } from '../../types/brush';
+import type { BrushMarks, BrushPreset, BrushPresetPen, BrushPresetTexture, BrushTextureBlendMode, BrushTextureData, BrushTipData, SubBrush } from '../../types/brush';
 import { brushPenSettings } from './brush-pen-settings';
+import { brushMarksSaid } from './brush-mark-settings';
 import { clampBrushSetting } from './brush-settings';
 import { clampBrushTextureSetting, heightSettingsOf } from './brush-texture-settings';
 
@@ -31,14 +32,18 @@ interface SerializedTexture {
   blendMode: BrushTextureBlendMode;
   scale: number;
   isPaper?: boolean;
-  /** These four only for the blend `height`. */
+  /** These four only for the blend `height`, and the last for `overlay` if it is on. */
   fill?: number;
   softness?: number;
   haze?: number;
   buildUp?: number;
+  /** Said only where it is not the usual: `false`, and `true`. */
+  isRanked?: boolean;
+  startsAnywhere?: boolean;
 }
 
-interface SerializedPreset {
+/** Of the marks only those that are on. */
+interface SerializedPreset extends Partial<BrushMarks> {
   name: string;
   tip: SerializedTip | null;
   size: number;
@@ -129,11 +134,18 @@ function subBrushFromJson(s: SerializedSubBrush): SubBrush {
   return sub;
 }
 
-function textureToJson({ data, blendMode, scale, isPaper, ...how }: BrushPresetTexture): SerializedTexture {
+function textureToJson({ data, blendMode, scale, isPaper, isRanked, startsAnywhere, ...how }: BrushPresetTexture): SerializedTexture {
+  const { buildUp } = heightSettingsOf(how);
   return {
     name: data.name, width: data.width, height: data.height, data: bytesToBase64(data.data), blendMode, scale, isPaper,
     ...(blendMode === 'height' ? heightSettingsOf(how) : {}),
+    ...(blendMode === 'overlay' && buildUp ? { buildUp } : {}),
+    ...unusual({ isRanked, startsAnywhere }),
   };
+}
+
+function unusual({ isRanked, startsAnywhere }: Pick<BrushPresetTexture, 'isRanked' | 'startsAnywhere'>): Pick<BrushPresetTexture, 'isRanked' | 'startsAnywhere'> {
+  return { ...(isRanked === false ? { isRanked } : {}), ...(startsAnywhere === true ? { startsAnywhere } : {}) };
 }
 
 function isSamePicture(a: BrushTextureData, width: number, height: number, data: Uint8ClampedArray): boolean {
@@ -163,6 +175,7 @@ function textureFromJson(s: SerializedTexture, known: BrushTextureData[]): Brush
     scale: clampBrushTextureSetting('scale', typeof s.scale === 'number' ? s.scale : 100),
     isPaper: s.isPaper === true,
     ...heightSettingsOf(s),
+    ...unusual(s),
   };
 }
 
@@ -195,6 +208,7 @@ export function presetsToJson(presets: readonly BrushPreset[]): string {
     isTurnedByStroke: p.isTurnedByStroke,
     isSmooth: p.isSmooth,
     tipVariation: p.tipVariation,
+    ...brushMarksSaid(p),
     pen: p.pen,
     subBrushes: p.subBrushes?.map(subBrushToJson),
     texture: p.texture && textureToJson(p.texture),
@@ -248,6 +262,7 @@ export function presetsFromJson(text: string, knownTextures: readonly BrushTextu
     isTurnedByStroke: s.isTurnedByStroke === true || undefined,
     isSmooth: s.isSmooth === true || undefined,
     tipVariation: s.tipVariation === undefined ? undefined : clampBrushSetting('tipVariation', s.tipVariation),
+    ...brushMarksSaid(s),
     pen: s.pen && brushPenSettings(s.pen),
     subBrushes: s.subBrushes?.map(subBrushFromJson),
     texture: s.texture && textureFromJson(s.texture, textures),

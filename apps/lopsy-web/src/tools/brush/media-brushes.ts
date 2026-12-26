@@ -30,6 +30,8 @@ export interface MediaBrush extends Omit<BrushPreset, 'id' | 'isCustom' | 'flow'
     readonly softness?: number;
     readonly haze?: number;
     readonly buildUp?: number;
+    readonly isRanked?: boolean;
+    readonly startsAnywhere?: boolean;
   };
   readonly subBrushes?: readonly SubBrushOfFile[];
 }

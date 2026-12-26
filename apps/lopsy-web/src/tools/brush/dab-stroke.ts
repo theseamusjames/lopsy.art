@@ -64,6 +64,8 @@ export interface DabStrokeBrush {
   readonly taper: number;
   readonly dryOut: number;
   readonly pooling: number;
+  readonly streakiness: number;
+  readonly fineLines: boolean;
   readonly sizeJitter: number;
   readonly hardnessJitter: number;
   readonly speed: BrushSpeedSettings;
@@ -99,6 +101,9 @@ const TAPER_LEAST = 4;
 const TAPER_MOST = 60;
 /** Dabs of a tip whose edge is under a pixel thick leave pixels bare between them when they are a pixel apart. */
 const LEAST_STEP = 0.5;
+/** The smallest a dab gets, in pixels, and that of a brush with fine lines. */
+const LEAST_SIZE = 1;
+const LEAST_FINE = 0.25;
 /** The widest spacing, in percent, at which dabs make one line. */
 const CLOSE = 25;
 /**
@@ -306,7 +311,7 @@ export class DabStroke {
 
   private addNode(node: Node): Dab[] {
     // Streaks and a turning tip need to know which way the stroke goes.
-    if ((!this.brush.isTurnedByStroke && this.brush.dryOut <= 0) || this.heading) return this.leadTo(node);
+    if ((!this.brush.isTurnedByStroke && this.brush.dryOut <= 0 && this.brush.streakiness <= 0) || this.heading) return this.leadTo(node);
     this.waiting.push(node);
     const first = this.waiting[0]!;
     const way = distance(first, node);
@@ -497,8 +502,9 @@ export class DabStroke {
 
     const pressed = this.pressedSize(node);
     let size = pressed;
-    if (brush.speed.size > 0) size = Math.max(1, size * this.paceAt(node.speed));
-    if (brush.sizeJitter > 0) size = Math.max(1, size * (1 - (brush.sizeJitter / 100) * (1 - this.sizeWalk.go(gone, this.random))));
+    const least = brush.fineLines ? LEAST_FINE : LEAST_SIZE;
+    if (brush.speed.size > 0) size = Math.max(least, size * this.paceAt(node.speed));
+    if (brush.sizeJitter > 0) size = Math.max(least, size * (1 - (brush.sizeJitter / 100) * (1 - this.sizeWalk.go(gone, this.random))));
     size *= left(brush.taper);
     let hardness = brush.hardness / 100;
     if (brush.hardnessJitter > 0) hardness *= 1 - (brush.hardnessJitter / 100) * (1 - this.hardnessWalk.go(gone, this.random));

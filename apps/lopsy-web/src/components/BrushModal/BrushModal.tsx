@@ -15,12 +15,13 @@ import { BrushStrokePreview } from './BrushStrokePreview';
 import { BrushExportModal } from './BrushExportModal';
 import styles from './BrushModal.module.css';
 
-type TabKey = 'shape' | 'dynamics' | 'pen' | 'texture' | 'presets' | 'sub-brushes';
+type TabKey = 'shape' | 'dynamics' | 'paint' | 'pen' | 'texture' | 'presets' | 'sub-brushes';
 
 const TABS: Array<{ key: TabKey; label: string }> = [
   { key: 'presets', label: 'Presets' },
   { key: 'shape', label: 'Shape' },
   { key: 'dynamics', label: 'Dynamics' },
+  { key: 'paint', label: 'Paint' },
   { key: 'pen', label: 'Pen' },
   { key: 'texture', label: 'Texture' },
   { key: 'sub-brushes', label: 'Sub-Brushes' },
@@ -57,11 +58,9 @@ export function BrushModal() {
   const brushAngle = useToolSettingsStore((s) => s.settings.brush.angle);
   const isSmooth = useToolSettingsStore((s) => s.settings.brush.isSmooth);
   const tipVariation = useToolSettingsStore((s) => s.settings.brush.tipVariation);
-  const dryOut = useToolSettingsStore((s) => s.settings.brush.dryOut);
-  const pooling = useToolSettingsStore((s) => s.settings.brush.pooling);
+  const brush = useToolSettingsStore((s) => s.settings.brush);
   const isTurnedByStroke = useToolSettingsStore((s) => s.settings.brush.isTurnedByStroke);
   const brushTaper = useToolSettingsStore((s) => s.settings.brush.taper);
-  const brushWetEdge = useToolSettingsStore((s) => s.settings.brush.wetEdge);
   const activeBrushTip = useToolSettingsStore((s) => s.activeBrushTip);
 
   const setBrushSetting = useToolSettingsStore((s) => s.setBrushSetting);
@@ -71,7 +70,6 @@ export function BrushModal() {
   const setBrushSpacing = useCallback((v: number) => setBrushSetting('spacing', v), [setBrushSetting]);
   const setBrushScatter = useCallback((v: number) => setBrushSetting('scatter', v), [setBrushSetting]);
   const setBrushAngle = useCallback((v: number) => setBrushSetting('angle', v), [setBrushSetting]);
-  const setBrushWetEdge = useCallback((v: number) => setBrushSetting('wetEdge', v), [setBrushSetting]);
   const setBrushTaper = useCallback((v: number) => setBrushSetting('taper', v), [setBrushSetting]);
 
   const sizeJitter = useToolSettingsStore((s) => s.settings.brushJitter.size);
@@ -308,6 +306,21 @@ export function BrushModal() {
                 ))}
               </div>
             </div>
+            <div className={styles.speedToggleRow}>
+              <span className={styles.speedToggleLabel}>Thin lines</span>
+              <div className={styles.speedToggleGroup} role="group" aria-label="Thin lines">
+                {[false, true].map((isOn) => (
+                  <button
+                    key={String(isOn)}
+                    className={`${styles.speedToggle}${brush.fineLines === isOn ? ` ${styles.speedToggleActive}` : ''}`}
+                    aria-pressed={brush.fineLines === isOn}
+                    onClick={() => setBrushSetting('fineLines', isOn)}
+                  >
+                    {isOn ? 'Fade' : 'Stay solid'}
+                  </button>
+                ))}
+              </div>
+            </div>
             <div className={styles.angleRow}>
               <AngleControl angle={brushAngle} onAngleChange={setBrushAngle} />
               <div className={styles.speedToggleGroup} role="group" aria-label="Tip direction">
@@ -341,9 +354,7 @@ export function BrushModal() {
             <Slider label="Angle Jitter" value={angleJitter} min={0} max={100} onChange={setAngleJitter} />
             <Slider label="Opacity Jitter" value={opacityJitter} min={0} max={100} onChange={setOpacityJitter} />
             <Slider label="Tip Variation" value={tipVariation} min={0} max={100} onChange={(v) => setBrushSetting('tipVariation', v)} />
-            <Slider label="Runs Dry" value={dryOut} min={0} max={400} sliderMax={120} onChange={(v) => setBrushSetting('dryOut', v)} suffix="×" />
-            <Slider label="Pooling" value={pooling} min={0} max={100} onChange={(v) => setBrushSetting('pooling', v)} />
-            <Slider label="Wet Edges" value={brushWetEdge} min={0} max={100} onChange={setBrushWetEdge} />
+            <Slider label="Edge Variation" value={brush.edgeVariation} min={0} max={100} onChange={(v) => setBrushSetting('edgeVariation', v)} />
             <Slider label="Speed Size" value={speedSize} min={0} max={speedSizeInvert ? 300 : 100} onChange={(v) => setBrushSpeedSetting('size', v)} />
             <div className={styles.speedToggleRow}>
               <span className={styles.speedToggleLabel}>Faster is</span>
@@ -383,6 +394,16 @@ export function BrushModal() {
                 </button>
               </div>
             </div>
+          </div>
+        );
+      case 'paint':
+        return (
+          <div className={styles.sliderSection}>
+            <Slider label="Runs Dry" value={brush.dryOut} min={0} max={400} sliderMax={120} onChange={(v) => setBrushSetting('dryOut', v)} suffix="×" />
+            <Slider label="Dry Look" value={brush.dryLook} min={0} max={100} onChange={(v) => setBrushSetting('dryLook', v)} disabled={brush.dryOut === 0} />
+            <Slider label="Streaks" value={brush.streakiness} min={0} max={100} onChange={(v) => setBrushSetting('streakiness', v)} />
+            <Slider label="Pooling" value={brush.pooling} min={0} max={100} onChange={(v) => setBrushSetting('pooling', v)} />
+            <Slider label="Wet Edges" value={brush.wetEdge} min={0} max={100} onChange={(v) => setBrushSetting('wetEdge', v)} />
           </div>
         );
       case 'pen':
@@ -463,17 +484,34 @@ export function BrushModal() {
                     <Slider label="Fill" value={texture.fill} min={10} max={100} onChange={(v) => setBrushTextureSetting('fill', v)} />
                     <Slider label="Softness" value={texture.softness} min={1} max={100} onChange={(v) => setBrushTextureSetting('softness', v)} />
                     <Slider label="Haze" value={texture.haze} min={0} max={100} onChange={(v) => setBrushTextureSetting('haze', v)} />
-                    <Slider label="Build-up" value={texture.buildUp} min={0} max={100} onChange={(v) => setBrushTextureSetting('buildUp', v)} />
                   </>
+                )}
+                {(textureBlendMode === 'height' || textureBlendMode === 'overlay') && (
+                  <Slider label="Build-up" value={texture.buildUp} min={0} max={100} onChange={(v) => setBrushTextureSetting('buildUp', v)} />
+                )}
+                {textureBlendMode === 'height' && (
+                  <select
+                    className={styles.select}
+                    value={texture.isRanked ? 'ranked' : 'own'}
+                    onChange={(e) => setBrushTextureSetting('isRanked', e.target.value === 'ranked')}
+                    title="Texture heights"
+                  >
+                    <option value="ranked">Heights spread evenly</option>
+                    <option value="own">Heights as in the picture</option>
+                  </select>
                 )}
                 <Slider label="Scale" value={textureScale} min={10} max={300} onChange={(v) => setBrushTextureSetting('scale', v)} />
                 <select
                   className={styles.select}
-                  value={isTextureOfPaper ? 'paper' : 'stroke'}
-                  onChange={(e) => setBrushTextureSetting('isPaper', e.target.value === 'paper')}
+                  value={isTextureOfPaper ? 'paper' : texture.startsAnywhere ? 'anywhere' : 'stroke'}
+                  onChange={(e) => {
+                    setBrushTextureSetting('isPaper', e.target.value === 'paper');
+                    setBrushTextureSetting('startsAnywhere', e.target.value === 'anywhere');
+                  }}
                   title="Texture position"
                 >
                   <option value="stroke">Starts with each stroke</option>
+                  <option value="anywhere">Starts anywhere with each stroke</option>
                   <option value="paper">Fixed to the canvas</option>
                 </select>
               </>

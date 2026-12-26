@@ -97,6 +97,7 @@ import {
   setBrushTextureState,
   setBrushHeightBlend,
   setBrushTipVariation,
+  setBrushMarks,
   setBrushPaperState,
   setTextLayerContent,
   renderTextLayer,
@@ -110,8 +111,8 @@ import {
 } from './wasm-bridge';
 import type { PathAnchor, TextEditingState, ChannelVisibility } from '../app/ui-store';
 import type { SelectionData } from '../app/store/types';
-import type { BrushTipData, BrushTextureData, BrushTextureBlendMode, SubBrush } from '../types/brush';
-import type { HeightSettings } from '../tools/brush/brush-texture-settings';
+import type { BrushMarks, BrushTipData, BrushTextureData, BrushTextureBlendMode, SubBrush } from '../types/brush';
+import type { BrushTextureSettings, HeightSettings } from '../tools/brush/brush-texture-settings';
 import type { Color } from '../types';
 import { colorSpansProp } from '../tools/text/text-color-spans';
 import type { TextLayer } from '../types/layers';
@@ -1002,6 +1003,20 @@ export function syncBrushTipVariation(engine: Engine, percent: number): void {
   if (tracked.brushTipVariation === percent) return;
   setBrushTipVariation(engine, percent / 100);
   tracked.brushTipVariation = percent;
+}
+
+/**
+ * How the brush marks: `lopsy_engine::document::paint::brush_gpu::MarkStyle`, whose
+ * order the numbers have. What a texture says counts for whatever dabs with it.
+ */
+export function syncBrushMarks(engine: Engine, marks: BrushMarks, { isRanked, startsAnywhere }: Pick<BrushTextureSettings, 'isRanked' | 'startsAnywhere'>): void {
+  const tracked = getTracked(engine);
+  const { dryLook, fineLines, edgeVariation, streakiness } = marks;
+  const numbers = [dryLook / 100, Number(fineLines), Number(startsAnywhere), edgeVariation / 100, streakiness / 100, Number(!isRanked)];
+  const key = numbers.join();
+  if (tracked.brushMarks === key) return;
+  setBrushMarks(engine, new Float32Array(numbers));
+  tracked.brushMarks = key;
 }
 
 /** What strokes that begin from now on do with their paper; `wetEdge` in percent. */
