@@ -1,16 +1,19 @@
-import { clamp, drawn, fractal, smoothstep } from '../../picture.mjs';
+import { clamp, drawn, fractal, grain, mix, smoothstep } from '../../picture.mjs';
 
 /**
- * Where a knife leaves paint, as a height, from where a stroke starts (the
- * middle of a texture that is not the paper's) outward: a full slab first,
- * then holes with torn edges, where the blade rode over the hollows.
+ * Where a knife leaves paint, as a height: wide slabs, smooth and level, that
+ * end in torn, sharp edges at holes where the blade rode over the hollows,
+ * with thin scraped paint round some of them. In 32 steps, to keep the file
+ * small.
  */
 export default function knifeSkips() {
-  const side = 384;
+  const side = 512;
   const values = drawn(side, side, (x, y) => {
-    const way = Math.hypot(x - 0.5, y - 0.5);
-    const slabs = fractal(x, y, 11, 5, 881, 0.68) - 0.5;
-    return Math.round(clamp(0.9 - way * 0.8 + slabs * 1.7 * smoothstep(0.02, 0.26, way)) * 31) / 31;
+    const land = fractal(x, y, 5, 5, 881, 0.62) + (grain(x, y, 90, 90, 882) - 0.5) * 0.06;
+    const scraped = fractal(x, y, 9, 3, 885);
+    const slab = smoothstep(0.42, 0.45, land);
+    const thin = smoothstep(0.36, 0.42, land) * mix(0.25, 0.6, scraped);
+    return Math.round(clamp(mix(thin, 0.86 + 0.14 * smoothstep(0.45, 0.6, land), slab)) * 31) / 31;
   });
   return { width: side, values };
 }
