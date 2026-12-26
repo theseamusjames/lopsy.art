@@ -17,10 +17,10 @@ const sumiBrush: MediaBrush = {
   sizeJitter: 20,
   speedSize: 30,
   speedSensitivity: 'low',
-  dryOut: 12,
-  pen: { lightestSize: 45, lightestOpacity: 55, curve: 80, mousePressure: 60, mouseSpeed: 50, mouseTaper: 60 },
+  dryOut: 16,
+  pen: { lightestSize: 45, lightestOpacity: 55, curve: 90, mousePressure: 55, mouseSpeed: 90, mouseTaper: 70 },
   // The tip is a height, and the texture even: how far the pen is pressed is how much of it marks.
-  texture: { picture: 'ink-even', blendMode: 'height', fill: 100, softness: 4.5, scale: 100 },
+  texture: { picture: 'ink-even', blendMode: 'height', fill: 100, softness: 2.8, scale: 100 },
 };
 
 export default sumiBrush;
