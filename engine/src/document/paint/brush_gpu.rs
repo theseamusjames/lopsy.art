@@ -163,7 +163,8 @@ pub struct BrushDab {
     pub heading: f32,
     /// And the size of the brush, whatever this dab's is, in texels.
     pub full_size: f32,
-    /// For a brush whose paint is thick: how much of a lip it leaves here, 0 to 1.
+    /// For a brush whose paint is thick: how much of a lip it leaves here, 0 to 1,
+    /// or how sharply it turns, 0 to -1.
     pub lip: f32,
 }
 

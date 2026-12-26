@@ -183,8 +183,15 @@ describe('DabStroke', () => {
     const line: Sample[] = [[0, 0, null], [200, 0, null]];
     const lipped = draw({ body: 50, push: 80 }, line).filter((d) => d.lip > 0);
     expect(Math.max(...lipped.map((d) => d.lip))).toBeCloseTo(0.8);
-    expect(Math.min(...lipped.map((d) => d.x))).toBeGreaterThan(193);
-    for (const brush of [{ body: 50 }, { push: 80 }]) expect(draw(brush, line).every((d) => d.lip === 0)).toBe(true);
+    expect(Math.min(...lipped.map((d) => d.x))).toBeGreaterThan(190);
+    for (const brush of [{ body: 50 }, { push: 80 }]) expect(draw(brush, line).every((d) => Math.abs(d.lip) === 0)).toBe(true);
+    // A tight turn has none of the ridges that would pile up inside it.
+    const round = (radius: number): number => {
+      const ring = Array.from({ length: 41 }, (_, i): Sample => [radius * Math.sin(i / 10), -radius * Math.cos(i / 10), null]);
+      return Math.min(...draw({ body: 50, push: 80 }, ring).map((d) => d.lip));
+    };
+    expect(round(10)).toBeLessThan(-0.9);
+    expect(round(60)).toBeGreaterThan(-0.05);
     // Thick paint lies in furrows, so every dab says which way they go.
     expect(draw({ body: 50 }, [[0, 0, null], [0, 90, null]])[0]!.heading).toBeCloseTo(Math.PI / 2);
   });

@@ -49,7 +49,7 @@ export interface Dab {
   readonly heading: number;
   /** The size of the brush, whatever this dab's is. */
   readonly fullSize: number;
-  /** Of thick paint: how much of a lip is left here, 0 to 1. */
+  /** Of thick paint: how much of a lip is left here, 0 to 1, or how sharply it turns here, 0 to -1. */
   readonly lip: number;
 }
 
@@ -146,7 +146,11 @@ const BEAD = 0.75;
 const BEAD_ADDS = 0.35;
 const BEAD_LOOKS_BACK = 1.5;
 /** Thick paint is left in a lip over this share of the brush's size. */
-const LIP = 0.3;
+const LIP = 0.45;
+/** How many times over a radius goes into the brush's size where its paint counts as turned, and where wholly; evened out over this share of the size. */
+const TURNS_FROM = 0.6;
+const TURNS_TO = 1.4;
+const TURN_EVENED = 0.12;
 /** A brush smaller than this holds as much paint for its way as one this size: a word written small does not run out. */
 const LEAST_LOAD = 64;
 /** The share of its way a loaded brush paints without a gap. */
@@ -244,6 +248,9 @@ export class DabStroke {
   private isTapering = false;
   private mousePressed: number | null = null;
   private isPen = false;
+  /** For thick paint: which way the last dab went, and how sharply the stroke turns. */
+  private lastHeading: number | null = null;
+  private turning = 0;
   /** For a brush that leaves a bead or a lip where it lifts: the dabs it would be in, and how much of its opacity each has. */
   private recent: Array<{ dab: Dab; gathered: number }> = [];
   private sinceDab = 0;
@@ -360,14 +367,26 @@ export class DabStroke {
     for (const { dab, gathered } of this.recent) {
       const back = this.travelled - dab.travelled;
       const near = Math.max(0, 1 - back / reach);
-      const lip = pushed * Math.max(0, 1 - back / (this.brush.size * LIP)) * (1 - dab.dryness);
+      const rise = Math.max(0, 1 - back / (this.brush.size * LIP));
+      const lip = pushed * rise * rise * (3 - 2 * rise) * (1 - dab.dryness);
       const amount = by * near * near * (3 - 2 * near) * (1 - dab.dryness);
       const now = Math.max(gathered, this.gatheredBy(amount));
       if (now <= gathered && lip <= 0) continue;
       const opacity = (dab.opacity * now) / gathered;
-      dabs.push({ ...dab, size: dab.size * (1 + SWELL * amount), opacity: opacity + (1 - opacity) * BEAD_ADDS * amount, lip });
+      dabs.push({ ...dab, size: dab.size * (1 + SWELL * amount), opacity: opacity + (1 - opacity) * BEAD_ADDS * amount, lip: lip > 0 ? lip : dab.lip });
     }
     this.recent = [];
+  }
+
+  /** How sharply a stroke of thick paint turns where it goes `heading`, `gone` from the last dab: 0 to 1. */
+  private turnBy(heading: number, gone: number): number {
+    if (this.brush.body <= 0 || this.brush.push <= 0) return 0;
+    if (this.lastHeading !== null && gone > 0) {
+      const by = Math.abs(Math.atan2(Math.sin(heading - this.lastHeading), Math.cos(heading - this.lastHeading)));
+      this.turning = mix(this.turning, (by / gone) * this.brush.size, 1 - Math.exp(-gone / (this.brush.size * TURN_EVENED)));
+    }
+    this.lastHeading = heading;
+    return Math.max(0, Math.min(1, (this.turning - TURNS_FROM) / (TURNS_TO - TURNS_FROM)));
   }
 
   /** The share of its opacity a brush paints with where so much ink has gathered. */
@@ -643,7 +662,7 @@ export class DabStroke {
       travelled: this.travelled,
       heading,
       fullSize: brush.size,
-      lip: 0,
+      lip: -this.turnBy(heading, gone),
     };
     dabs.push(dab);
     if (brush.liftPooling > 0 || brush.body > 0) {
