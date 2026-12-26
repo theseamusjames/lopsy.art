@@ -131,6 +131,7 @@ engine/
       overlay_renderer.rs # Grid, rulers, marching ants, brush cursor
       paint/            # Tools that put pixels on a layer
         brush_gpu.rs      # Brush & eraser dab rendering (GPU)
+        wet_edge_gpu.rs   # A brush stroke darker along its rim (off unless the brush asks)
         clone_stamp_gpu.rs # Clone stamp per-dab rendering
         dodge_burn_gpu.rs # Dodge/burn tool
         gradient_gpu.rs   # Linear/radial gradient rendering
@@ -170,6 +171,7 @@ gpu/shaders/
   brush/
     brush_dab_*.wgsl      # Brush dab: circle, alpha tip, colour tip
     eraser_dab.wgsl       # Eraser dab with selection mask support
+    wet_edge.wgsl         # A whole stroke's paint moved to its rim
     clone_stamp.wgsl      # Per-dab clone with bounds checking
     dodge_burn.wgsl       # Dodge/burn dab
   effects/
