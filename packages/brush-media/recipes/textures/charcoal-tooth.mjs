@@ -1,10 +1,11 @@
-import { mix, smoothstep } from '../../picture.mjs';
-import { tooth } from '../../tooth.mjs';
+import { mix } from '../../picture.mjs';
+import { marks, pits, tooth } from '../../tooth.mjs';
 
-/** A board under a dense stick: broad tops that take a dark grey at once, and a thin smear in the pits. */
+/** Rag paper under a dense stick: creases between its fibres, of every depth, and small pits; the sheet between them takes black. */
 export default function charcoalTooth() {
-  const side = 256;
-  const tops = tooth(side, [[0.75, 0.8], [1.4, 1], [2.8, 0.35]], 71);
-  const smear = tooth(side, [[0.6, 1], [1.3, 0.5]], 72);
-  return { width: side, values: tops.map((v, i) => mix(0.18 + 0.2 * smear[i], 0.76 + 0.18 * smear[i], smoothstep(0.02, 0.94, v))) };
+  const side = 384;
+  const creases = marks(side, { count: 5200, least: 1.2, most: 3, long: 3, seed: 71 });
+  const holes = pits(side, { across: 58, least: 1.6, most: 4.6, seed: 72 });
+  const fine = tooth(side, [[0.6, 1], [1.8, 0.7], [9, 0.5]], 73);
+  return { width: side, values: fine.map((v, i) => Math.max(0.05, mix(0.5, 1, v ** 0.8) * (1 - 0.42 * creases[i] ** 1.5) * (1 - 0.62 * holes[i]))) };
 }
