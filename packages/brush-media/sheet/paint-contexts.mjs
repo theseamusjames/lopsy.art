@@ -154,6 +154,7 @@ export const PAINT_CONTEXTS = {
   'until-empty': { label: 'until the brush is empty, even and fast', draw: untilEmpty },
   'wash-in-strokes': { label: 'filled block and second color', draw: takingPaint('wash') },
   'painted-in-strokes': { label: 'still life painted', draw: takingPaint('painted') },
+  'long-fill': { label: 'filled without lifting, twice', draw: (...all) => CONTEXTS.area.draw(...all) },
   dabs: { label: 'loaded dabs', draw: thickDabs },
   'light-over-dark': { label: 'light over dark, thin and thick', draw: lightOverDark },
   'worked-together': { label: 'two colors worked together', draw: workedTogether },
