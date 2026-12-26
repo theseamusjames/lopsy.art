@@ -410,6 +410,11 @@ pub fn set_brush_height_blend(engine: &mut EngineInner, blend: brush_gpu::Height
     engine.brush.height_blend = blend;
 }
 
+/// How differently each stroke has the brush's tip, 0 (as it is) to 1.
+pub fn set_brush_tip_variation(engine: &mut EngineInner, variation: f32) {
+    engine.brush.tip_variation = if variation.is_finite() { variation.clamp(0.0, 1.0) } else { 0.0 };
+}
+
 /// The opacity the brush is set to, 0 to 1, for the dabs from now on. A dab's
 /// own is less by what a light touch or a fade takes off, and a texture that
 /// is a height makes less coverage of that, not a paler mark.

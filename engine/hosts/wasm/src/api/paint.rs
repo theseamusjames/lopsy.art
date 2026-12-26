@@ -216,6 +216,11 @@ pub fn set_brush_height_blend(engine: &mut Engine, fill: f32, softness: f32, haz
     lopsy_engine::commands::paint::set_brush_height_blend(&mut engine.inner, blend)
 }
 
+#[wasm_bindgen(js_name = "setBrushTipVariation")]
+pub fn set_brush_tip_variation(engine: &mut Engine, variation: f32) {
+    lopsy_engine::commands::paint::set_brush_tip_variation(&mut engine.inner, variation)
+}
+
 #[wasm_bindgen(js_name = "setBrushStrength")]
 pub fn set_brush_strength(engine: &mut Engine, strength: f32) {
     lopsy_engine::commands::paint::set_brush_strength(&mut engine.inner, strength)

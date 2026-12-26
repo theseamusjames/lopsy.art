@@ -28,6 +28,7 @@ struct Params {
     u_strokePlace: vec2<f32>,
     u_strength: f32,
     u_dry: vec4<f32>,
+    u_tipWarp: vec4<f32>,
 }
 @group(0) @binding(0) var<uniform> params: Params;
 @group(0) @binding(1) var u_selectionMask: texture_2d<f32>;
@@ -49,6 +50,13 @@ fn computeTipUV(fragPos: vec2<f32>, center: vec2<f32>, jSize: f32, jAngle: f32) 
     let sa = sin(jAngle);
     tipUV = mat2x2<f32>(ca, sa, -sa, ca) * tipUV;
     tipUV /= params.u_tipAspect;
+    // This stroke's own tip: turned over or not, and its hairs moved across it
+    // between its two sides, which stay where they are.
+    if (params.u_tipWarp.x != 0.0) {
+        let y = clamp(tipUV.y, -0.5, 0.5);
+        let moved = params.u_tipWarp.y * (0.25 - y * y) + params.u_tipWarp.z * sin(6.2831853 * y);
+        tipUV.y = (tipUV.y + moved) * params.u_tipWarp.x;
+    }
     return tipUV + 0.5;
 }
 

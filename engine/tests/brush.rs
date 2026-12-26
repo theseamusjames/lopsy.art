@@ -379,3 +379,33 @@ fn each_stroke_turns_a_texture_that_is_not_the_papers_its_own_way() {
     }
     assert_eq!(first, turns().unwrap(), "the same strokes in the same order are the same");
 }
+
+#[test]
+fn strokes_vary_their_tip_only_if_they_are_to_and_keep_its_sides() {
+    // Hairs across a tip that is whole at its two sides.
+    let hairs: Vec<u8> = (0..64 * 64).map(|i| if [0, 1, 2, 9, 17, 22, 35, 41, 50, 61, 62, 63].contains(&(i / 64)) { 255 } else { 40 }).collect();
+    // The alphas across each of eight strokes.
+    let strokes = |variation: f32| {
+        let mut e = engine(0)?;
+        paint::upload_brush_tip(&mut e, &hairs, 64, 64).unwrap();
+        paint::set_brush_tip_state(&mut e, true, 0.0, false);
+        paint::set_brush_tip_variation(&mut e, variation);
+        Some((0..8).map(|_| {
+            paint::begin_stroke(&mut e, LAYER).unwrap();
+            paint::apply_brush_dab(&mut e, LAYER, 100.0, 60.0, 64.0, 1.0, 0.2, 0.4, 0.8, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0);
+            let stroke = block_on(e.gpu().read_rgba_f32(e.brush.stroke_textures[LAYER], 0, 0, W, H)).expect("pixels");
+            paint::end_stroke(&mut e, LAYER);
+            (0..H as i32).map(|y| alpha(&stroke, 100, y)).collect::<Vec<f32>>()
+        }).collect::<Vec<_>>())
+    };
+    let Some(same) = strokes(0.0) else { return };
+    assert!(same.windows(2).all(|p| p[0] == p[1]));
+    let varied = strokes(1.0).unwrap();
+    for (i, stroke) in varied.iter().enumerate() {
+        assert!(varied[..i].iter().all(|other| other != stroke), "stroke {i} is like another");
+        let painted = |s: &[f32]| (s.iter().position(|a| *a > 0.1).unwrap(), s.iter().rposition(|a| *a > 0.1).unwrap());
+        assert_eq!(painted(stroke), painted(&same[0]), "as wide as it was");
+        let hairs = stroke.windows(2).filter(|p| p[0] <= 0.5 && p[1] > 0.5).count();
+        assert!((7..=9).contains(&hairs), "no hair is lost or folded over another: {hairs}");
+    }
+}
