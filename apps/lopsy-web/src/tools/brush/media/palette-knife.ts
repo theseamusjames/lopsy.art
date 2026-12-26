@@ -13,6 +13,8 @@ const paletteKnife: MediaBrush = {
   opacity: 100,
   opacityJitter: 13,
   isSmooth: true,
+  body: 60,
+  push: 80,
   edgeVariation: 50,
   dryOut: 30,
   dryLook: 90,
