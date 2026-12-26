@@ -135,6 +135,14 @@ One file, `apps/lopsy-web/src/tools/brush/media/<brush>.ts`, whose default
 export is a `MediaBrush` (`media-brushes.ts` says what is in it). It is found
 by being there; no list names it. Tips and textures are named by file.
 
+The Brushes dialog shows it by a stroke the editor drew. Draw that when the brush
+is new, and again when its look has changed (a second or two; `all` draws every built-in preset's
+and deletes those of presets that are gone):
+
+```bash
+node apps/lopsy-web/scripts/preset-strokes.mjs builtin-<brush>
+```
+
 ## A sheet
 
 `sheets/<brush>.json`:
