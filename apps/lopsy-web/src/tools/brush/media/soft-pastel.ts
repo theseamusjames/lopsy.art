@@ -17,7 +17,10 @@ const softPastel: MediaBrush = {
   angleJitter: 5,
   speedSize: 8,
   speedSensitivity: 'low',
-  pen: { lightestSize: 80, lightestOpacity: 28, flatSize: 200 },
+  pen: {
+    lightestSize: 80, lightestOpacity: 28, flatSize: 200,
+    mousePressure: 40, mouseSpeed: 60, mouseTaper: 65,
+  },
   texture: {
     picture: 'pastel-velvet', scale: 100, isPaper: true,
     blendMode: 'height', fill: 92, softness: 70, haze: 5, buildUp: 70,
