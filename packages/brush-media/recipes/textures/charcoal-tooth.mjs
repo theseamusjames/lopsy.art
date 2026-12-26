@@ -1,9 +1,9 @@
-import { smoothstep } from '../../picture.mjs';
-import { tooth } from '../../tooth.mjs';
+import { pebbles, tooth } from '../../tooth.mjs';
 
-/** Paper under a dense, hard-pressed stick: mostly covered, with sharp small pits. */
+/** A pebbled board under a dense stick: broad flat tops, and cracks between them. */
 export default function charcoalTooth() {
   const side = 256;
-  const hills = tooth(side, [[0.65, 0.8], [1.2, 1], [2.2, 0.35]], 71);
-  return { width: side, values: hills.map((v) => smoothstep(0.06, 0.46, v)) };
+  const board = pebbles(52, 73);
+  const relief = (x, y) => 0.7 * board(x, y);
+  return { width: side, values: tooth(side, [[0.85, 0.8], [1.5, 0.6], [3.5, 0.25]], 71, relief) };
 }
