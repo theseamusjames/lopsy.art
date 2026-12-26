@@ -16,7 +16,10 @@ const graphitePencil: MediaBrush = {
   angleJitter: 100,
   speedSize: 20,
   speedSensitivity: 'low',
-  pen: { lightestSize: 50, lightestOpacity: 6, flatSize: 400, curve: 85 },
+  pen: {
+    lightestSize: 50, lightestOpacity: 6, flatSize: 400, curve: 85,
+    mousePressure: 48, mouseSpeed: 60, mouseTaper: 60,
+  },
   texture: { picture: 'pencil-graphite-tooth', blendMode: 'overlay', scale: 80, isPaper: true },
 };
 
