@@ -16,8 +16,9 @@ const watercolorRound: MediaBrush = {
   isTurnedByStroke: true,
   isWash: true,
   tipVariation: 50,
-  dryOut: 44,
-  fade: 5000,
+  dryOut: 100,
+  fade: 3600,
+  dryLook: 90,
   pooling: 80,
   liftPooling: 50,
   wetEdge: 80,
@@ -25,7 +26,7 @@ const watercolorRound: MediaBrush = {
   speedSensitivity: 'low',
   pen: {
     lightestSize: 30, lightestOpacity: 80, flatSize: 140, curve: 70, isPointed: true,
-    mousePressure: 80, mouseSpeed: 60, mouseTaper: 50, mouseTaperLength: 100,
+    mousePressure: 80, mouseSpeed: 60, mouseTaper: 75, mouseTaperLength: 120,
   },
   texture: { picture: 'watercolor-granules', blendMode: 'multiply', scale: 100, isPaper: true },
 };
