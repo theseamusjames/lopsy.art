@@ -212,3 +212,38 @@ fn each_dab_of_a_run_turns_the_tip_by_its_own_angle() {
     assert!(alpha(&pixels, 55, 60) > 0.9 && alpha(&pixels, 40, 75) == 0.0, "it lies");
     assert!(alpha(&pixels, 135, 60) == 0.0 && alpha(&pixels, 120, 75) > 0.9, "it stands");
 }
+
+/// A grain whose every height there is as much of.
+fn with_even_grain(engine: &mut EngineInner, fill: f32) {
+    let grain: Vec<u8> = (0..64 * 64_u32).map(|i| (i.wrapping_mul(2_654_435_761) >> 24) as u8).collect();
+    paint::upload_brush_texture(engine, &grain, 64, 64).unwrap();
+    paint::set_brush_texture_state(engine, true, 1.0, 3);
+    paint::set_brush_texture_fill(engine, fill);
+    paint::set_brush_paper_state(engine, true, 0.0);
+}
+
+#[test]
+fn a_height_is_covered_from_its_peaks_down_at_the_brushs_own_opacity() {
+    // The middle of a dab of `opacity` with a brush of `strength`: how much is
+    // painted, and how strongly where it is most.
+    let painted = |opacity: f32, strength: f32, fill: f32| {
+        let mut e = engine(0)?;
+        with_even_grain(&mut e, fill);
+        paint::set_brush_strength(&mut e, strength);
+        paint::begin_stroke(&mut e, LAYER).unwrap();
+        paint::apply_brush_dab(&mut e, LAYER, 100.0, 60.0, 90.0, 1.0, 0.2, 0.4, 0.8, 1.0, opacity, 1.0, 0.0, 0.0, 0.0);
+        paint::end_stroke(&mut e, LAYER);
+        let pixels = layer_pixels(&e);
+        let inside: Vec<f32> = (40..80).flat_map(|y| (80..120).map(move |x| (x, y))).map(|(x, y)| alpha(&pixels, x, y)).collect();
+        let share = inside.iter().filter(|a| **a > strength / 2.0).count() as f32 / inside.len() as f32;
+        Some((share, inside.iter().copied().fold(0.0, f32::max)))
+    };
+    let Some((light, peak)) = painted(0.15, 0.6, 1.0) else { return };
+    assert!((0.1..0.3).contains(&light) && peak > 0.55, "a light touch: {light} of it at {peak}");
+    let (half, peak) = painted(0.3, 0.6, 1.0).unwrap();
+    assert!((0.4..0.6).contains(&half) && (0.59..0.61).contains(&peak), "{half} of it at {peak}");
+    assert!(painted(0.6, 0.6, 1.0).unwrap().0 > 0.999, "pressed fully it is filled");
+    let (kept, peak) = painted(0.6, 0.6, 0.7).unwrap();
+    assert!((0.65..0.85).contains(&kept) && peak > 0.59, "unless it is not to be: {kept} at {peak}");
+    assert_eq!(painted(0.0, 0.6, 1.0).unwrap().1, 0.0);
+}

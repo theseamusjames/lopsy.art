@@ -1,5 +1,8 @@
 // The body every brush dab shader shares: jitter, the brush texture and the
 // selection mask applied to that shader's `computeDab`.
+// Half of the span of heights over which paint thins to nothing: grain's edge.
+const HEIGHT_SOFTNESS: f32 = 0.12;
+
 @fragment
 fn fs_main(@location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {
     let fragPos = uv * params.u_texSize;
@@ -25,6 +28,14 @@ fn fs_main(@location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {
             result = vec4<f32>(result.rgb * texVal, result.a * texVal);
         } else if (params.u_textureBlendMode == 1) {
             result = vec4<f32>(result.rgb * (1.0 - texVal), result.a * (1.0 - texVal));
+        } else if (params.u_textureBlendMode == 3) {
+            // The texture is the paper's height, and the dab's coverage how
+            // far down from its peaks the brush reaches: what is reached is
+            // painted at the brush's own opacity, however light the touch.
+            let reach = clamp(result.a / max(params.u_strength, 0.001), 0.0, 1.0) * params.u_textureFill;
+            let level = mix(1.0 + HEIGHT_SOFTNESS, -HEIGHT_SOFTNESS, reach);
+            let m = params.u_strength * smoothstep(level - HEIGHT_SOFTNESS, level + HEIGHT_SOFTNESS, texVal);
+            result = vec4<f32>(result.rgb * (m / max(result.a, 0.001)), m);
         } else {
             var m = 1.0 - 2.0 * (1.0 - result.a) * (1.0 - texVal);
             if (result.a < 0.5) { m = 2.0 * result.a * texVal; }

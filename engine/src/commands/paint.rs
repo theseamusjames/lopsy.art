@@ -400,6 +400,19 @@ pub fn set_brush_texture_state(engine: &mut EngineInner, has_texture: bool, scal
     engine.brush.texture_blend_mode = blend_mode;
 }
 
+/// How a texture that is a height (blend mode 3) takes paint: `fill` is how
+/// much of it full coverage reaches, 0 to 1.
+pub fn set_brush_texture_fill(engine: &mut EngineInner, fill: f32) {
+    engine.brush.texture_fill = if fill.is_finite() { fill.clamp(0.0, 1.0) } else { 1.0 };
+}
+
+/// The opacity the brush is set to, 0 to 1, for the dabs from now on. A dab's
+/// own is less by what a light touch or a fade takes off, and a texture that
+/// is a height makes less coverage of that, not a paler mark.
+pub fn set_brush_strength(engine: &mut EngineInner, strength: f32) {
+    engine.brush.strength = if strength.is_finite() { strength.clamp(0.0, 1.0) } else { 1.0 };
+}
+
 /// What a stroke does with its paper, for strokes that begin from now on:
 /// whether the brush's texture lies still under all of them, and how much
 /// darker their rims dry, 0 (as painted) to 1.

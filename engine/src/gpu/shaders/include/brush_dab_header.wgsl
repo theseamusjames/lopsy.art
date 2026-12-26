@@ -24,6 +24,8 @@ struct Params {
     u_brushTextureSize: vec2<f32>,
     u_strokeOrigin: vec2<f32>,
     u_textureRotation: f32,
+    u_textureFill: f32,
+    u_strength: f32,
 }
 @group(0) @binding(0) var<uniform> params: Params;
 @group(0) @binding(1) var u_selectionMask: texture_2d<f32>;
