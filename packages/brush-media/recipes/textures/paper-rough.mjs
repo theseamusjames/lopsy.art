@@ -1,13 +1,18 @@
-import { drawn, fractal, grain, levelled } from '../../picture.mjs';
+import { drawn, fractal, grain, levelled, mix } from '../../picture.mjs';
 
 /**
- * Rough watercolor paper as a height: small sharp peaks, and wide shallow
- * hollows that a dry brush misses altogether. In 32 steps, to keep the file
- * small.
+ * Rough watercolor paper as a height. Its peaks are of all sizes: broad
+ * pebbles, small ones on their shoulders and a fine tooth over both, closer
+ * together here and further apart there. In 32 steps, to keep the file small.
  */
 export default function paperRough() {
-  const side = 320;
-  const values = levelled(drawn(side, side, (x, y) =>
-    fractal(x, y, 37, 3, 871, 0.95) + (grain(x, y, 71, 67, 872) - 0.5) * 0.7 + (fractal(x, y, 7, 2, 874) - 0.5) * 0.35));
+  const side = 384;
+  const values = levelled(drawn(side, side, (x, y) => {
+    const pebbles = Math.abs(grain(x, y, 43, 41, 871) - 0.5) * 2;
+    const small = grain(x, y, 87, 91, 872);
+    const tooth = grain(x, y, 171, 167, 873);
+    const where = fractal(x, y, 5, 3, 874);
+    return (1 - pebbles) * 0.5 + small * mix(0.25, 0.65, where) + tooth * 0.42 + where * 0.3;
+  }));
   return { width: side, values: values.map((v) => Math.round(v * 31) / 31) };
 }
