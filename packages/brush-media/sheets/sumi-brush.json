@@ -25,7 +25,7 @@
     [
       270,
       [
-        "dipped-letters",
+        "handwriting",
         1.1
       ],
       [
@@ -64,7 +64,7 @@
     "#b3261e"
   ],
   "sizes": {
-    "dipped-letters": 0.17,
+    "handwriting": 0.17,
     "still-life": 0.18,
     "sphere": 0.2,
     "hatching": 0.36,
