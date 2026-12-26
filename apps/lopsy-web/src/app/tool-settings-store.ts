@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import type { BrushPreset, BrushTextureData } from '../types/brush';
 import type { ToolSettings } from './tool-settings-types';
-import { BUILTIN_PRESETS, BUILTIN_TEXTURES, createPresetId } from '../tools/brush/builtin-presets';
+import { BUILTIN_PRESETS, BUILTIN_TEXTURES, createPresetId, inBuiltinOrder } from '../tools/brush/builtin-presets';
 import { colorEquals } from '../utils/color';
 import { clampAspectRatioTerm } from '../utils/aspect-ratio';
 import { DEFAULT_TOOL_SETTINGS_SLICES } from './tool-settings-slices';
@@ -341,7 +341,7 @@ export const useToolSettingsStore = create<ToolSettings>((set, get) => ({
   clearSubBrushes: () => set({ activeSubBrushes: [] }),
   addPreset: (preset) => set((s) => ({ presets: [...s.presets, preset] })),
   addPresets: (presets) => set((s) => ({
-    presets: [...s.presets, ...presets],
+    presets: inBuiltinOrder([...s.presets, ...presets]),
     brushTextures: withPresetTextures(s.brushTextures, presets),
   })),
   saveCurrentAsPreset: (name) => {

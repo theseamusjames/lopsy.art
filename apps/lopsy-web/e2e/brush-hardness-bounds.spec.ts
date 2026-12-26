@@ -59,17 +59,23 @@ async function pushHistory(page: Page) {
   await settled(page);
 }
 
-async function selectTriangleBrush(page: Page) {
+async function selectDiamondBrush(page: Page) {
   await page.evaluate(() => {
     const store = (window as unknown as Record<string, unknown>).__toolSettingsStore as {
       getState: () => {
         presets: Array<{ id: string; name: string }>;
         setActivePreset: (id: string) => void;
+        setBrushSetting: (key: string, value: number) => void;
+        setBrushJitterSetting: (key: string, value: number) => void;
       };
     };
     const s = store.getState();
-    const triangle = s.presets.find((p) => p.name === 'Diamond');
-    if (triangle) s.setActivePreset(triangle.id);
+    const diamond = s.presets.find((p) => p.name === 'Diamond');
+    if (!diamond) throw new Error('There is no Diamond preset');
+    s.setActivePreset(diamond.id);
+    // The preset is a stamp: here each dab must be where it is clicked, at its full size.
+    s.setBrushSetting('scatter', 0);
+    s.setBrushJitterSetting('size', 0);
   });
 }
 
@@ -111,7 +117,7 @@ test.describe('Brush Hardness Bounds', () => {
     // Select brush tool, diamond tip, white color, size 150
     await page.keyboard.press('b');
     await settled(page);
-    await selectTriangleBrush(page);
+    await selectDiamondBrush(page);
     await setForegroundColor(page, 255, 255, 255);
     await setToolOption(page, 'Size', 150);
 

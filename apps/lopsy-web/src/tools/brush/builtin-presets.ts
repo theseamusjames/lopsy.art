@@ -206,20 +206,61 @@ export const BUILTIN_PRESETS: BrushPreset[] = [
     id: 'builtin-diamond',
     name: 'Diamond',
     tip: generateDiamondTip(32),
-    size: 20,
+    size: 26,
     hardness: 100,
-    spacing: 1,
-    scatter: 0,
+    spacing: 150,
+    scatter: 35,
     angle: 0,
     opacity: 100,
     flow: 100,
     isCustom: false,
+    sizeJitter: 70,
   },
   {
     id: 'builtin-slash',
     name: 'Slash',
     tip: generateSlashTip(8, 32),
-    size: 20,
+    size: 30,
+    hardness: 100,
+    spacing: 35,
+    scatter: 6,
+    angle: 0,
+    opacity: 100,
+    flow: 100,
+    isCustom: false,
+    sizeJitter: 30,
+    angleJitter: 4,
+  },
+  {
+    id: 'builtin-spray',
+    name: 'Spray',
+    tip: generateNoiseTip(48),
+    size: 50,
+    hardness: 100,
+    spacing: 15,
+    scatter: 0,
+    angle: 0,
+    opacity: 50,
+    flow: 40,
+    isCustom: false,
+    angleJitter: 100,
+  },
+];
+
+/** The size and dynamics of the stamps among the engine's picture tips, by file name. */
+const BITMAP_STAMPS: Readonly<Record<string, Partial<BrushPreset>>> = {
+  star: { size: 30, spacing: 89, scatter: 38, sizeJitter: 79, angleJitter: 69 },
+  triangle: { size: 30, spacing: 130, scatter: 40, sizeJitter: 60, angleJitter: 100 },
+  bubbles: { size: 45, spacing: 110, scatter: 30, sizeJitter: 60, angleJitter: 100 },
+};
+
+/** The preset of a picture in `engine/brushes/`. One that is not a stamp draws a continuous line. */
+export function bitmapPreset(fileName: string, name: string, tip: BrushTipData): BrushPreset {
+  return {
+    id: `builtin-bitmap-${fileName}`,
+    name,
+    tip,
+    size: 30,
     hardness: 100,
     spacing: 1,
     scatter: 0,
@@ -227,21 +268,35 @@ export const BUILTIN_PRESETS: BrushPreset[] = [
     opacity: 100,
     flow: 100,
     isCustom: false,
-  },
-  {
-    id: 'builtin-spray',
-    name: 'Spray',
-    tip: generateNoiseTip(48),
-    size: 25,
-    hardness: 100,
-    spacing: 1,
-    scatter: 80,
-    angle: 0,
-    opacity: 50,
-    flow: 40,
-    isCustom: false,
-  },
+    ...BITMAP_STAMPS[fileName],
+  };
+}
+
+/** The brushes that draw a line, then the stamps. */
+const BUILTIN_ORDER: readonly string[] = [
+  'builtin-hard-round',
+  'builtin-soft-round',
+  'builtin-airbrush',
+  'builtin-square',
+  'builtin-bitmap-caligraphic-angle',
+  'builtin-bitmap-caligraphic-rounded',
+  'builtin-bitmap-calligraphic-split',
+  'builtin-bitmap-star',
+  'builtin-bitmap-triangle',
+  'builtin-diamond',
+  'builtin-bitmap-bubbles',
+  'builtin-slash',
+  'builtin-spray',
 ];
+
+/** The engine's tips arrive after the generated ones, but have places among them. The rest follow as they are. */
+export function inBuiltinOrder(presets: readonly BrushPreset[]): BrushPreset[] {
+  const placeOf = ({ id }: BrushPreset): number => {
+    const place = BUILTIN_ORDER.indexOf(id);
+    return place < 0 ? BUILTIN_ORDER.length : place;
+  };
+  return [...presets].sort((a, b) => placeOf(a) - placeOf(b));
+}
 
 export function createPresetId(): string {
   return uid();

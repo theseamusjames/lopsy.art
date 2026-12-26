@@ -1,6 +1,7 @@
 import { getBuiltinBrushTip, listBuiltinBrushTips } from '../../engine-wasm/wasm-bridge';
 import { useToolSettingsStore } from '../../app/tool-settings-store';
 import type { BrushTextureData, BrushTipData, BrushPreset } from '../../types/brush';
+import { bitmapPreset } from './builtin-presets';
 import { MEDIA_BRUSHES, MEDIA_TEXTURE_URLS, MEDIA_TIP_URLS, mediaPreset, picturesOf } from './media-brushes';
 
 /** A tip's coverage is how dark and opaque the picture is; a texture's value is how light. */
@@ -58,19 +59,7 @@ async function addBitmapBrushes(): Promise<void> {
     const pngBytes = getBuiltinBrushTip(name);
     if (!pngBytes) continue;
     const tip = await decodePngToGrayscale(new Blob([new Uint8Array(pngBytes)], { type: 'image/png' }), 'tip');
-    presets.push({
-      id: `builtin-bitmap-${name}`,
-      name: prettyName(name),
-      tip,
-      size: 30,
-      hardness: 100,
-      spacing: 1,
-      scatter: 0,
-      angle: 0,
-      opacity: 100,
-      flow: 100,
-      isCustom: false,
-    });
+    presets.push(bitmapPreset(name, prettyName(name), tip));
   }
 
   if (presets.length > 0) {

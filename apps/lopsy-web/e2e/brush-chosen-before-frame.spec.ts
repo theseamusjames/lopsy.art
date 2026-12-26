@@ -130,12 +130,12 @@ test.describe('A stroke begun before the frame that follows the choice of its br
   });
 
   test('has the brush\'s tip from its first dab', async ({ page }) => {
-    await choosePreset(page, 'Slash', { isHeld: true });
+    await choosePreset(page, 'Calligraphic Split', { isHeld: true });
     await clickAt(page, 100, 150);
     await clickAt(page, 300, 150);
     await page.screenshot({ path: 'e2e/screenshots/brush-chosen-before-frame-tip.png' });
 
-    // The tip is a narrow bar; without it the dab would be a disc.
+    // The tip is two narrow bars; without it the dab would be a disc.
     const first = await inkOf(page, 40, 160, 150, 60);
     const second = await inkOf(page, 240, 360, 150, 60);
     expect(second.area).toBeGreaterThan(50);

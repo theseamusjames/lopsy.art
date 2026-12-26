@@ -294,11 +294,17 @@ test.describe('Brush jitter (#346)', () => {
         getState: () => {
           presets: Array<{ id: string; name: string }>;
           setActivePreset: (id: string) => void;
+          setBrushSetting: (key: string, value: number) => void;
         };
       };
       const s = ts.getState();
       const slash = s.presets.find((p) => p.name === 'Slash');
-      if (slash) s.setActivePreset(slash.id);
+      if (!slash) throw new Error('There is no Slash preset');
+      s.setActivePreset(slash.id);
+      // Only the angle jitter may make the two strokes differ: the preset's
+      // scatter is chance too, and its spacing leaves gaps.
+      s.setBrushSetting('spacing', 1);
+      s.setBrushSetting('scatter', 0);
     });
     await settled(page);
 
