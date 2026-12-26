@@ -354,11 +354,16 @@ export class DabStroke {
 
   private addNode(node: Node): Dab[] {
     // Streaks and a turning tip need to know which way the stroke goes.
-    if ((!this.brush.isTurnedByStroke && this.brush.dryOut <= 0 && this.brush.streakiness <= 0) || this.heading) return this.leadTo(node);
+    if ((!this.isTurning() && this.brush.dryOut <= 0 && this.brush.streakiness <= 0) || this.heading) return this.leadTo(node);
     this.waiting.push(node);
     const first = this.waiting[0]!;
     const way = distance(first, node);
     return way >= this.rope() / 2 ? this.startTowards({ x: (node.x - first.x) / way, y: (node.y - first.y) / way }) : [];
+  }
+
+  /** Whether the tip turns with the stroke, which a brush may have it do for a mouse alone. */
+  private isTurning(): boolean {
+    return this.brush.isTurnedByStroke || (!this.isPen && this.brush.pen.mouseTurns);
   }
 
   private rope(): number {
@@ -568,7 +573,7 @@ export class DabStroke {
     const aside = brush.scatter > 0 ? (this.random() - 0.5) * 2 * (brush.scatter / 100) * size * 2 : 0;
     const heading = this.heading ? Math.atan2(this.heading.y, this.heading.x) : 0;
     let turned = 0;
-    if (brush.isTurnedByStroke) turned = heading;
+    if (this.isTurning()) turned = heading + (this.isPen ? 0 : (pen.mouseAngle * Math.PI) / 180);
     else if (pen.isTurnedByPen && Math.hypot(node.leanX, node.leanY) > 0.05) turned = Math.atan2(node.leanY, node.leanX);
     dabs.push({
       x: node.x - dirY * aside,

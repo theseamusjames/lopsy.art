@@ -93,6 +93,10 @@ export interface BrushPresetPen {
   readonly mouseTaper?: number;
   /** Percent of the brush's size (20-400, 150 if left out): over what length. The end trails the pointer by it until the button is up. */
   readonly mouseTaperLength?: number;
+  /** The tip turns with the way the stroke goes, as `isTurnedByStroke` has it; a pen's does not, and may follow its lean. */
+  readonly mouseTurns?: boolean;
+  /** For `mouseTurns`: degrees (0-360) added to the brush's angle, which is a pen's. */
+  readonly mouseAngle?: number;
 }
 
 /** How a brush marks beyond its dabs and its texture. Each is off at 0 or `false`; numbers are percent (0-100). */

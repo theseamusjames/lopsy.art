@@ -101,6 +101,10 @@ one that is in `engine/brushes/` is taken.
   harder when slow and lighter when fast. `mouseTaper` (0 to 100) presses the stroke
   in and lifts it off, over `mouseTaperLength` (20 to 400 % of its size, 150 if
   left out) at each end; the mark trails the pointer by that, so keep it short. Look at them with `--mouse`.
+- **`pen.mouseTurns: true`** turns the tip with the stroke for a mouse, which has no lean,
+  while a pen's lean turns it by `isTurnedByPen`: a knife. `mouseAngle` (0 to 360, 0 if
+  left out) is added to the brush's `angle` then: with `angle: 338`, 22 has the
+  picture's right side lead squarely.
 - **`pen.curve`** (20 to 300, 60 if left out) is how pressure is felt: over 100, the
   ends of a stroke are pointed.
 - **`pen.isPointed: true`** closes a pen's strokes to a point at both ends: pressure is
