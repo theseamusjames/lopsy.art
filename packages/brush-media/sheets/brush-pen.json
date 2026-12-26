@@ -1,0 +1,6 @@
+{
+  "layout": "fine",
+  "width": 32,
+  "colors": ["#0a0a0c", "#0a0a0c"],
+  "sizes": { "handwriting": 0.42, "still-life": 0.36, "sphere": 0.36, "hatching": 0.42, "ramp": 0.36, "wash": 0.8 }
+}
