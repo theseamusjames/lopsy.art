@@ -14,12 +14,15 @@ const acrylicFlat: MediaBrush = {
   isSmooth: true,
   isTurnedByStroke: true,
   tipVariation: 100,
+  edgeVariation: 60,
+  streakiness: 7,
   dryOut: 55,
+  dryLook: 70,
   pen: {
     lightestSize: 82, lightestOpacity: 80,
     mousePressure: 75, mouseSpeed: 20, mouseTaper: 25,
   },
-  texture: { picture: 'paint-thickness', blendMode: 'overlay', scale: 300 },
+  texture: { picture: 'paint-thickness', blendMode: 'overlay', scale: 300, startsAnywhere: true },
 };
 
 export default acrylicFlat;
