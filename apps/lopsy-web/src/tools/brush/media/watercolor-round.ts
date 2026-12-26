@@ -15,7 +15,7 @@ const watercolorRound: MediaBrush = {
   isSmooth: true,
   isTurnedByStroke: true,
   tipVariation: 50,
-  dryOut: 90,
+  dryOut: 52,
   fade: 5000,
   pooling: 70,
   wetEdge: 80,

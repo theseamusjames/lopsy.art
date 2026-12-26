@@ -14,9 +14,9 @@ export default function watercolorGranules() {
   return {
     width: side,
     values: pools.map((pool, i) => {
-      const settled = smoothstep(0.5, 1, hollows[i]) ** 1.4 * mix(0.25, 1, smoothstep(0.3, 0.9, pool));
+      const settled = smoothstep(0.4, 1, hollows[i]) ** 1.5 * mix(0.25, 1, smoothstep(0.3, 0.9, pool));
       const bare = smoothstep(0.75, 1, 1 - hollows[i]) * 0.05;
-      return Math.round(clamp(0.38 + 0.36 * pool + 0.2 * settled - bare) * 47) / 47;
+      return Math.round(clamp(0.38 + 0.36 * pool + 0.15 * settled - bare) * 47) / 47;
     }),
   };
 }
