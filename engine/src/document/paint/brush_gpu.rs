@@ -1,6 +1,7 @@
 use lopsy_core::dab_rect::{dab_rect, DirtyRect};
 use lopsy_core::geometry::Rect;
 use crate::document::paint::coverage_stroke_gpu::{self as coverage, CoverageTool};
+use crate::document::paint::wet_edge_gpu as wet_edge;
 use crate::engine::EngineInner;
 use crate::gpu::pass::{Blend, Target};
 use crate::gpu::texture_pool::TextureHandle;
@@ -41,6 +42,7 @@ pub fn begin_stroke(engine: &mut EngineInner, layer_id: &str) -> Result<(), Stri
     let seed = seed ^ (crate::host::now_ms() as u32);
     engine.brush.stroke_texture_rotation = (seed as f32 / u32::MAX as f32) * std::f32::consts::TAU;
     engine.brush.stroke_texture_origin_set = false;
+    wet_edge::begin(engine, layer_id);
 
     // Create a stroke texture matching the layer size
     if let Some(&layer_tex) = engine.layer_textures.get(layer_id) {
@@ -168,6 +170,8 @@ pub fn apply_dab_batch(
     let [m00, m01, m10, m11] = engine.brush.dab_transform;
     let use_brush_texture = engine.brush.has_texture && engine.brush.texture.is_some();
 
+    let (stroke_origin, texture_rotation) = grain_place(engine, (layer_ox, layer_oy));
+
     // No stamp texture needed — computed analytically in shader
     let first_center = match points {
         [x, y, ..] => [*x as f32, *y as f32],
@@ -195,8 +199,8 @@ pub fn apply_dab_batch(
         texture_scale: engine.brush.texture_scale,
         texture_blend_mode: engine.brush.texture_blend_mode as i32,
         brush_texture_size: [engine.brush.texture_width as f32, engine.brush.texture_height as f32],
-        stroke_origin: [engine.brush.stroke_texture_origin.0, engine.brush.stroke_texture_origin.1],
-        texture_rotation: engine.brush.stroke_texture_rotation,
+        stroke_origin,
+        texture_rotation,
     };
     let mut pass = engine.pass(shader, params);
     if let Some(mask) = live_texture(engine, engine.selection_mask_texture) {
@@ -229,6 +233,7 @@ pub fn apply_dab_batch(
     let effective_size = size; // jitter only shrinks, never grows past base size
     let half_extent = (effective_size * 0.5 * std::f32::consts::SQRT_2).ceil() as i32 + 2;
 
+    let mut painted = DirtyRect::default();
     if let Some(mut dabs) = pass.begin(Target::Texture(tex_handle)) {
         for chunk in points.chunks(2) {
             if chunk.len() < 2 { break; }
@@ -242,12 +247,29 @@ pub fn apply_dab_batch(
             if x1 <= x0 || y1 <= y0 { continue; }
 
             dabs.set(&BrushDabParams { center: [cx, cy], ..params });
-            dabs.draw_in(Rect::new(x0, y0, (x1 - x0) as u32, (y1 - y0) as u32));
+            let rect = Rect::new(x0, y0, (x1 - x0) as u32, (y1 - y0) as u32);
+            dabs.draw_in(rect);
+            painted.add(Some(rect));
         }
         dabs.end();
     }
+    if let Some(rect) = painted.get() {
+        wet_edge::note(engine, layer_id, size, rect);
+    }
 
     engine.mark_layer_dirty(layer_id);
+}
+
+/// Where the brush's texture has its origin, in the layer's texels, and how
+/// far it is turned: at the stroke's first dab and by the stroke's angle; or,
+/// if it is the paper's, at the document's corner and not at all, so that
+/// every stroke, on every layer, finds the same grain in the same place.
+fn grain_place(engine: &EngineInner, layer_offset: (f32, f32)) -> ([f32; 2], f32) {
+    if engine.brush.is_texture_of_paper {
+        return ([-layer_offset.0, -layer_offset.1], 0.0);
+    }
+    let (x, y) = engine.brush.stroke_texture_origin;
+    ([x, y], engine.brush.stroke_texture_rotation)
 }
 
 /// Render a pencil line as hard, aliased square dabs entirely on the GPU.
@@ -270,6 +292,8 @@ pub fn draw_pencil_line(
     }
     // Pencil strokes never use the brush texture during compositing.
     engine.brush.stroke_use_brush_texture.insert(layer_id.to_string(), false);
+    // Nor do they have the brush's wet edges.
+    wet_edge::forget(engine, layer_id);
 
     let Some(&stroke_tex) = engine.brush.stroke_textures.get(layer_id) else { return };
     let (w, h) = engine.texture_pool.get_size(stroke_tex).unwrap_or((1, 1));
@@ -444,11 +468,20 @@ pub fn end_stroke(engine: &mut EngineInner, layer_id: &str) {
     let _stroke_opacity = engine.brush.stroke_opacity.remove(layer_id).unwrap_or(1.0);
 
     engine.brush.stroke_use_brush_texture.remove(layer_id);
+    let shown = wet_edge::shown_stroke(engine, layer_id);
     let Some(stroke_tex) = engine.brush.stroke_textures.remove(layer_id) else {
+        wet_edge::forget(engine, layer_id);
         engine.mark_layer_dirty(layer_id);
         return;
     };
-    merge_stroke_texture(engine, layer_id, stroke_tex);
+    merge_stroke_texture(engine, layer_id, shown.unwrap_or(stroke_tex));
+    // Merging released the one that was shown.
+    if shown.is_some_and(|shown| shown != stroke_tex) {
+        engine.brush.stroke_wet.remove(layer_id);
+        engine.texture_pool.release(stroke_tex);
+    } else {
+        wet_edge::forget(engine, layer_id);
+    }
 }
 
 /// Composite a premultiplied, layer-sized stroke texture over the layer,

@@ -383,6 +383,14 @@ pub fn set_brush_texture_state(engine: &mut EngineInner, has_texture: bool, scal
     engine.brush.texture_blend_mode = blend_mode;
 }
 
+/// What a stroke does with its paper, for strokes that begin from now on:
+/// whether the brush's texture lies still under all of them, and how much
+/// darker their rims dry, 0 (as painted) to 1.
+pub fn set_brush_paper_state(engine: &mut EngineInner, is_texture_of_paper: bool, wet_edge: f32) {
+    engine.brush.is_texture_of_paper = is_texture_of_paper;
+    engine.brush.wet_edge = if wet_edge.is_finite() { wet_edge.clamp(0.0, 1.0) } else { 0.0 };
+}
+
 // Built-in brush tip bitmaps — auto-generated from engine/brushes/*.png
 include!(concat!(env!("OUT_DIR"), "/builtin_brushes.rs"));
 

@@ -1,0 +1,179 @@
+//! What a brush stroke does with its paper, on a real GPU:
+//! `cargo test -p lopsy-engine --features native --test brush`.
+//!
+//! A texture that is the paper's lies still under every stroke
+//! (`brush_gpu::grain_place`), and wet edges move a stroke's paint to its rim
+//! (`paint/wet_edge_gpu.rs`). Both are off until a host asks for them, and
+//! what a stroke is then is checked to the bit.
+//!
+//! A machine with no GPU adapter skips them (`support/gpu.rs`).
+
+#[path = "support/gpu.rs"]
+mod gpu;
+
+use std::future::Future;
+use std::task::{Context, Poll, Waker};
+
+use lopsy_engine::commands::{layer, paint};
+use lopsy_engine::document::compositor;
+use lopsy_engine::engine::EngineInner;
+use lopsy_engine::gpu::context::GpuContext;
+use lopsy_engine::gpu::shader::ShaderPrograms;
+use lopsy_engine::host;
+
+const W: u32 = 200;
+const H: u32 = 120;
+const LAYER: &str = "art";
+
+fn block_on<F: Future>(future: F) -> F::Output {
+    let mut future = std::pin::pin!(future);
+    let mut cx = Context::from_waker(Waker::noop());
+    loop {
+        if let Poll::Ready(value) = future.as_mut().poll(&mut cx) {
+            return value;
+        }
+        std::thread::yield_now();
+    }
+}
+
+/// An engine with an empty layer whose left edge is at `x`.
+fn engine(x: i32) -> Option<EngineInner> {
+    host::install(host::Host { log: |_, message| eprintln!("{message}"), now_ms: || 0.0, gpu_lost: |_, _, _| {} });
+    let ctx = match block_on(GpuContext::headless()) {
+        Ok(ctx) => ctx,
+        Err(reason) => {
+            gpu::no_adapter("a brush test", &reason.to_string());
+            return None;
+        }
+    };
+    gpu::on_gpu();
+    let shaders = ShaderPrograms::compile_all(&ctx).expect("shaders compile");
+    let mut engine = EngineInner::new(ctx, shaders).expect("engine starts");
+    engine.set_document_size(W, H).expect("document size");
+    let desc = format!(
+        r#"{{"id":"{LAYER}","name":"art","layer_type":"Raster","visible":true,"locked":false,"opacity":1,"blend_mode":"Normal",
+            "x":{x},"y":0,"width":{W},"height":{H},"clip_to_below":false,"mask":null}}"#
+    );
+    layer::add_layer(&mut engine, &desc).expect("layer");
+    layer::upload_layer_pixels_f32_rect(&mut engine, LAYER, W, H, 0, 0, W, H, &vec![0.0; (W * H * 4) as usize]).expect("pixels");
+    Some(engine)
+}
+
+/// Dabs of 40 pixels from `from` to `to` along the middle, in the layer's texels.
+fn dabs(engine: &mut EngineInner, from: i32, to: i32) {
+    let points: Vec<f64> = (from.min(to)..=from.max(to)).flat_map(|x| [f64::from(x), 60.0]).collect();
+    let points = if from > to { points.chunks(2).rev().flatten().copied().collect() } else { points };
+    paint::apply_brush_dab_batch(engine, LAYER, &points, 40.0, 1.0, 0.2, 0.4, 0.8, 1.0, 0.5, 1.0, 0.0, 0.0, 0.0);
+}
+
+fn stroke(engine: &mut EngineInner, from: i32, to: i32) {
+    paint::begin_stroke(engine, LAYER).unwrap();
+    dabs(engine, from, to);
+    paint::end_stroke(engine, LAYER);
+}
+
+fn layer_pixels(engine: &EngineInner) -> Vec<f32> {
+    block_on(engine.gpu().read_rgba_f32(engine.layer_textures[LAYER], 0, 0, W, H)).expect("pixels")
+}
+
+fn alpha(pixels: &[f32], x: i32, y: i32) -> f32 {
+    pixels[((y * W as i32 + x) * 4 + 3) as usize]
+}
+
+/// A grain in which no two places are alike.
+fn with_grain(engine: &mut EngineInner) {
+    let grain: Vec<u8> = (0..64 * 64_u32).map(|i| (i.wrapping_mul(2_654_435_761) >> 24) as u8).collect();
+    paint::upload_brush_texture(engine, &grain, 64, 64).unwrap();
+    paint::set_brush_texture_state(engine, true, 1.0, 0);
+}
+
+fn picture(engine: &mut EngineInner) -> Vec<u16> {
+    block_on(compositor::composite_for_export_u16(engine)).expect("pixels")
+}
+
+fn textures_in_use(engine: &EngineInner) -> usize {
+    engine.texture_pool.live_entry_count() - engine.texture_pool.free_entry_count()
+}
+
+#[test]
+fn a_papers_grain_is_the_same_wherever_a_stroke_starts() {
+    let grain_of = |is_of_paper: bool, layer_x: i32, from: i32, to: i32| {
+        let mut e = engine(layer_x)?;
+        with_grain(&mut e);
+        paint::set_brush_paper_state(&mut e, is_of_paper, 0.0);
+        paint::begin_stroke(&mut e, LAYER).unwrap();
+        // Which grows a layer to the document, and may move its edge.
+        let left = e.layer_stack.iter().find(|l| l.id == LAYER).unwrap().x;
+        dabs(&mut e, from - left, to - left);
+        paint::end_stroke(&mut e, LAYER);
+        let texture = e.layer_textures[LAYER];
+        let (w, h) = e.texture_pool.get_size(texture).unwrap();
+        let pixels = block_on(e.gpu().read_rgba_f32(texture, 0, 0, w, h)).expect("pixels");
+        // The same places of the document, well inside every stroke.
+        Some((50..70).flat_map(|y| (90..110).map(move |x| (x, y))).map(|(x, y)| pixels[((y * w as i32 + x - left) * 4 + 3) as usize]).collect::<Vec<_>>())
+    };
+    let Some(one) = grain_of(true, 0, 40, 160) else { return };
+    assert!(one.iter().any(|a| *a > 0.4) && one.iter().any(|a| *a < 0.1), "there is a grain");
+    let close = |a: &[f32], b: &[f32]| a.iter().zip(b).all(|(a, b)| (a - b).abs() < 0.01);
+    assert!(close(&one, &grain_of(true, 0, 133, 57).unwrap()), "from the other side");
+    assert!(close(&one, &grain_of(true, 13, 47, 150).unwrap()), "on a layer that lies elsewhere");
+    let anew = grain_of(false, 0, 40, 160).unwrap();
+    assert!(!close(&anew, &grain_of(false, 0, 133, 57).unwrap()), "without it each stroke has its own");
+}
+
+#[test]
+fn a_wet_stroke_is_darker_at_its_rim_and_no_wider() {
+    let Some(mut plain) = engine(0) else { return };
+    stroke(&mut plain, 50, 150);
+    let mut wet = engine(0).unwrap();
+    paint::set_brush_paper_state(&mut wet, false, 1.0);
+    stroke(&mut wet, 50, 150);
+    let (dry, wet) = (layer_pixels(&plain), layer_pixels(&wet));
+    // The stroke reaches from 40 to 80 downwards.
+    let (middle, rim) = (alpha(&wet, 100, 60), alpha(&wet, 100, 41));
+    assert!(middle < alpha(&dry, 100, 60) * 0.8 && rim > alpha(&dry, 100, 41) * 1.3, "middle {middle}, rim {rim}");
+    for (i, (d, w)) in dry.chunks_exact(4).zip(wet.chunks_exact(4)).enumerate() {
+        assert_eq!(d[3] == 0.0, w[3] == 0.0, "texel {i}: painted where it was not, or the other way");
+        // The colour stays: only how much of it there is changes.
+        assert!(w[3] < 0.02 || (w[2] - 0.8).abs() < 0.01, "texel {i} is {w:?}");
+    }
+}
+
+#[test]
+fn a_wet_stroke_looks_the_same_before_and_after_it_ends_and_leaves_no_texture_behind() {
+    let Some(mut e) = engine(0) else { return };
+    // Whatever is made once is made.
+    stroke(&mut e, 90, 110);
+    let _ = picture(&mut e);
+    let before = textures_in_use(&e);
+    paint::set_brush_paper_state(&mut e, false, 0.8);
+    paint::begin_stroke(&mut e, LAYER).unwrap();
+    dabs(&mut e, 50, 100);
+    let _ = compositor::composite(&mut e);
+    // The brush changes hands before the stroke is merged: it stays what it was.
+    dabs(&mut e, 100, 150);
+    paint::set_brush_paper_state(&mut e, false, 0.0);
+    let _ = compositor::composite(&mut e);
+    let (w, h) = (e.doc_width, e.doc_height);
+    let live = block_on(e.gpu().read_rgba_f32(e.composite_texture, 0, 0, w, h)).unwrap();
+    paint::end_stroke(&mut e, LAYER);
+    let _ = compositor::composite(&mut e);
+    let ended = block_on(e.gpu().read_rgba_f32(e.composite_texture, 0, 0, w, h)).unwrap();
+    let worst = live.iter().zip(&ended).map(|(a, b)| (a - b).abs()).fold(0.0, f32::max);
+    assert!(worst < 0.004, "it changes by {worst} when it ends");
+    assert_eq!(textures_in_use(&e), before);
+    assert_eq!(e.texture_pool.misuse_count(), 0);
+}
+
+#[test]
+fn a_brush_that_asks_for_neither_paints_what_it_did() {
+    let Some(mut never) = engine(0) else { return };
+    with_grain(&mut never);
+    stroke(&mut never, 40, 160);
+    let mut off = engine(0).unwrap();
+    with_grain(&mut off);
+    paint::set_brush_paper_state(&mut off, true, 1.0);
+    paint::set_brush_paper_state(&mut off, false, f32::NAN);
+    stroke(&mut off, 40, 160);
+    assert!(layer_pixels(&never) == layer_pixels(&off));
+}
