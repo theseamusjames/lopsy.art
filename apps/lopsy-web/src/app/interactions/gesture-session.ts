@@ -90,6 +90,10 @@ export interface GestureEnvironment {
   toCanvas(clientX: number, clientY: number): Point | null;
   /** Floored document pixel under the client point, or undefined when it cannot be measured. */
   toPixel(clientX: number, clientY: number): Point | undefined;
+  /** Unrounded document position under the client point, for a stroke with a smooth path. */
+  toExact?(clientX: number, clientY: number): Point | null;
+  /** Document pixels in one of the pointer's own, which is how finely it says where it is; absent when it is exact. */
+  pointerStep?(): number;
 }
 
 /** Where a stroke ended by hold-to-smooth may resume if the drag goes on. */
@@ -193,6 +197,11 @@ function toolCanvasPos(tool: string | null, canvasPos: Point, e: ToolEvent, env:
   return eraserDabCenter(useToolSettingsStore.getState().settings.eraser.size, canvasPos, pixel);
 }
 
+/** What a stroke of dabs that differ reads of an event. */
+function strokePoint(e: ToolEvent, env: GestureEnvironment): Pick<InteractionContext, 'pen' | 'time' | 'exactPos' | 'pointerStep'> {
+  return { pen: readPen(e), time: e.timeStamp, exactPos: env.toExact?.(e.clientX, e.clientY) ?? undefined, pointerStep: env.pointerStep?.() };
+}
+
 function buildContext(
   e: ToolEvent, canvasPos: Point, layerPos: Point, activeLayerId: string, activeLayer: Layer, env: GestureEnvironment,
 ): InteractionContext {
@@ -201,7 +210,7 @@ function buildContext(
     pixelPos: env.toPixel(e.clientX, e.clientY),
     shiftKey: e.shiftKey, altKey: e.altKey, metaKey: e.metaKey,
     clickDetail: e.detail,
-    pen: readPen(e), time: e.timeStamp,
+    ...strokePoint(e, env),
     clientX: e.clientX, clientY: e.clientY,
     activeLayerId, activeLayer,
     stateRef: session.stateRef, floatingSelectionRef: session.floatingSelectionRef, persistentTransformRef: session.persistentTransformRef,
@@ -461,7 +470,7 @@ export function gestureMove(e: ToolEvent, env: GestureEnvironment): void {
     pixelPos: env.toPixel(e.clientX, e.clientY),
     shiftKey: e.shiftKey, altKey: e.altKey, metaKey: e.metaKey,
     clientX: e.clientX, clientY: e.clientY,
-    pen: readPen(e), time: e.timeStamp,
+    ...strokePoint(e, env),
     activeLayerId: state.layerId,
     activeLayer: useEditorStore.getState().document.layers.find((l) => l.id === state.layerId)!,
     stateRef: session.stateRef, floatingSelectionRef: session.floatingSelectionRef, persistentTransformRef: session.persistentTransformRef,

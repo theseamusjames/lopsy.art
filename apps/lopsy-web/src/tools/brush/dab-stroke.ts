@@ -1,8 +1,17 @@
 /**
  * A brush stroke whose dabs each have their own size, opacity and angle, for
- * the settings that change along the way: what a pen does, and a tip that
- * turns with the stroke. Everything else is drawn by the batches in `brush-stroke.ts`, whose dabs share one size a
+ * the settings that change along the way: what a pen does, a tip that turns
+ * with the stroke, and a smooth path. Everything else is drawn by the batches in `brush-stroke.ts`, whose dabs share one size a
  * pointer event.
+ *
+ *   samples   p0        p1        p2        p3 (newest)
+ *   path      p0 --- m01 ~~~~~ m12 ~~~~~ m23
+ *                      a curve through the midpoints, each sample its control point
+ *
+ * The path is settled up to the last midpoint; `finish` draws the rest. A mouse
+ * says whole pixels of the screen, so its samples are gathered until they are
+ * some way apart and their mean is taken: a shallow line would climb in steps
+ * otherwise.
  *
  * What makes a dab, in this order:
  *
@@ -64,6 +73,8 @@ const PRESSURE_CURVE = 0.6;
 /** The pen's shadow where a lean starts to widen the brush (50 degrees up) and where it is widest (20 degrees up). */
 const LEAN_FROM = 0.643;
 const LEAN_TO = 0.94;
+/** The curve is walked in chords of about this length. */
+const CHORD = 3;
 /** The widest spacing, in percent, at which dabs make one line. */
 const CLOSE = 25;
 /**
@@ -126,7 +137,7 @@ function leaning(node: PenReading): number {
 }
 
 export class DabStroke {
-  /** What was drawn so far, for a stroke that is drawn again along a smoother path. */
+  /** The samples so far, for a stroke that is drawn again along a smoother path. */
   private readonly path: Node[] = [];
   /**
    * Which way a tip that turns with the stroke points. Null until the stroke
@@ -135,6 +146,12 @@ export class DabStroke {
   private heading: Point | null = null;
   private towed: Point = { x: 0, y: 0 };
   private waiting: Node[] = [];
+  /** The end of the settled curve. */
+  private settled: Node | null = null;
+  /** Samples of a mouse that wait to be one: their sum. */
+  private gathered = { x: 0, y: 0, count: 0 };
+  /** Where the mouse is, if the path has not come to it. */
+  private ahead: { point: Point; time: number } | null = null;
   private sinceDab = 0;
   private travelled = 0;
   private lastDabSize = 0;
@@ -147,18 +164,58 @@ export class DabStroke {
   private readonly sizeWalk = new Walk(30, 90);
   private readonly hardnessWalk = new Walk(80, 200);
 
-  constructor(private readonly brush: DabStrokeBrush, private readonly random: () => number = Math.random) {}
+  /** `steady` is how far apart, in document pixels, what a mouse says is worth following. */
+  constructor(
+    private readonly brush: DabStrokeBrush,
+    private readonly random: () => number = Math.random,
+    private readonly steady = 0,
+  ) {}
 
   /** The pointer is at `point`, at `time` in milliseconds: the dabs due. */
   add(point: Point, pen: PenReading | null, time: number): Dab[] {
-    const last = this.waiting[this.waiting.length - 1] ?? this.path[this.path.length - 1];
+    const last = this.newest();
+    if (!pen && last && this.steady > 0) {
+      const { x, y, count } = this.gathered;
+      this.gathered = { x: x + point.x, y: y + point.y, count: count + 1 };
+      this.ahead = { point, time };
+      if (distance(last, point) < this.steady) return [];
+      const mean = { x: this.gathered.x / this.gathered.count, y: this.gathered.y / this.gathered.count };
+      this.gathered = { x: 0, y: 0, count: 0 };
+      return this.addSample(mean, null, time);
+    }
+    return this.addSample(point, pen, time);
+  }
+
+  private newest(): Node | undefined {
+    return this.waiting[this.waiting.length - 1] ?? this.path[this.path.length - 1];
+  }
+
+  private addSample(point: Point, pen: PenReading | null, time: number): Dab[] {
+    const last = this.newest();
     const node: Node = { x: point.x, y: point.y, ...(pen ?? NO_PEN), pace: last ? this.paceTo(last, point, time) : 1 };
     this.lastTime = time;
     return this.addNode(node);
   }
 
-  /** The pointer is up: the dabs of what still waits, which a dot does. */
+  /** Draw all the way to the newest sample: the pointer is up, or a line is whole. */
   finish(): Dab[] {
+    const dabs: Dab[] = [];
+    if (this.ahead) {
+      const { point, time } = this.ahead;
+      this.ahead = null;
+      dabs.push(...this.addSample(point, null, time));
+    }
+    dabs.push(...this.startWaiting());
+    const newest = this.path[this.path.length - 1];
+    if (this.settled && newest && this.settled !== newest) {
+      this.walk(this.settled, newest, dabs);
+      this.settled = newest;
+    }
+    return dabs;
+  }
+
+  /** The dabs of what still waits for a heading, which a dot does. */
+  private startWaiting(): Dab[] {
     const first = this.waiting[0];
     const last = this.waiting[this.waiting.length - 1];
     if (!first || !last) return [];
@@ -225,9 +282,27 @@ export class DabStroke {
     const dabs: Dab[] = [];
     const last = this.path[this.path.length - 1];
     this.path.push(node);
-    if (last) this.walk(last, node, dabs);
-    else this.place(node, 0, 1, 0, dabs);
+    if (last && this.settled) {
+      const middle = between(last, node, 0.5);
+      this.curve(this.settled, last, middle, dabs);
+      this.settled = middle;
+    } else {
+      this.place(node, 0, 1, 0, dabs);
+      this.settled = node;
+    }
     return dabs;
+  }
+
+  private curve(from: Node, control: Node, to: Node, dabs: Dab[]): void {
+    const length = distance(from, control) + distance(control, to);
+    const chords = Math.max(1, Math.min(256, Math.ceil(length / CHORD)));
+    let start = from;
+    for (let i = 1; i <= chords; i++) {
+      const t = i / chords;
+      const end = between(between(from, control, t), between(control, to, t), t);
+      this.walk(start, end, dabs);
+      start = end;
+    }
   }
 
   private paceAt(speed: number): number {

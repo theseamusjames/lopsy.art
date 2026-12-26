@@ -58,6 +58,9 @@ one that is in `engine/brushes/` is taken.
   `buildUp` (0 to 100) lets strokes over each other fill what one leaves bare.
   Look at light shading at 300 %: with the default softness a speck is all or
   nothing.
+- **`isSmooth: true`** draws a curve through the pointer's exact positions. A pen's
+  strokes have that anyway if the brush has a `pen`; this gives it to a mouse.
+  Every media brush wants it.
 - **`isTurnedByStroke: true`** turns the tip to the way the stroke goes. `angle`
   is then from that way: draw the tip as if the stroke goes to the right, a flat
   brush as an upright bar and bristles as rows of specks above each other, and

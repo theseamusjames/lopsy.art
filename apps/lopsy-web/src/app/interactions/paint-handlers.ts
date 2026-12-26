@@ -28,7 +28,7 @@ import type { SymmetryConfig } from '../../tools/symmetry';
 import { getMirroredPoints, mirrorBatchPoints, isSymmetryActive } from '../../tools/symmetry';
 import { handleBrushStroke } from '../../tools/brush/brush-stroke';
 import { brushDabBatchSymmetric, brushDabSymmetric } from './symmetric-dabs';
-import { dabStrokeFor, drawDabs, startDabs } from './dab-stroke-drawing';
+import { dabStrokeFor, drawDabs, exactLayerPos, startDabs } from './dab-stroke-drawing';
 import { handlePencilStroke } from '../../tools/pencil/pencil-stroke';
 import { handleEraserStroke } from '../../tools/eraser/eraser-stroke';
 import { getQuickMaskPaintMode } from './quick-mask-paint';
@@ -351,12 +351,15 @@ export function handlePaintDown(
     const b = color.b / 255;
     const spacing = Math.max(1, baseSize * brushSpacing / 100);
     const pen = ctx.pen ?? null;
-    const dabStroke = dabStrokeFor(pen);
+    const dabStroke = dabStrokeFor(ctx);
     setBrushStrength(engine, opacity);
 
     if (dabStroke) {
       state.dabStroke = dabStroke;
-      const dabs = startDabs(dabStroke, shiftLine ? lineFrom : null, layerPos, pen, ctx.time ?? performance.now());
+      // A line that is snapped to an angle ends where it is snapped to.
+      const at = shiftLine && metaKey ? layerPos : exactLayerPos(ctx);
+      state.lastPoint = at;
+      const dabs = startDabs(dabStroke, shiftLine ? lineFrom : null, at, pen, ctx.time ?? performance.now());
       drawDabs(engine, activeLayerId, dabs, color, sym);
     } else if (shiftLine) {
       if (needsPerDab || brushScatter > 0) {
@@ -671,7 +674,7 @@ export function handlePaintMove(
   switch (state.tool) {
     case 'brush':
       handleBrushStroke({
-        engine, state, layerLocalPos, sym, pen: ctx.pen ?? null, time: ctx.time ?? performance.now(),
+        engine, state, layerLocalPos: state.dabStroke ? exactLayerPos(ctx) : layerLocalPos, sym, pen: ctx.pen ?? null, time: ctx.time ?? performance.now(),
         interpolateWithSpacing, emitFlatDabsWithFade, emitDabsWithFade,
         advanceJitterWalk, getActiveSubBrushes, emitSubBrushDabs,
       });

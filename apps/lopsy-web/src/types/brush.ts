@@ -88,6 +88,8 @@ export interface BrushPreset {
   readonly angle: number;
   /** The tip turns with the way the stroke goes, `angle` from it: at 0 its picture's right side leads. */
   readonly isTurnedByStroke?: boolean;
+  /** The path is a smooth curve through the pointer's exact positions, for a mouse too. */
+  readonly isSmooth?: boolean;
   readonly opacity: number;
   readonly flow: number;
   /** true for user-created or imported presets; false for built-in. */

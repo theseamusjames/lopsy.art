@@ -7,21 +7,30 @@ import { DabStroke } from '../../tools/brush/dab-stroke';
 import type { Dab } from '../../tools/brush/dab-stroke';
 import { isChangedByPen } from '../../tools/brush/brush-pen-settings';
 import type { PenReading } from '../../tools/brush/pen-reading';
-import type { InteractionState } from './interaction-types';
+import type { InteractionContext, InteractionState } from './interaction-types';
 import { useToolSettingsStore } from '../tool-settings-store';
 import { brushDabRunSymmetric } from './symmetric-dabs';
 
+/** Of a mouse's own pixels, how far apart its samples are worth following. */
+const STEADY = 5;
+
+/** Where the pointer is on the layer, unrounded where that is known. */
+export function exactLayerPos({ exactPos, canvasPos, layerPos }: InteractionContext): Point {
+  if (!exactPos) return layerPos;
+  return { x: exactPos.x - canvasPos.x + layerPos.x, y: exactPos.y - canvasPos.y + layerPos.y };
+}
+
 /** A stroke of dabs that differ, or null where the brush, in this hand, has none: `brush-stroke.ts` draws it then. */
-export function dabStrokeFor(pen: PenReading | null): DabStroke | null {
+export function dabStrokeFor({ pen, pointerStep }: Pick<InteractionContext, 'pen' | 'pointerStep'>): DabStroke | null {
   const { brush, brushJitter, brushSpeed, brushPen } = useToolSettingsStore.getState().settings;
-  if (!(pen && isChangedByPen(brushPen)) && !brush.isTurnedByStroke) return null;
+  if (!(pen && isChangedByPen(brushPen)) && !brush.isTurnedByStroke && !brush.isSmooth) return null;
   return new DabStroke({
     ...brush,
     sizeJitter: brushJitter.size,
     hardnessJitter: brushJitter.hardness,
     speed: brushSpeed,
     pen: brushPen,
-  });
+  }, undefined, STEADY * (pointerStep ?? 0));
 }
 
 /** Paint `dabs` with the brush's tip and then with each sub-brush's. */
@@ -55,7 +64,7 @@ export function drawDabs(engine: Engine, layerId: string, dabs: readonly Dab[], 
 export function startDabs(stroke: DabStroke, from: Point | null, to: Point, pen: PenReading | null, time: number): Dab[] {
   if (!from) return stroke.add(to, pen, time);
   // Nobody drew the line, so it has no speed.
-  return [...stroke.add(from, pen, time), ...stroke.add(to, pen, time)];
+  return [...stroke.add(from, pen, time), ...stroke.add(to, pen, time), ...stroke.finish()];
 }
 
 /** The symmetry that is on, about `center`; none without one. */

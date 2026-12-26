@@ -14,7 +14,7 @@
  *
  * Scope is the core stroke fields shared across every
  * brush stroke (size, opacity, hardness, spacing, scatter, angle,
- * isTurnedByStroke, fade, taper, wetEdge). The brush's jitter / speed / texture / tip /
+ * isTurnedByStroke, isSmooth, fade, taper, wetEdge). The brush's jitter / speed / texture / tip /
  * presets / sub-brushes still live as flat fields on the store —
  * presets and texture lists are cross-tool infrastructure and
  * stay at the root by design (per the issue body's "cross-tool
@@ -35,6 +35,8 @@ export interface BrushSettings {
   angle: number;
   /** The tip turns with the way the stroke goes, from `angle`: at 0 its picture's right side leads. */
   isTurnedByStroke: boolean;
+  /** The path is a smooth curve through the pointer's exact positions. With a pen's settings or a turning tip it always is. */
+  isSmooth: boolean;
   fade: number;
   taper: number;
   /** Percent: how much darker than its middle a stroke dries along its rim. */
@@ -49,6 +51,7 @@ export const DEFAULT_BRUSH_SETTINGS: BrushSettings = {
   scatter: 0,
   angle: 0,
   isTurnedByStroke: false,
+  isSmooth: false,
   fade: 0,
   taper: 0,
   wetEdge: 0,
@@ -66,7 +69,7 @@ export function clampBrushSetting<K extends keyof BrushSettings>(
     const n = value as number;
     return Math.max(1, Math.min(100, n)) as BrushSettings[K];
   }
-  if (key === 'isTurnedByStroke') return (value === true) as BrushSettings[K];
+  if (key === 'isTurnedByStroke' || key === 'isSmooth') return (value === true) as BrushSettings[K];
   if (key === 'wetEdge') {
     const n = value as number;
     return Math.max(0, Math.min(100, n)) as BrushSettings[K];
