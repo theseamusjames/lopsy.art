@@ -31,12 +31,26 @@ function prettyName(stem: string): string {
     .replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
-let loaded = false;
+let bitmapBrushes: Promise<void> | null = null;
+let mediaBrushes: Promise<void> | null = null;
 
-export async function loadBuiltinBitmapBrushes(): Promise<void> {
-  if (loaded) return;
-  loaded = true;
+/** The brushes whose tips are in the engine, once. */
+export function loadBuiltinBitmapBrushes(): Promise<void> {
+  bitmapBrushes ??= addBitmapBrushes();
+  return bitmapBrushes;
+}
 
+/**
+ * The brushes that imitate a medium, once, after those. Their pictures are
+ * fetched here, which is most of a megabyte: call it where a person can see or
+ * choose them, not at the start.
+ */
+export function loadMediaBrushes(): Promise<void> {
+  mediaBrushes ??= loadBuiltinBitmapBrushes().catch(() => {}).then(addMediaBrushes);
+  return mediaBrushes;
+}
+
+async function addBitmapBrushes(): Promise<void> {
   const csv = listBuiltinBrushTips();
   const names = csv.split(',').filter(Boolean);
   const presets: BrushPreset[] = [];
@@ -62,7 +76,6 @@ export async function loadBuiltinBitmapBrushes(): Promise<void> {
   if (presets.length > 0) {
     useToolSettingsStore.getState().addPresets(presets);
   }
-  await loadMediaBrushes();
 }
 
 /** The pictures `urls` names, each fetched once. */
@@ -84,7 +97,7 @@ function pictureLoader<T>(urls: ReadonlyMap<string, string>, make: (name: string
   };
 }
 
-async function loadMediaBrushes(): Promise<void> {
+async function addMediaBrushes(): Promise<void> {
   const loadTip = pictureLoader(MEDIA_TIP_URLS, (_name, blob) => decodePngToGrayscale(blob, 'tip'));
   const loadTexture = pictureLoader(MEDIA_TEXTURE_URLS, async (name, blob): Promise<BrushTextureData> => {
     const { width, height, data } = await decodePngToGrayscale(blob, 'texture');

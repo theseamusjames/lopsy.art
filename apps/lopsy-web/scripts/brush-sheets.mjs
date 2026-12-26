@@ -135,6 +135,8 @@ async function draw(browser, brush) {
   await page.waitForFunction(() => window.__editorStore && window.__toolSettingsStore);
   await page.evaluate(([w, h]) => window.__editorStore.getState().createDocument(w, h, true), [sheet.width, sheet.height]);
   const id = `builtin-${brush}`;
+  // The editor fetches them when the Brushes dialog is first opened.
+  await page.evaluate(async () => (await import('/src/tools/brush/builtin-brushes.ts')).loadMediaBrushes());
   await page.waitForFunction((id) => window.__toolSettingsStore.getState().presets.some((p) => p.id === id), id, { timeout: 30_000 })
     .catch(() => { throw new Error(`The editor has no brush ${id}: is there a src/tools/brush/media/${brush}.ts, and do its pictures exist?`); });
   await page.evaluate((id) => {
