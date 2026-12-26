@@ -13,18 +13,18 @@ const vineCharcoal: MediaBrush = {
   isTurnedByStroke: true,
   isSmooth: true,
   opacity: 84,
-  streakiness: 20,
+  streakiness: 12,
   sizeJitter: 18,
   angleJitter: 8,
   speedSize: 8,
   speedSensitivity: 'low',
   pen: {
-    lightestSize: 60, lightestOpacity: 46, flatSize: 320,
+    lightestSize: 60, lightestOpacity: 48, flatSize: 320,
     mousePressure: 36, mouseSpeed: 60, mouseTaper: 60,
   },
   texture: {
-    picture: 'charcoal-dust', blendMode: 'height', scale: 110, isPaper: true,
-    fill: 80, softness: 88, haze: 12, buildUp: 45, isRanked: false,
+    picture: 'charcoal-dust', blendMode: 'height', scale: 80, isPaper: true,
+    fill: 86, softness: 58, buildUp: 35, isRanked: false,
   },
 };
 
