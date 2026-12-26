@@ -16,6 +16,7 @@ const brushPen: MediaBrush = {
   speedSensitivity: 'low',
   // A firm heart, so that the thinnest line holds.
   subBrushes: [{ tip: null, sizeRatio: 0.4, hardness: 90, opacityRatio: 1, angleOffset: 0, sizeJitter: 0, angleJitter: 0, opacityJitter: 0 }],
+  pen: { lightestSize: 0 },
 };
 
 export default brushPen;

@@ -14,6 +14,7 @@ const dipPen: MediaBrush = {
   sizeJitter: 20,
   speedSize: 100,
   speedSensitivity: 'med',
+  pen: { lightestSize: 6 },
 };
 
 export default dipPen;

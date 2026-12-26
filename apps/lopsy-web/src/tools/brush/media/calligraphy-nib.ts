@@ -11,6 +11,7 @@ const calligraphyNib: MediaBrush = {
   scatter: 0,
   angle: 320,
   opacity: 100,
+  pen: { lightestSize: 85 },
 };
 
 export default calligraphyNib;

@@ -12,6 +12,7 @@ const fineliner: MediaBrush = {
   angle: 0,
   opacity: 100,
   sizeJitter: 7,
+  pen: { lightestSize: 92 },
 };
 
 export default fineliner;

@@ -14,6 +14,7 @@ const sumiBrush: MediaBrush = {
   sizeJitter: 12,
   speedSize: 40,
   speedSensitivity: 'low',
+  pen: { lightestSize: 5 },
   // Not the paper's: each stroke starts where the texture is wet, and dries on its way.
   texture: { picture: 'ink-dry-paper', blendMode: 'overlay', scale: 200 },
 };
