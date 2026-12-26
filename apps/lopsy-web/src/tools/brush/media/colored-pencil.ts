@@ -16,7 +16,10 @@ const coloredPencil: MediaBrush = {
   angleJitter: 100,
   speedSize: 10,
   speedSensitivity: 'low',
-  pen: { lightestSize: 60, lightestOpacity: 10, flatSize: 300 },
+  pen: {
+    lightestSize: 60, lightestOpacity: 10, flatSize: 300,
+    mousePressure: 45, mouseSpeed: 60, mouseTaper: 55,
+  },
   texture: { picture: 'pencil-wax-tooth', blendMode: 'overlay', scale: 100, isPaper: true },
 };
 
