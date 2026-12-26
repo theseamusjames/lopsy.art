@@ -7,7 +7,7 @@ import { clamp, drawn } from '../../picture.mjs';
  */
 export default function inkChiselNib() {
   const side = 128;
-  const [long, thick] = [62, 5.2];
+  const [long, thick] = [62, 6.2];
   const values = drawn(side, side, (px, py) => clamp(0.5 + 0.045 * Math.min(long - Math.abs(px - 0.5) * side, thick - Math.abs(py - 0.5) * side)));
   return { width: side, values };
 }
