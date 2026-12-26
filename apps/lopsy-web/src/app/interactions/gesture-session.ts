@@ -11,6 +11,7 @@ import { flushLayerSync, resetTrackedState, syncDocumentSize, syncSelection } fr
 import { smoothStroke, HOLD_TIMEOUT_MS } from '../../tools/smooth-line/smooth-line';
 import { brushDabBatchSymmetric } from './symmetric-dabs';
 import { drawDabs, finishDabStroke, symmetryOf } from './dab-stroke-drawing';
+import { syncBrushForStroke } from '../rendering/sync-brush';
 import { readPen } from '../../tools/brush/pen-reading';
 import type { PenFields } from '../../tools/brush/pen-reading';
 import { isSymmetryOn } from '../../tools/symmetry';
@@ -294,6 +295,7 @@ export function gestureDown(e: ToolEvent, env: GestureEnvironment): void {
       syncDocumentSize(engine, currentState.document.width, currentState.document.height);
       flushLayerSync(currentState);
       syncSelection(engine, currentState.selection);
+      syncBrushForStroke(engine);
       // Dodge/Burn, Sponge, Clone Stamp and Healing push their own
       // correctly-labeled history entry from their own down-handler
       // (or, for a clone/healing source-set click, correctly push

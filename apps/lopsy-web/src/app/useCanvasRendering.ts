@@ -19,11 +19,6 @@ import {
   syncAdjustments,
   syncGroupAdjustments,
   syncMaskEditMode,
-  syncBrushTip,
-  syncBrushTexture,
-  syncBrushPaper,
-  syncBrushTipVariation,
-  syncBrushMarks,
   syncStampSourcePreview,
   syncTextLayers,
   syncPathTextLayers,
@@ -35,10 +30,10 @@ import {
 import { onFontFacesLoaded } from '../utils/font-face-readiness';
 import { onEngineFaceLoaded } from '../utils/engine-font-faces';
 import { renderOverlayFrame } from './rendering/render-overlay-frame';
+import { syncBrush } from './rendering/sync-brush';
 import { canvasPixelRatio, sizeCanvasToDisplay } from './rendering/display-pixel-ratio';
 import { getMarqueePreview } from '../tools/marquee/marquee-preview';
 import { stampPreviewDisc } from '../tools/common/stamp-source-preview';
-import { DEFAULT_BRUSH_MARKS } from '../tools/brush/brush-mark-settings';
 import { stampSourceState } from '../tools/common/stamp-source-state';
 import { clearFrameCache } from '../engine-wasm/gpu-pixel-access';
 import { onScreenHdrChange } from '../engine-wasm/screen-output';
@@ -264,13 +259,8 @@ function renderFrameGpu(
   syncAdjustments(engine, adjustments, adjustmentsEnabled);
   syncGroupAdjustments(engine, layers);
   syncMaskEditMode(engine, uiState.maskMode === 'layerMask', doc.activeLayerId);
-  syncBrushTip(engine, toolState.activeBrushTip, -toolState.settings.brush.angle * Math.PI / 180, toolState.settings.brush.hardness);
-  syncBrushTexture(engine, toolState.settings.brushTexture.data, toolState.settings.brushTexture.scale, toolState.settings.brushTexture.blendMode, toolState.settings.brushTexture);
+  syncBrush(engine);
   const activeTool = uiState.activeTool;
-  // The texture is every dab's, Spray's too; wet edges are the Brush's alone.
-  syncBrushTipVariation(engine, activeTool === 'brush' ? toolState.settings.brush.tipVariation : 0);
-  syncBrushMarks(engine, activeTool === 'brush' ? toolState.settings.brush : DEFAULT_BRUSH_MARKS, toolState.settings.brushTexture);
-  syncBrushPaper(engine, toolState.settings.brushTexture.isPaper, activeTool === 'brush' ? toolState.settings.brush.wetEdge : 0);
   syncStampSourcePreview(engine, stampPreviewDisc({
     isStampTool: activeTool === 'stamp' || activeTool === 'healing',
     activeLayerId: doc.activeLayerId,

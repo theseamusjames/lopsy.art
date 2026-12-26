@@ -149,13 +149,7 @@ async function startEngine(canvas: HTMLCanvasElement): Promise<Engine> {
     if (state.activeSubBrushes !== prevSubBrushes) {
       prevSubBrushes = state.activeSubBrushes;
       if (subBrushCacheTimer) clearTimeout(subBrushCacheTimer);
-      const subs = state.activeSubBrushes;
-      subBrushCacheTimer = setTimeout(() => {
-        subBrushCacheTimer = null;
-        const eng = getEngine();
-        if (!eng || subs.length === 0) return;
-        cacheSubBrushTips(eng, subs);
-      }, 150);
+      subBrushCacheTimer = setTimeout(flushSubBrushTips, 150);
     }
   });
 
@@ -165,6 +159,16 @@ async function startEngine(canvas: HTMLCanvasElement): Promise<Engine> {
   import('./wasm-bridge').then((mod) => { window.__wasmBridge = mod; }).catch(() => {});
 
   return engine;
+}
+
+/** Cache the sub-brush tips now if a change to them still waits: a stroke is about to use them. */
+export function flushSubBrushTips(): void {
+  if (!subBrushCacheTimer) return;
+  clearTimeout(subBrushCacheTimer);
+  subBrushCacheTimer = null;
+  const subs = useToolSettingsStore.getState().activeSubBrushes;
+  if (!engine || subs.length === 0) return;
+  cacheSubBrushTips(engine, subs);
 }
 
 /**
