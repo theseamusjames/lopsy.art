@@ -17,7 +17,7 @@ const acrylicFlat: MediaBrush = {
   push: 15,
   tipVariation: 100,
   edgeVariation: 60,
-  streakiness: 7,
+  streakiness: 12,
   dryOut: 55,
   dryLook: 70,
   pen: {
