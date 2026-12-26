@@ -12,6 +12,7 @@ describe('brush-settings (#453)', () => {
       angle: 0,
       fade: 0,
       taper: 0,
+      wetEdge: 0,
     });
   });
 

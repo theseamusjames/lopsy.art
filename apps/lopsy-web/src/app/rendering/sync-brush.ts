@@ -1,13 +1,21 @@
 import type { Engine } from '../../engine-wasm/wasm-bridge';
 import { flushSubBrushTips } from '../../engine-wasm/engine-state';
-import { syncBrushTexture, syncBrushTip } from '../../engine-wasm/engine-sync';
+import {
+  syncBrushPaper,
+  syncBrushTexture,
+  syncBrushTip,
+} from '../../engine-wasm/engine-sync';
 import { useToolSettingsStore } from '../tool-settings-store';
+import { useUIStore } from '../ui-store';
 
 /** Give the engine the brush as its settings have it now: what changed of it. */
 export function syncBrush(engine: Engine): void {
   const { settings: { brush, brushTexture }, activeBrushTip } = useToolSettingsStore.getState();
+  const isBrush = useUIStore.getState().activeTool === 'brush';
   syncBrushTip(engine, activeBrushTip, -brush.angle * Math.PI / 180, brush.hardness);
+  // The texture is every dab's, Spray's too; wet edges are the Brush's alone.
   syncBrushTexture(engine, brushTexture.data, brushTexture.scale, brushTexture.blendMode);
+  syncBrushPaper(engine, brushTexture.isPaper, isBrush ? brush.wetEdge : 0);
 }
 
 /**

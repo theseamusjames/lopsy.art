@@ -12,6 +12,7 @@ describe('brush-texture-settings clamps and defaults (#453)', () => {
       data: null,
       blendMode: 'multiply',
       scale: 100,
+      isPaper: false,
     } satisfies BrushTextureSettings);
   });
 

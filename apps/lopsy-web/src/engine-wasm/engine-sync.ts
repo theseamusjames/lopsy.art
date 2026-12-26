@@ -95,6 +95,7 @@ import {
   uploadBrushTexture,
   clearBrushTexture,
   setBrushTextureState,
+  setBrushPaperState,
   setTextLayerContent,
   renderTextLayer,
   renderTextLayerToTexture,
@@ -982,6 +983,15 @@ export function syncBrushTexture(
     tracked.brushTextureScale = normalizedScale;
     tracked.brushTextureBlendMode = blendMode;
   }
+}
+
+/** What strokes that begin from now on do with their paper; `wetEdge` in percent. */
+export function syncBrushPaper(engine: Engine, isTextureOfPaper: boolean, wetEdge: number): void {
+  const tracked = getTracked(engine);
+  if (tracked.brushTextureIsPaper === isTextureOfPaper && tracked.brushWetEdge === wetEdge) return;
+  setBrushPaperState(engine, isTextureOfPaper, wetEdge / 100);
+  tracked.brushTextureIsPaper = isTextureOfPaper;
+  tracked.brushWetEdge = wetEdge;
 }
 
 export function renderEngine(engine: Engine): void {

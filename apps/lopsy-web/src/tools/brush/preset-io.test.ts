@@ -6,15 +6,16 @@ const paper: BrushTextureData = { id: 'texture-paper', name: 'Paper', width: 2, 
 const plain: BrushPreset = {
   id: 'a', name: 'Plain', tip: null, size: 12, hardness: 80, spacing: 5, scatter: 0, angle: 0, opacity: 90, flow: 100, isCustom: true,
 };
-const grainy: BrushPreset = { ...plain, id: 'b', name: 'Grainy', texture: { data: paper, blendMode: 'overlay', scale: 150 } };
+const grainy: BrushPreset = { ...plain, id: 'b', name: 'Grainy', wetEdge: 35, texture: { data: paper, blendMode: 'overlay', scale: 150, isPaper: true } };
 
 describe('a preset with a texture in a brushes file', () => {
   it('comes back with it, and one texture for brushes that share it', () => {
     const back = presetsFromJson(presetsToJson([plain, grainy, { ...grainy, name: 'Too' }]));
     expect(back[0]!.texture).toBeUndefined();
     const texture = back[1]!.texture!;
-    expect(texture).toMatchObject({ blendMode: 'overlay', scale: 150, data: { name: 'Paper', width: 2, height: 2 } });
+    expect(texture).toMatchObject({ blendMode: 'overlay', scale: 150, isPaper: true, data: { name: 'Paper', width: 2, height: 2 } });
     expect([...texture.data.data]).toEqual([0, 90, 180, 255]);
+    expect([back[0]!.wetEdge, back[1]!.wetEdge]).toEqual([undefined, 35]);
     expect(texture.data.id).toMatch(/^texture-custom-/);
     expect(back[2]!.texture!.data).toBe(texture.data);
   });

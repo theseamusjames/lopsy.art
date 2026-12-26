@@ -50,6 +50,7 @@ export function BrushModal() {
   const brushScatter = useToolSettingsStore((s) => s.settings.brush.scatter);
   const brushAngle = useToolSettingsStore((s) => s.settings.brush.angle);
   const brushTaper = useToolSettingsStore((s) => s.settings.brush.taper);
+  const brushWetEdge = useToolSettingsStore((s) => s.settings.brush.wetEdge);
   const activeBrushTip = useToolSettingsStore((s) => s.activeBrushTip);
 
   const setBrushSetting = useToolSettingsStore((s) => s.setBrushSetting);
@@ -59,6 +60,7 @@ export function BrushModal() {
   const setBrushSpacing = useCallback((v: number) => setBrushSetting('spacing', v), [setBrushSetting]);
   const setBrushScatter = useCallback((v: number) => setBrushSetting('scatter', v), [setBrushSetting]);
   const setBrushAngle = useCallback((v: number) => setBrushSetting('angle', v), [setBrushSetting]);
+  const setBrushWetEdge = useCallback((v: number) => setBrushSetting('wetEdge', v), [setBrushSetting]);
   const setBrushTaper = useCallback((v: number) => setBrushSetting('taper', v), [setBrushSetting]);
 
   const sizeJitter = useToolSettingsStore((s) => s.settings.brushJitter.size);
@@ -78,6 +80,7 @@ export function BrushModal() {
   const textureData = useToolSettingsStore((s) => s.settings.brushTexture.data);
   const textureBlendMode = useToolSettingsStore((s) => s.settings.brushTexture.blendMode);
   const textureScale = useToolSettingsStore((s) => s.settings.brushTexture.scale);
+  const isTextureOfPaper = useToolSettingsStore((s) => s.settings.brushTexture.isPaper);
   const textures = useToolSettingsStore((s) => s.brushTextures);
   const setBrushTextureSetting = useToolSettingsStore((s) => s.setBrushTextureSetting);
   const addBrushTexture = useToolSettingsStore((s) => s.addBrushTexture);
@@ -295,6 +298,7 @@ export function BrushModal() {
             <Slider label="Hardness Jitter" value={hardnessJitter} min={0} max={100} onChange={setHardnessJitter} />
             <Slider label="Angle Jitter" value={angleJitter} min={0} max={100} onChange={setAngleJitter} />
             <Slider label="Opacity Jitter" value={opacityJitter} min={0} max={100} onChange={setOpacityJitter} />
+            <Slider label="Wet Edges" value={brushWetEdge} min={0} max={100} onChange={setBrushWetEdge} />
             <Slider label="Speed Size" value={speedSize} min={0} max={speedSizeInvert ? 300 : 100} onChange={(v) => setBrushSpeedSetting('size', v)} />
             <div className={styles.speedToggleRow}>
               <span className={styles.speedToggleLabel}>Faster is</span>
@@ -379,6 +383,15 @@ export function BrushModal() {
                   <option value="overlay">Overlay</option>
                 </select>
                 <Slider label="Scale" value={textureScale} min={10} max={300} onChange={(v) => setBrushTextureSetting('scale', v)} />
+                <select
+                  className={styles.select}
+                  value={isTextureOfPaper ? 'paper' : 'stroke'}
+                  onChange={(e) => setBrushTextureSetting('isPaper', e.target.value === 'paper')}
+                  title="Texture position"
+                >
+                  <option value="stroke">Starts with each stroke</option>
+                  <option value="paper">Fixed to the canvas</option>
+                </select>
               </>
             )}
           </div>

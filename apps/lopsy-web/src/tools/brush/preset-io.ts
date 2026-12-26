@@ -28,6 +28,7 @@ interface SerializedTexture {
   data: string;
   blendMode: BrushTextureBlendMode;
   scale: number;
+  isPaper?: boolean;
 }
 
 interface SerializedPreset {
@@ -49,6 +50,7 @@ interface SerializedPreset {
   speedSensitivity?: 'low' | 'med' | 'high';
   fade?: number;
   taper?: number;
+  wetEdge?: number;
   subBrushes?: SerializedSubBrush[];
   /** Absent in files from before presets had one. */
   texture?: SerializedTexture;
@@ -113,8 +115,8 @@ function subBrushFromJson(s: SerializedSubBrush): SubBrush {
   return sub;
 }
 
-function textureToJson({ data, blendMode, scale }: BrushPresetTexture): SerializedTexture {
-  return { name: data.name, width: data.width, height: data.height, data: bytesToBase64(data.data), blendMode, scale };
+function textureToJson({ data, blendMode, scale, isPaper }: BrushPresetTexture): SerializedTexture {
+  return { name: data.name, width: data.width, height: data.height, data: bytesToBase64(data.data), blendMode, scale, isPaper };
 }
 
 function isSamePicture(a: BrushTextureData, width: number, height: number, data: Uint8ClampedArray): boolean {
@@ -142,6 +144,7 @@ function textureFromJson(s: SerializedTexture, known: BrushTextureData[]): Brush
     data: picture,
     blendMode: isBlend ? s.blendMode : 'multiply',
     scale: clampBrushTextureSetting('scale', typeof s.scale === 'number' ? s.scale : 100),
+    isPaper: s.isPaper === true,
   };
 }
 
@@ -168,6 +171,7 @@ export function presetsToJson(presets: readonly BrushPreset[]): string {
     speedSensitivity: p.speedSensitivity,
     fade: p.fade,
     taper: p.taper,
+    wetEdge: p.wetEdge,
     subBrushes: p.subBrushes?.map(subBrushToJson),
     texture: p.texture && textureToJson(p.texture),
   }));
@@ -214,6 +218,7 @@ export function presetsFromJson(text: string, knownTextures: readonly BrushTextu
     speedSensitivity: s.speedSensitivity,
     fade: s.fade,
     taper: s.taper,
+    wetEdge: s.wetEdge,
     subBrushes: s.subBrushes?.map(subBrushFromJson),
     texture: s.texture && textureFromJson(s.texture, textures),
   }));
