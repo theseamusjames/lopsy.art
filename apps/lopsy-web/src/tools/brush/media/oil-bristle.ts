@@ -22,7 +22,7 @@ const oilBristle: MediaBrush = {
   dryOut: 42,
   dryLook: 80,
   pen: {
-    lightestSize: 65, lightestOpacity: 85,
+    lightestSize: 65, lightestOpacity: 95,
     mousePressure: 70, mouseSpeed: 30, mouseTaper: 35,
   },
   texture: { picture: 'paint-thickness', blendMode: 'overlay', scale: 300, startsAnywhere: true },
