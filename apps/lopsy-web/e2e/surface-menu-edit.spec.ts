@@ -43,7 +43,7 @@ interface PresetSummary {
 
 async function presets(page: Page): Promise<PresetSummary> {
   // The bitmap brush tips are decoded and added in one batch after the
-  // engine starts; a count taken before that lands would jump by ten.
+  // engine starts; a count taken before that lands would jump by several.
   await waitForCondition(page, 'the built-in bitmap brush presets to load', () => {
     const st = (window as unknown as {
       __toolSettingsStore: { getState: () => { presets: Array<{ id: string }> } };
