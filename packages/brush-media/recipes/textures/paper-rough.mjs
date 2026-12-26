@@ -8,6 +8,6 @@ import { tooth } from '../../tooth.mjs';
  */
 export default function paperRough() {
   const side = 320;
-  const heights = tooth(side, [[0.65, 0.9], [1.1, 0.9], [1.9, 0.5], [3.2, 0.18]], 871);
+  const heights = tooth(side, [[0.5, 0.9], [0.95, 0.75], [2, 0.6], [4.2, 0.32]], 871);
   return { width: side, values: heights.map((h) => Math.round(h * 31) / 31) };
 }
