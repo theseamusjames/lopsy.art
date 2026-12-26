@@ -527,6 +527,24 @@ function area(hand, { x, y, w, h }, mark) {
   flood(hand, again, within(again), mark, { pressure: 0.65, speed: 900, angle: -0.04 });
 }
 
+/** Letters by a brush that is dipped again for every stroke: each way down or up is its own. */
+function dippedLetters(hand, box, mark) {
+  handwriting(hand, box, mark);
+  hand.strokes = hand.strokes.flatMap((stroke) => {
+    const { points } = stroke;
+    const pieces = [];
+    let from = 0;
+    for (let i = 24; i < points.length - 24; i++) {
+      const isHead = points[i][1] <= points[i - 6][1] && points[i][1] < points[i + 6][1];
+      if (!isHead || i - from < 24) continue;
+      pieces.push(points.slice(from, i + 1));
+      from = i;
+    }
+    pieces.push(points.slice(from));
+    return pieces.map((piece) => ({ ...stroke, points: piece.map(([px, py, time, ...rest]) => [px, py, time - piece[0][2], ...rest]) }));
+  });
+}
+
 export const CONTEXTS = {
   strokes: { label: 'single strokes', draw: strokesLadder },
   hatching: { label: 'hatching and cross hatching', draw: hatching },
@@ -542,6 +560,7 @@ export const CONTEXTS = {
   copperplate: { label: 'copperplate drill', draw: copperplate },
   'edged-pen': { label: 'edged pen', draw: edgedPen },
   leaves: { label: 'press and lift, and the side', draw: leaves },
+  'dipped-letters': { label: 'letters, dipped for each stroke', draw: dippedLetters },
   area: { label: 'one area, and the same color over it', draw: area },
   ...DRY_CONTEXTS,
   ...PAINT_CONTEXTS,
