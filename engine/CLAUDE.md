@@ -132,6 +132,7 @@ engine/
       paint/            # Tools that put pixels on a layer
         brush_gpu.rs      # Brush & eraser dab rendering (GPU)
         stroke_finish_gpu.rs # What is done to a whole brush stroke: wet edges, light on thick paint (off unless the brush asks)
+        wash_gpu.rs       # Wash strokes that merge while wet (off unless the brush asks)
         clone_stamp_gpu.rs # Clone stamp per-dab rendering
         dodge_burn_gpu.rs # Dodge/burn tool
         gradient_gpu.rs   # Linear/radial gradient rendering

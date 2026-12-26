@@ -43,6 +43,7 @@ const FINE_UP_TO: f32 = 120.0;
 pub struct FinishingStroke {
     wet_edge: f32,
     body: f32,
+    is_wash: bool,
     largest: f32,
     full_size: f32,
     /// How far in the paint gathered when it was last drawn: with another
@@ -61,9 +62,9 @@ pub struct FinishingStroke {
 /// A stroke on `layer_id` begins, with the brush as it is set now.
 pub fn begin(engine: &mut EngineInner, layer_id: &str) {
     forget(engine, layer_id);
-    let (wet_edge, body) = (engine.brush.wet_edge, engine.brush.marks.body);
-    if wet_edge > 0.0 || body > 0.0 {
-        engine.brush.stroke_finish.insert(layer_id.to_string(), FinishingStroke { wet_edge, body, ..FinishingStroke::default() });
+    let (wet_edge, body, is_wash) = (engine.brush.wet_edge, engine.brush.marks.body, engine.brush.marks.is_wash);
+    if wet_edge > 0.0 || body > 0.0 || is_wash {
+        engine.brush.stroke_finish.insert(layer_id.to_string(), FinishingStroke { wet_edge, body, is_wash, ..FinishingStroke::default() });
     }
 }
 
@@ -135,7 +136,11 @@ impl FinishingStroke {
     fn draw(&mut self, engine: &mut EngineInner, stroke: TextureHandle) -> Option<TextureHandle> {
         let touched = self.touched.get()?;
         let size = engine.texture_pool.get_size(stroke)?;
-        let width = (self.largest * WIDTH).clamp(NARROWEST, WIDEST);
+        if self.wet_edge <= 0.0 && self.body <= 0.0 {
+            return Some(stroke);
+        }
+        // A wash that a larger dab goes on with keeps the rim it has.
+        let width = (if self.is_wash { self.full_size } else { self.largest } * WIDTH).clamp(NARROWEST, WIDEST);
         if width != self.drawn_width {
             self.pending.add(Some(touched));
         }
@@ -180,7 +185,12 @@ impl FinishingStroke {
         Some(shown)
     }
 
-    fn planes(&self) -> impl Iterator<Item = TextureHandle> {
+    /// Where a wash has marked; `None` for a stroke that is no wash or none yet.
+    pub(super) fn area_of_wash(&self) -> Option<Rect> {
+        self.touched.get().filter(|_| self.is_wash)
+    }
+
+    pub(super) fn into_planes(self) -> impl Iterator<Item = TextureHandle> {
         [self.wet, self.height, self.lit].into_iter().flatten()
     }
 }
@@ -193,17 +203,23 @@ fn plane(engine: &mut EngineInner, slot: &mut Option<TextureHandle>, (w, h): (u3
     *slot
 }
 
-/// The stroke is over: let go of all it had here but `kept`, which the caller has.
-pub(super) fn release(engine: &mut EngineInner, layer_id: &str, kept: Option<TextureHandle>) {
-    let Some(finish) = engine.brush.stroke_finish.remove(layer_id) else { return };
-    for texture in finish.planes().filter(|t| Some(*t) != kept) {
+/// The stroke is over, but may go on: take what is needed for that, and let go of
+/// the copies, which are made again.
+pub(super) fn set_aside(engine: &mut EngineInner, layer_id: &str) -> Option<FinishingStroke> {
+    let mut finish = engine.brush.stroke_finish.remove(layer_id)?;
+    for texture in [finish.wet.take(), finish.lit.take()].into_iter().flatten() {
         engine.texture_pool.release(texture);
     }
+    finish.pending = finish.touched;
+    Some(finish)
 }
 
 /// The stroke is over: let go of all it had here.
 pub fn forget(engine: &mut EngineInner, layer_id: &str) {
-    release(engine, layer_id, None);
+    let finish = engine.brush.stroke_finish.remove(layer_id);
+    for texture in finish.into_iter().flat_map(FinishingStroke::into_planes) {
+        engine.texture_pool.release(texture);
+    }
 }
 
 /// Of every layer.

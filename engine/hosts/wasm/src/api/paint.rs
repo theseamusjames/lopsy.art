@@ -221,6 +221,11 @@ pub fn set_brush_tip_variation(engine: &mut Engine, variation: f32) {
     lopsy_engine::commands::paint::set_brush_tip_variation(&mut engine.inner, variation)
 }
 
+#[wasm_bindgen(js_name = "setWashClock")]
+pub fn set_wash_clock(engine: &mut Engine, key: u32, now: f64) {
+    lopsy_engine::commands::paint::set_wash_clock(&mut engine.inner, key, now)
+}
+
 /// The numbers are `MarkStyle`'s fields in their order, each 0 to 1.
 #[wasm_bindgen(js_name = "setBrushMarks")]
 pub fn set_brush_marks(engine: &mut Engine, numbers: &[f64]) {

@@ -255,6 +255,69 @@ fn light_on_paint_covers_no_more_and_no_less_and_is_the_same_before_the_stroke_e
     assert!(least < 0.18 && most > 0.24 && (mean - 0.2).abs() < 0.03, "{least} to {most}, {mean}");
 }
 
+/// A wash with a rim, of brush `key`, 40 pixels high along `y`, that begins at `from`
+/// and ends at `to` milliseconds.
+fn wash(e: &mut EngineInner, key: u32, y: f64, from: f64, to: f64) {
+    paint::set_brush_marks(e, MarkStyle { is_wash: true, ..MarkStyle::default() });
+    paint::set_brush_paper_state(e, true, 0.8);
+    paint::set_wash_clock(e, key, from);
+    paint::begin_stroke(e, LAYER).unwrap();
+    let dabs: Vec<f64> = (40..=160).flat_map(|x| numbers([f64::from(x), y, 40.0, 1.0, 0.5], 0.0, 0.0)).collect();
+    paint::apply_brush_dab_run(e, LAYER, &dabs, [0.2, 0.4, 0.8, 1.0], 0.0, 0.0, 0.0);
+    paint::set_wash_clock(e, key, to);
+}
+
+#[test]
+fn strokes_of_a_wash_merge_while_it_is_wet_and_glaze_when_it_is_dry() {
+    let after = |key: u32, from: f64, between: fn(&mut EngineInner)| {
+        let mut e = engine(0)?;
+        wash(&mut e, 7, 45.0, 0.0, 1000.0);
+        paint::end_stroke(&mut e, LAYER);
+        let first = layer_pixels(&e);
+        between(&mut e);
+        wash(&mut e, key, 70.0, from, from + 500.0);
+        paint::end_stroke(&mut e, LAYER);
+        Some((first, layer_pixels(&e)))
+    };
+    let nothing = |_: &mut EngineInner| {};
+    let Some((first, wet)) = after(7, 4900.0, nothing) else { return };
+    let middle = alpha(&first, 100, 45);
+    assert!(alpha(&first, 100, 63) > middle * 1.2, "the first has a rim where the second will go");
+    // From the middle of one to that of the other, over both rims and the overlap.
+    for y in 45..=70 {
+        assert!((alpha(&wet, 100, y) - middle).abs() < 0.01, "{y}: {} for {middle}", alpha(&wet, 100, y));
+    }
+    assert!(alpha(&wet, 100, 27) > middle * 1.2 && alpha(&wet, 100, 88) > middle * 1.2, "the rim is round both");
+    let glazed = |found: Option<(Vec<f32>, Vec<f32>)>| alpha(&found.unwrap().1, 100, 58) > middle * 1.4;
+    assert!(glazed(after(7, 5100.0, nothing)), "it has dried");
+    assert!(glazed(after(8, 1200.0, nothing)), "another brush or colour");
+    assert!(glazed(after(7, 1200.0, |e| e.mark_layer_dirty(LAYER))), "something else changed the layer");
+    assert!(glazed(after(7, 1200.0, |e| stroke(e, 5, 6))), "another stroke came between");
+}
+
+#[test]
+fn a_wash_that_goes_on_looks_the_same_when_it_ends_and_lets_go_of_its_textures() {
+    let Some(mut e) = engine(0) else { return };
+    let shown = |e: &mut EngineInner| {
+        let _ = compositor::composite(e);
+        block_on(e.gpu().read_rgba_f32(e.composite_texture, 0, 0, W, H)).unwrap()
+    };
+    stroke(&mut e, 5, 6);
+    shown(&mut e);
+    let before = textures_in_use(&e);
+    for (i, y) in [45.0, 60.0, 75.0].into_iter().enumerate() {
+        let from = 1000.0 * i as f64;
+        wash(&mut e, 7, y, from, from + 500.0);
+        let live = shown(&mut e);
+        paint::end_stroke(&mut e, LAYER);
+        let worst = live.iter().zip(&shown(&mut e)).map(|(a, b)| (a - b).abs()).fold(0.0, f32::max);
+        assert!(worst < 0.004, "it changes by {worst} when stroke {i} ends");
+    }
+    lopsy_engine::document::paint::wash_gpu::dry(&mut e);
+    assert_eq!(textures_in_use(&e), before);
+    assert_eq!(e.texture_pool.misuse_count(), 0);
+}
+
 #[test]
 fn a_brush_that_asks_for_neither_paints_what_it_did() {
     let Some(mut never) = engine(0) else { return };
