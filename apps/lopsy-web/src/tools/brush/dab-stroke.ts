@@ -65,6 +65,7 @@ export interface DabStrokeBrush {
   readonly dryOut: number;
   readonly pooling: number;
   readonly streakiness: number;
+  readonly liftPooling: number;
   readonly fineLines: boolean;
   readonly sizeJitter: number;
   readonly hardnessJitter: number;
@@ -132,6 +133,12 @@ const DRAWN_OUT = 0.9;
 /** What a brush with pooling leaves of its opacity where none has gathered, and how much wider it spreads where it has. */
 const THIN = 0.7;
 const SWELL = 0.15;
+/**
+ * What a brush leaves where it lifts reaches back this share of its mark's width: the widest
+ * in this many of the brush's sizes, as the end itself may be a point.
+ */
+const BEAD = 0.75;
+const BEAD_LOOKS_BACK = 1.5;
 /** A brush smaller than this holds as much paint for its way as one this size: a word written small does not run out. */
 const LEAST_LOAD = 64;
 /** The share of its way a loaded brush paints without a gap. */
@@ -228,6 +235,8 @@ export class DabStroke {
   private isTapering = false;
   private mousePressed: number | null = null;
   private isPen = false;
+  /** For a brush that leaves a bead where it lifts: the dabs it would be in, and how much of its opacity each has. */
+  private recent: Array<{ dab: Dab; gathered: number }> = [];
   private sinceDab = 0;
   private travelled = 0;
   private lastDabSize = 0;
@@ -316,7 +325,27 @@ export class DabStroke {
     }
     this.letGo(dabs, true);
     if (newest) this.liftOff(newest, dabs);
+    this.leaveBead(dabs);
     return dabs;
+  }
+
+  /** The brush lifts: what ink it lets go gathers in the last dabs, drawn again darker and a little wider. */
+  private leaveBead(dabs: Dab[]): void {
+    const reach = BEAD * Math.max(1, ...this.recent.map((r) => r.dab.size));
+    const by = this.brush.liftPooling / 100;
+    for (const { dab, gathered } of this.recent) {
+      const near = Math.max(0, 1 - (this.travelled - dab.travelled) / reach);
+      const amount = by * near * near * (3 - 2 * near) * (1 - dab.dryness);
+      const now = Math.max(gathered, this.gatheredBy(amount));
+      if (now > gathered) dabs.push({ ...dab, size: dab.size * (1 + SWELL * amount), opacity: (dab.opacity * now) / gathered });
+    }
+    this.recent = [];
+  }
+
+  /** The share of its opacity a brush paints with where so much ink has gathered. */
+  private gatheredBy(amount: number): number {
+    const most = Math.max(this.brush.pooling, this.brush.liftPooling) / 100;
+    return 1 - (1 - THIN) * Math.max(0, most - amount);
   }
 
   /** The dabs of what still waits for a heading, which a dot does. */
@@ -567,7 +596,7 @@ export class DabStroke {
     }
 
     const pressedOpacity = mix(pen.lightestOpacity / 100, 1, node.pressure ** (pen.curve / 100));
-    const gathered = 1 - (1 - THIN) * (brush.pooling / 100) * (1 - this.pooled);
+    const gathered = brush.liftPooling > 0 ? this.gatheredBy((brush.pooling / 100) * this.pooled) : 1 - (1 - THIN) * (brush.pooling / 100) * (1 - this.pooled);
     // The same graphite over a wider mark.
     const spread = 1 / Math.sqrt(mix(1, pen.flatSize / 100, leaning(node)));
     const aside = brush.scatter > 0 ? (this.random() - 0.5) * 2 * (brush.scatter / 100) * size * 2 : 0;
@@ -575,7 +604,7 @@ export class DabStroke {
     let turned = 0;
     if (this.isTurning()) turned = heading + (this.isPen ? 0 : (pen.mouseAngle * Math.PI) / 180);
     else if (pen.isTurnedByPen && Math.hypot(node.leanX, node.leanY) > 0.05) turned = Math.atan2(node.leanY, node.leanX);
-    dabs.push({
+    const dab: Dab = {
       x: node.x - dirY * aside,
       y: node.y + dirX * aside,
       size,
@@ -586,7 +615,12 @@ export class DabStroke {
       travelled: this.travelled,
       heading,
       fullSize: brush.size,
-    });
+    };
+    dabs.push(dab);
+    if (brush.liftPooling > 0) {
+      this.recent.push({ dab, gathered });
+      while (this.travelled - this.recent[0]!.dab.travelled > brush.size * BEAD_LOOKS_BACK) this.recent.shift();
+    }
     this.lastDabSize = size;
     this.lastPressed = pressed;
   }

@@ -95,6 +95,8 @@ one that is in `engine/brushes/` is taken.
 - **`fineLines: true`** lets a line under two pixels thin and pale; without it a line is
   never under 1.6 px. For every pen and pencil, and any brush that comes to a point.
 - **`pooling`** (0 to 100) gathers ink where a stroke starts and the hand rests.
+- **`liftPooling`** (0 to 100) leaves a darker bead where the brush lifts. Like `pooling`
+  it takes up to 30 % off the rest of the stroke, so that there is something to be darker than.
 - **A mouse** presses fully unless the brush's `pen` says otherwise, and most people
   draw with one. `mousePressure` (1 to 100) is what it is taken to press with: the
   level at which the brush looks most like itself. `mouseSpeed` (0 to 100) presses
