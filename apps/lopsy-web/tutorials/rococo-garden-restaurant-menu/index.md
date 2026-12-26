@@ -35,7 +35,7 @@ way you'll:
 - build a three-course menu with per-character colour for the prices, grouped and spaced by course
 - paint mirrored dividers with **vertical symmetry**
 - paint roses, then **copy, paste, flip, scale and rotate** them into garlands
-- scatter sprigs with the **Leaf** brush and its **Dynamics**
+- make a **Leaf** brush and scatter sprigs with its **Dynamics**
 
 You'll need one image: Fragonard's
 [The Swing](https://commons.wikimedia.org/wiki/File:Fragonard,_The_Swing.jpg)
@@ -596,7 +596,14 @@ and name the group `Garlands`.
 ![The Brushes window on the Dynamics tab with the Leaf preset selected, Scatter 25, Size Jitter 40 and Angle Jitter 35](36-leaf-brush-dynamics.webp)
 
 Select `Treillage` and add a layer called `Sprigs`, so they sit behind
-everything else. First paint six thin stems with Hard Round, Taper `260`, Size `5`, colour
+everything else.
+
+Make the brush first. With the **Lasso**, draw a leaf about 30 px wide and
+50 px tall in an empty spot, pointed at both ends, and fill it with black.
+Drag a rectangular marquee around it, choose **Edit → Define Brush…** and
+name it `Leaf`. Press [[Delete]] and then [[Cmd+D]].
+
+Now paint six thin stems with Hard Round, Taper `260`, Size `5`, colour
 `#6E946C`: three in the left margin and three in the right, staggered at
 different heights so they don't line up. Make each one a gentle curve about
 150 px long.

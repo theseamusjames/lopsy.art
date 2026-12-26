@@ -337,9 +337,9 @@ Good sizes are `7` to `10`. Don't reach for Taper here: a drip stays about the s
 ![Small irregular black specks flung up and to the right of the 8's top stroke, and red specks at the lower right](25-spatter.webp)
 
 1. Click **Add Layer** and name it `Spatter`.
-2. Pick the **Oblong** preset. On the Shape tab, click the angle dial so the oval points in the direction your paint is flying.
-3. With the foreground still `#141110`, click about 16 times in a loose cluster off the tip of the 8's first stroke, up and to the right, changing **Size** between `4` and `30`. Use lots of tiny specks and only a couple of big ones, and let them spread out as they travel.
-4. Point the dial down and to the right, set the foreground to `#B5281E`, and do the same off the crimson stroke at the lower right.
+2. Pick the **Brush Pen** preset. On the Shape tab, set the angle dial to `135°` so the drops point up and to the right, the way your paint is flying.
+3. With the foreground still `#141110`, click about 16 times in a loose cluster off the tip of the 8's first stroke, up and to the right, changing **Size** between `9` and `66`. Use lots of tiny specks and only a couple of big ones, and let them spread out as they travel.
+4. Set the dial to `225°` so the drops point down and to the right, set the foreground to `#B5281E`, and do the same off the crimson stroke at the lower right.
 
 If you can see a line of dots, it's too neat. Undo a few and scatter them more.
 
