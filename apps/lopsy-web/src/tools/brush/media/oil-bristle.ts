@@ -14,6 +14,8 @@ const oilBristle: MediaBrush = {
   isSmooth: true,
   isTurnedByStroke: true,
   fineLines: true,
+  body: 60,
+  push: 20,
   tipVariation: 60,
   edgeVariation: 50,
   streakiness: 10,
