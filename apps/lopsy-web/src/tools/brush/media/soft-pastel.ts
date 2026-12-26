@@ -23,7 +23,7 @@ const softPastel: MediaBrush = {
   },
   texture: {
     picture: 'pastel-velvet', blendMode: 'height', scale: 100, isPaper: true,
-    fill: 92, softness: 70, haze: 5, buildUp: 70,
+    fill: 88, softness: 70, haze: 5, buildUp: 12,
   },
 };
 
