@@ -10,7 +10,7 @@ export default function pastelStub() {
     const [dx, dy] = [Math.abs(x) - along + round, Math.abs(y) - across + round];
     const outside = Math.hypot(Math.max(dx, 0), Math.max(dy, 0)) + Math.min(Math.max(dx, dy), 0) - round;
     const chips = 0.2 * (noise(turn, 0.5, 11, 1, 98) - 0.5) + 0.1 * (grain(px, py, 17, 17, 95) - 0.5) * 2;
-    return clamp((1 - smoothstep(-0.2, 0.05, outside + chips)) * (0.74 + 0.34 * fractal(px, py, 8, 3, 96, 0.7)));
+    return clamp((1 - smoothstep(-0.26, 0.05, outside + chips)) * (0.74 + 0.34 * fractal(px, py, 8, 3, 96, 0.7)));
   });
   return { width: side, values };
 }

@@ -1,7 +1,10 @@
-import { tooth } from '../../tooth.mjs';
+import { mix } from '../../picture.mjs';
+import { marks, tooth } from '../../tooth.mjs';
 
-/** Velour paper: short fibres that lie across each other and hold the pigment. */
+/** Velour paper: a nap of short soft fibres, every way round, that holds the pigment. */
 export default function pastelVelvet() {
-  const side = 256;
-  return { width: side, values: tooth(side, [[[1.7, 0.75], 0.7], [[0.75, 1.7], 0.7], [0.9, 0.7], [2.4, 0.25]], 91) };
+  const side = 384;
+  const nap = marks(side, { count: 26000, least: 1.2, most: 2.6, long: 3.2, seed: 91 });
+  const fine = tooth(side, [[0.6, 1], [1.4, 0.4]], 92);
+  return { width: side, values: nap.map((v, i) => mix(v, fine[i], 0.35)) };
 }
