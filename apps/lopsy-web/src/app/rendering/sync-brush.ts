@@ -6,6 +6,7 @@ import {
   syncBrushTexture,
   syncBrushTip,
   syncBrushTipVariation,
+  sayWashTime,
 } from '../../engine-wasm/engine-sync';
 import { DEFAULT_BRUSH_MARKS } from '../../tools/brush/brush-mark-settings';
 import { useToolSettingsStore } from '../tool-settings-store';
@@ -31,4 +32,17 @@ export function syncBrush(engine: Engine): void {
 export function syncBrushForStroke(engine: Engine): void {
   syncBrush(engine);
   flushSubBrushTips();
+  timeWash(engine);
+}
+
+/**
+ * Tell the engine when a stroke of a brush that lays washes begins, and when it
+ * ends. It merges with the last one if that is wet, and of the same brush and
+ * color; a brush may be made larger or smaller for the next stroke.
+ */
+export function timeWash(engine: Engine): void {
+  const { settings: { brush: { size: _size, ...brush }, brushTexture }, foregroundColor, activePresetId, activeBrushTip } = useToolSettingsStore.getState();
+  if (!brush.isWash || useUIStore.getState().activeTool !== 'brush') return;
+  const same = [foregroundColor, activePresetId, activeBrushTip?.width, brush, brushTexture.data?.id, brushTexture.scale];
+  sayWashTime(engine, JSON.stringify(same), performance.now());
 }

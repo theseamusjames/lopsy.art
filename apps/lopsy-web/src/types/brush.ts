@@ -115,6 +115,8 @@ export interface BrushMarks {
   readonly body: number;
   /** For thick paint: how much the tool pushes it aside. Little is a brush; 100 a knife, smooth between two ridges, with a lip where it lifts. */
   readonly push: number;
+  /** Strokes of one colour laid while the last is wet (four seconds) are one wash: no seams, one rim round all. */
+  readonly isWash: boolean;
 }
 
 /** A saved brush preset with tip shape and stroke parameters. */

@@ -210,7 +210,7 @@ function createTrackedState(): TrackedState {
     brushTextureBlendMode: 'multiply',
     brushHeightBlend: '',
     brushTipVariation: 0,
-    brushMarks: '0,0,0,0,0,0,0,0',
+    brushMarks: '0,0,0,0,0,0,0,0,0',
     brushTextureIsPaper: false,
     brushWetEdge: 0,
     curvesRef: null,

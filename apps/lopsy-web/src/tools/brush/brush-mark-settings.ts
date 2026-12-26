@@ -13,6 +13,7 @@ export const DEFAULT_BRUSH_MARKS: BrushMarks = {
   liftPooling: 0,
   body: 0,
   push: 0,
+  isWash: false,
 };
 
 const KEYS = Object.keys(DEFAULT_BRUSH_MARKS) as Array<keyof BrushMarks>;

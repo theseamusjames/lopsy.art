@@ -43,6 +43,12 @@ const LAYOUTS = {
   ],
 };
 
+/** Milliseconds the hand is off the paper before a stroke: long enough for a wash to dry, or on to the next. */
+const DRIED = 10_000;
+const LIFTED = 300;
+/** The contexts that show strokes over strokes. */
+const GLAZED = new Set(['passes', 'area', 'long-fill', 'layers', 'ten-alike']);
+
 export function brushes() {
   return readdirSync(folder).filter((f) => f.endsWith('.json')).map((f) => basename(f, '.json')).sort();
 }
@@ -73,14 +79,16 @@ export function sheetOf(brush) {
       const hand = new Hand(1000 + cells.length * 77);
       CONTEXTS[context].draw(hand, box, mark);
       cells.push({ context, paper, ...box, first: strokes.length, count: hand.strokes.length });
+      const isGlazed = GLAZED.has(context);
       const onDark = paper === 'white' ? {} : choice.onToned ?? {};
-      for (const stroke of hand.strokes) {
+      for (const [i, stroke] of hand.strokes.entries()) {
         const colors = onDark.colors ?? choice.colors;
         strokes.push({
           color: hex(colors[stroke.color]),
           // Times the size the brush comes with.
           size: stroke.size * scale,
           isOnSide: stroke.isOnSide,
+          rest: i === 0 || isGlazed ? DRIED : LIFTED,
           points: stroke.points.map(([px, py, ...rest]) => [px, py, ...rest].map((v) => Math.round(v * 1000) / 1000)),
         });
       }

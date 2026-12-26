@@ -9,6 +9,7 @@ import { isChangedByPen, isMousePressing } from '../../tools/brush/brush-pen-set
 import type { PenReading } from '../../tools/brush/pen-reading';
 import type { InteractionContext, InteractionState } from './interaction-types';
 import { useToolSettingsStore } from '../tool-settings-store';
+import { timeWash } from '../rendering/sync-brush';
 import { brushDabRunSymmetric } from './symmetric-dabs';
 
 /** Of a mouse's own pixels, how far apart its samples are worth following. */
@@ -23,7 +24,7 @@ export function exactLayerPos({ exactPos, canvasPos, layerPos }: InteractionCont
 /** A stroke of dabs that differ, or null where the brush, in this hand, has none: `brush-stroke.ts` draws it then. */
 export function dabStrokeFor({ pen, pointerStep }: Pick<InteractionContext, 'pen' | 'pointerStep'>): DabStroke | null {
   const { brush, brushJitter, brushSpeed, brushPen } = useToolSettingsStore.getState().settings;
-  const hasOwnDabs = brush.isTurnedByStroke || brush.isSmooth || brush.dryOut > 0 || brush.pooling > 0 || brush.streakiness > 0 || brush.liftPooling > 0 || brush.body > 0 || brush.fineLines || (!pen && isMousePressing(brushPen));
+  const hasOwnDabs = brush.isTurnedByStroke || brush.isSmooth || brush.dryOut > 0 || brush.pooling > 0 || brush.streakiness > 0 || brush.liftPooling > 0 || brush.body > 0 || brush.isWash || brush.fineLines || (!pen && isMousePressing(brushPen));
   if (!hasOwnDabs && !(pen && isChangedByPen(brushPen))) return null;
   return new DabStroke({
     ...brush,
@@ -85,4 +86,5 @@ export function symmetryOf(center: Point | undefined): SymmetryConfig {
 export function finishDabStroke(engine: Engine, state: InteractionState): void {
   if (!state.dabStroke || !state.layerId || !state.strokeColor) return;
   drawDabs(engine, state.layerId, state.dabStroke.finish(), state.strokeColor, symmetryOf(state.symmetryCenter));
+  timeWash(engine);
 }
