@@ -7,21 +7,18 @@ const chalkStick: MediaBrush = {
   tip: 'chalk-stub',
   size: 26,
   hardness: 100,
-  spacing: 4,
-  scatter: 1,
+  spacing: 5,
+  scatter: 2,
   angle: 0,
   isTurnedByStroke: true,
-  opacity: 95,
-  sizeJitter: 14,
+  isSmooth: true,
+  opacity: 96,
+  sizeJitter: 16,
   angleJitter: 6,
-  opacityJitter: 15,
   speedSize: 8,
   speedSensitivity: 'low',
-  pen: { lightestSize: 75, lightestOpacity: 26, flatSize: 240 },
-  texture: {
-    picture: 'chalk-crumble', scale: 100, isPaper: true,
-    blendMode: 'height', fill: 90, softness: 42, haze: 14, buildUp: 50,
-  },
+  pen: { lightestSize: 75, lightestOpacity: 18, flatSize: 240 },
+  texture: { picture: 'chalk-crumble', blendMode: 'overlay', scale: 100, isPaper: true },
 };
 
 export default chalkStick;
