@@ -11,10 +11,10 @@ const graphitePencil: MediaBrush = {
   scatter: 3,
   angle: 0,
   opacity: 42,
-  sizeJitter: 24,
+  sizeJitter: 18,
   speedSize: 60,
   speedSensitivity: 'med',
-  texture: { picture: 'paper-tooth', blendMode: 'overlay', scale: 100 },
+  texture: { picture: 'paper-tooth', blendMode: 'overlay', scale: 75, isPaper: true },
 };
 
 export default graphitePencil;
