@@ -5,7 +5,7 @@ import { clampBrushSetting } from './brush-settings';
 import { clampBrushJitterSetting } from './brush-jitter-settings';
 import { brushPenSettings } from './brush-pen-settings';
 import { clampBrushSpeedSetting } from './brush-speed-settings';
-import { clampBrushTextureSetting } from './brush-texture-settings';
+import { clampBrushTextureSetting, heightSettingsOf } from './brush-texture-settings';
 
 const SHEETS = Object.keys(import.meta.glob('../../../../../packages/brush-media/sheets/*.json'));
 
@@ -51,7 +51,7 @@ describe('built-in media brushes', () => {
     if (!b.speedSizeInvert) expect(b.speedSize ?? 0).toBeLessThanOrEqual(100);
     if (b.pen) expect(brushPenSettings(b.pen)).toMatchObject(b.pen);
     if (b.texture) expect(clampBrushTextureSetting('scale', b.texture.scale)).toBe(b.texture.scale);
-    if (b.texture?.fill !== undefined) expect(clampBrushTextureSetting('fill', b.texture.fill)).toBe(b.texture.fill);
+    if (b.texture) expect(b.texture).toMatchObject(heightSettingsOf(b.texture));
     const { tips, textures } = picturesOf(b);
     for (const tip of tips) expect([...MEDIA_TIP_URLS.keys()]).toContain(tip);
     for (const texture of textures) expect([...MEDIA_TEXTURE_URLS.keys()]).toContain(texture);

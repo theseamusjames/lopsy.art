@@ -49,6 +49,15 @@ export interface BrushPresetTexture {
   readonly isPaper?: boolean;
   /** For the blend `height`: percent of the height a full press reaches (10-100). */
   readonly fill?: number;
+  /**
+   * For `height`: percent of the height over which paint thins to nothing, either
+   * way (1-100). A grain has flanks then, and a light touch is paler too.
+   */
+  readonly softness?: number;
+  /** For `height`: percent of the paint that lies in the pits too (0-100). */
+  readonly haze?: number;
+  /** For `height`: how much strokes over each other fill what one leaves bare (0-100). */
+  readonly buildUp?: number;
 }
 
 /** What a pen does to a brush. What is left out it does not do; a mouse does none of it. */

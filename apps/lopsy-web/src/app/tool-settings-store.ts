@@ -18,7 +18,7 @@ import { clampMagneticLassoSetting } from '../tools/magnetic-lasso/magnetic-lass
 import { clampTextSetting } from '../tools/text/text-settings';
 import { clampSpraySetting } from '../tools/spray/spray-settings';
 import { clampHealingSetting } from '../tools/healing/healing-settings';
-import { clampBrushTextureSetting, DEFAULT_BRUSH_TEXTURE_SETTINGS } from '../tools/brush/brush-texture-settings';
+import { clampBrushTextureSetting, DEFAULT_BRUSH_TEXTURE_SETTINGS, DEFAULT_HEIGHT_SETTINGS, heightSettingsOf } from '../tools/brush/brush-texture-settings';
 import { clampDodgeSetting } from '../tools/dodge/dodge-settings';
 import { clampQuickSelectSetting } from '../tools/quick-select/quick-select-settings';
 import { clampShapeSetting } from '../tools/shape/shape-settings';
@@ -373,7 +373,7 @@ export const useToolSettingsStore = create<ToolSettings>((set, get) => ({
       pen: isChangedByPen(s.settings.brushPen) ? s.settings.brushPen : undefined,
       subBrushes: s.activeSubBrushes.length > 0 ? s.activeSubBrushes : undefined,
       texture: texture.data
-        ? { data: texture.data, blendMode: texture.blendMode, scale: texture.scale, isPaper: texture.isPaper, fill: texture.fill }
+        ? { data: texture.data, blendMode: texture.blendMode, scale: texture.scale, isPaper: texture.isPaper, ...heightSettingsOf(texture) }
         : undefined,
     };
     set((state) => ({ presets: [...state.presets, preset], activePresetId: preset.id }));
@@ -413,7 +413,8 @@ export const useToolSettingsStore = create<ToolSettings>((set, get) => ({
               blendMode: preset.texture.blendMode,
               scale: clampBrushTextureSetting('scale', preset.texture.scale),
               isPaper: preset.texture.isPaper ?? false,
-              fill: clampBrushTextureSetting('fill', preset.texture.fill ?? DEFAULT_BRUSH_TEXTURE_SETTINGS.fill),
+              ...DEFAULT_HEIGHT_SETTINGS,
+              ...heightSettingsOf(preset.texture),
             }
           : { ...DEFAULT_BRUSH_TEXTURE_SETTINGS },
         brushSpeed: {

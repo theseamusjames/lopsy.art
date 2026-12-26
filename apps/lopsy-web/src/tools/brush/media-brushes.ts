@@ -1,4 +1,4 @@
-import type { BrushPreset, BrushTextureBlendMode, BrushTextureData, BrushTipData, SubBrush } from '../../types/brush';
+import type { BrushPreset, BrushPresetTexture, BrushTextureBlendMode, BrushTextureData, BrushTipData, SubBrush } from '../../types/brush';
 
 /** In the order the preset grid has them. */
 export const MEDIA_FAMILIES = [
@@ -26,6 +26,10 @@ export interface MediaBrush extends Omit<BrushPreset, 'id' | 'isCustom' | 'flow'
     readonly isPaper?: boolean;
     /** For the blend `height`: percent of the grain's height a full press reaches (10-100; 75 if left out). */
     readonly fill?: number;
+    /** For `height`, percent, as in `BrushPresetTexture`: 1-100 (12 if left out), and 0-100 (0 if left out). */
+    readonly softness?: number;
+    readonly haze?: number;
+    readonly buildUp?: number;
   };
   readonly subBrushes?: readonly SubBrushOfFile[];
 }
@@ -73,9 +77,10 @@ export function mediaPreset(id: string, brush: MediaBrush, pictures: MediaPictur
     flow: 100,
     isCustom: false,
     subBrushes: subBrushes?.map((s) => ({ ...s, tip: pictureOf(s.tip) })),
-    texture: texture && {
-      data: pictures.texture(texture.picture), blendMode: texture.blendMode, scale: texture.scale, isPaper: texture.isPaper ?? false,
-      ...(texture.fill === undefined ? {} : { fill: texture.fill }),
-    },
+    texture: texture && mediaTexture(texture, pictures),
   };
+}
+
+function mediaTexture({ picture, isPaper, ...how }: NonNullable<MediaBrush['texture']>, pictures: MediaPictures): BrushPresetTexture {
+  return { ...how, data: pictures.texture(picture), isPaper: isPaper ?? false };
 }

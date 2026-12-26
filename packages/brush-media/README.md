@@ -51,7 +51,13 @@ one that is in `engine/brushes/` is taken.
   (10 to 100, 75 if left out) is how much of the height a full press reaches,
   and so how much bare paper a mouse, which always presses fully, leaves.
   Heights count by their order, not their brightness: a press that reaches 30 %
-  covers 30 % of the paper, however light or dark the picture is.
+  covers 30 % of the paper, however light or dark the picture is. Three more, in
+  percent: `softness` (1 to 100, 12 if left out) gives grains flanks, and from
+  about 40 a light touch is paler as well as sparser, which graphite and pastel
+  want; `haze` (0 to 100) lays that share of the paint in the pits too;
+  `buildUp` (0 to 100) lets strokes over each other fill what one leaves bare.
+  Look at light shading at 300 %: with the default softness a speck is all or
+  nothing.
 - **`isTurnedByStroke: true`** turns the tip to the way the stroke goes. `angle`
   is then from that way: draw the tip as if the stroke goes to the right, a flat
   brush as an upright bar and bristles as rows of specks above each other, and
