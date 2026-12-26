@@ -94,3 +94,30 @@ export function pebbles(count, seed) {
     return Math.min(1, (next - near) * 2.2) * 2 - 1;
   };
 }
+
+/**
+ * Small round pits spread evenly, `across` to a side: one to a cell, somewhere
+ * in it, so that they seldom join. From `least` to `most` texels wide, some
+ * shallow and some deep; 0 between them, to 1 at the bottom of the deepest.
+ */
+export function pits(side, { across, least, most, seed }) {
+  const random = randomFrom(seed);
+  const out = new Float64Array(side * side);
+  const cell = side / across;
+  for (let j = 0; j < across; j++) {
+    for (let i = 0; i < across; i++) {
+      const [px, py] = [(i + 0.12 + 0.76 * random()) * cell, (j + 0.12 + 0.76 * random()) * cell];
+      const [r, deep, turn, long] = [(least + (most - least) * random() ** 1.6) / 2, random() ** 0.8, random() * Math.PI, 1 + 0.4 * random()];
+      const [cos, sin, reach] = [Math.cos(turn), Math.sin(turn), Math.ceil(r * 2.4 + 1)];
+      for (let y = Math.floor(py - reach); y <= py + reach; y++) {
+        for (let x = Math.floor(px - reach); x <= px + reach; x++) {
+          const [dx, dy] = [x + 0.5 - px, y + 0.5 - py];
+          const way = Math.hypot((dx * cos + dy * sin) / long, dy * cos - dx * sin) / r;
+          const at = ((y + side) % side) * side + ((x + side) % side);
+          out[at] = Math.max(out[at], deep * Math.exp(-(way ** 3)));
+        }
+      }
+    }
+  }
+  return out;
+}
