@@ -190,6 +190,8 @@ pub struct BrushState {
     pub texture_blend_mode: u32,
     /// For a texture that is a height.
     pub height_blend: crate::document::paint::brush_gpu::HeightBlend,
+    /// How differently each stroke has the tip, 0 (as it is) to 1.
+    pub tip_variation: f32,
     /// Counts the strokes begun, so that each may differ. A host that draws
     /// one again may put it back.
     pub stroke_number: u32,
@@ -574,6 +576,7 @@ impl EngineInner {
                 texture_scale: 1.0,
                 texture_blend_mode: 0,
                 height_blend: Default::default(),
+                tip_variation: 0.0,
                 stroke_number: 0,
                 strength: 1.0,
                 is_texture_of_paper: false,

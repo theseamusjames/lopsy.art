@@ -287,6 +287,7 @@ fn draw_dabs(
         stroke_place: stroke_place(engine.brush.stroke_number),
         strength: engine.brush.strength,
         dry: first.dry(),
+        tip_warp: tip_warp(engine.brush.tip_variation, engine.brush.stroke_number),
     };
     let mut pass = engine.pass(shader, base);
     if let Some(mask) = live_texture(engine, engine.selection_mask_texture) {
@@ -364,6 +365,21 @@ impl HeightBlend {
             within(self.build_up, 0.0, 1.0, usual.build_up),
         ]
     }
+}
+
+/// How stroke `number` changes the tip across its height, which is across the
+/// stroke for a tip that turns with it, so that strokes over each other do not
+/// lay their streaks in the same places: turned over or not, a push of the
+/// middle to one side, and a squeeze towards it or away. Neither folds the tip:
+/// together they move no hair past another.
+fn tip_warp(variation: f32, number: u32) -> [f32; 4] {
+    if variation <= 0.0 {
+        return [0.0; 4];
+    }
+    let seed = stroke_seed("tip", number);
+    let part = |shift: u32| ((seed >> shift) & 0x3ff) as f32 / 1023.0 * 2.0 - 1.0;
+    let side = if seed >> 31 == 0 { 1.0 } else { -1.0 };
+    [side, part(0) * 0.55 * variation, part(10) * 0.055 * variation, 0.0]
 }
 
 /// What sets stroke `number` apart from the last ones, each 0 to 1: where in
