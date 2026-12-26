@@ -10,7 +10,7 @@ import type { BrushTextureData, BrushTextureBlendMode } from '../../types/brush'
  * `<Tool>Settings` interface + `DEFAULT_<TOOL>_SETTINGS` + a
  * `clamp<Tool>Setting` helper, then registered in `tool-settings-slices.ts`.
  *
- * Four fields cover the per-stroke texture configuration: the active
+ * Five fields cover the per-stroke texture configuration: the active
  * `data` (or `null` for no texture), the `blendMode` it composites with,
  * the `scale` percent applied to the texture's UVs in the shader, and
  * `isPaper`: the texture lies still under every stroke, as a paper's grain
@@ -26,6 +26,8 @@ export interface BrushTextureSettings {
   blendMode: BrushTextureBlendMode;
   scale: number;
   isPaper: boolean;
+  /** For the blend `height`: percent of the height a full press reaches. */
+  fill: number;
 }
 
 export const DEFAULT_BRUSH_TEXTURE_SETTINGS: BrushTextureSettings = {
@@ -33,6 +35,7 @@ export const DEFAULT_BRUSH_TEXTURE_SETTINGS: BrushTextureSettings = {
   blendMode: 'multiply',
   scale: 100,
   isPaper: false,
+  fill: 75,
 };
 
 export function clampBrushTextureSetting<K extends keyof BrushTextureSettings>(
@@ -42,6 +45,10 @@ export function clampBrushTextureSetting<K extends keyof BrushTextureSettings>(
   if (key === 'scale') {
     const n = value as number;
     return Math.max(10, Math.min(300, n)) as BrushTextureSettings[K];
+  }
+  if (key === 'fill') {
+    const n = value as number;
+    return Math.max(10, Math.min(100, n)) as BrushTextureSettings[K];
   }
   return value;
 }

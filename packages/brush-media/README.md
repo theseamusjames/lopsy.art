@@ -45,6 +45,12 @@ one that is in `engine/brushes/` is taken.
 - **`isPaper: true`** in a brush's texture fixes it to the canvas. Dry media
   and washes want it: without it each stroke starts on the same part of the
   texture, and strokes side by side show bands.
+- **`blendMode: 'height'`** is a dry medium's: the texture is the paper's height,
+  covered from its peaks down as far as the brush is pressed, at the brush's
+  full opacity. A light touch covers less, not paler. `fill` in the texture
+  (10 to 100, 75 if left out) is how much of the height a full press reaches,
+  and so how much bare paper a mouse, which always presses fully, leaves. It
+  wants a texture with as much of each height as of any other.
 - **`pen`** says what a pen does, in percent: `lightestSize` and `lightestOpacity`
   (0 to 100) are what is left at no pressure, `flatSize` (100 to 500) the size
   with the pen lying down, and `isTurnedByPen` turns the tip to its lean. Half

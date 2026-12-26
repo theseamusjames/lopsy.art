@@ -30,6 +30,7 @@ interface SerializedTexture {
   blendMode: BrushTextureBlendMode;
   scale: number;
   isPaper?: boolean;
+  fill?: number;
 }
 
 interface SerializedPreset {
@@ -118,8 +119,12 @@ function subBrushFromJson(s: SerializedSubBrush): SubBrush {
   return sub;
 }
 
-function textureToJson({ data, blendMode, scale, isPaper }: BrushPresetTexture): SerializedTexture {
-  return { name: data.name, width: data.width, height: data.height, data: bytesToBase64(data.data), blendMode, scale, isPaper };
+function textureToJson({ data, blendMode, scale, isPaper, fill }: BrushPresetTexture): SerializedTexture {
+  return {
+    name: data.name, width: data.width, height: data.height, data: bytesToBase64(data.data), blendMode, scale, isPaper,
+    // Of no other blend.
+    fill: blendMode === 'height' ? fill : undefined,
+  };
 }
 
 function isSamePicture(a: BrushTextureData, width: number, height: number, data: Uint8ClampedArray): boolean {
@@ -142,12 +147,13 @@ function textureFromJson(s: SerializedTexture, known: BrushTextureData[]): Brush
     picture = { id: `texture-custom-import-${nextTextureId++}`, name: s.name || 'Texture', width: s.width, height: s.height, data };
     known.push(picture);
   }
-  const isBlend = s.blendMode === 'subtract' || s.blendMode === 'overlay';
+  const isBlend = s.blendMode === 'subtract' || s.blendMode === 'overlay' || s.blendMode === 'height';
   return {
     data: picture,
     blendMode: isBlend ? s.blendMode : 'multiply',
     scale: clampBrushTextureSetting('scale', typeof s.scale === 'number' ? s.scale : 100),
     isPaper: s.isPaper === true,
+    ...(typeof s.fill === 'number' ? { fill: clampBrushTextureSetting('fill', s.fill) } : {}),
   };
 }
 

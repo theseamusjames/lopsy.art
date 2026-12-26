@@ -51,6 +51,7 @@ describe('built-in media brushes', () => {
     if (!b.speedSizeInvert) expect(b.speedSize ?? 0).toBeLessThanOrEqual(100);
     if (b.pen) expect(brushPenSettings(b.pen)).toMatchObject(b.pen);
     if (b.texture) expect(clampBrushTextureSetting('scale', b.texture.scale)).toBe(b.texture.scale);
+    if (b.texture?.fill !== undefined) expect(clampBrushTextureSetting('fill', b.texture.fill)).toBe(b.texture.fill);
     const { tips, textures } = picturesOf(b);
     for (const tip of tips) expect([...MEDIA_TIP_URLS.keys()]).toContain(tip);
     for (const texture of textures) expect([...MEDIA_TEXTURE_URLS.keys()]).toContain(texture);

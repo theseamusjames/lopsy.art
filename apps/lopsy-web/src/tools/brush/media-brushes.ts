@@ -24,6 +24,8 @@ export interface MediaBrush extends Omit<BrushPreset, 'id' | 'isCustom' | 'flow'
     readonly scale: number;
     /** The grain is the paper's: what a dry stick or a wash finds is there for every stroke. */
     readonly isPaper?: boolean;
+    /** For the blend `height`: percent of the grain's height a full press reaches (10-100; 75 if left out). */
+    readonly fill?: number;
   };
   readonly subBrushes?: readonly SubBrushOfFile[];
 }
@@ -73,6 +75,7 @@ export function mediaPreset(id: string, brush: MediaBrush, pictures: MediaPictur
     subBrushes: subBrushes?.map((s) => ({ ...s, tip: pictureOf(s.tip) })),
     texture: texture && {
       data: pictures.texture(texture.picture), blendMode: texture.blendMode, scale: texture.scale, isPaper: texture.isPaper ?? false,
+      ...(texture.fill === undefined ? {} : { fill: texture.fill }),
     },
   };
 }

@@ -95,6 +95,7 @@ import {
   uploadBrushTexture,
   clearBrushTexture,
   setBrushTextureState,
+  setBrushTextureFill,
   setBrushPaperState,
   setTextLayerContent,
   renderTextLayer,
@@ -946,6 +947,7 @@ const BLEND_MODE_MAP: Record<BrushTextureBlendMode, number> = {
   multiply: 0,
   subtract: 1,
   overlay: 2,
+  height: 3,
 };
 
 export function syncBrushTexture(
@@ -953,6 +955,7 @@ export function syncBrushTexture(
   textureData: BrushTextureData | null,
   scale: number,
   blendMode: BrushTextureBlendMode,
+  fill: number,
 ): void {
   const tracked = getTracked(engine);
   const hasTexture = textureData !== null;
@@ -982,6 +985,10 @@ export function syncBrushTexture(
     tracked.brushHasTexture = hasTexture;
     tracked.brushTextureScale = normalizedScale;
     tracked.brushTextureBlendMode = blendMode;
+  }
+  if (tracked.brushTextureFill !== fill) {
+    setBrushTextureFill(engine, fill / 100);
+    tracked.brushTextureFill = fill;
   }
 }
 

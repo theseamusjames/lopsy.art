@@ -84,6 +84,7 @@ export function BrushModal() {
   const textureData = useToolSettingsStore((s) => s.settings.brushTexture.data);
   const textureBlendMode = useToolSettingsStore((s) => s.settings.brushTexture.blendMode);
   const textureScale = useToolSettingsStore((s) => s.settings.brushTexture.scale);
+  const textureFill = useToolSettingsStore((s) => s.settings.brushTexture.fill);
   const isTextureOfPaper = useToolSettingsStore((s) => s.settings.brushTexture.isPaper);
   const textures = useToolSettingsStore((s) => s.brushTextures);
   const setBrushTextureSetting = useToolSettingsStore((s) => s.setBrushTextureSetting);
@@ -409,7 +410,11 @@ export function BrushModal() {
                   <option value="multiply">Multiply</option>
                   <option value="subtract">Subtract</option>
                   <option value="overlay">Overlay</option>
+                  <option value="height">Height</option>
                 </select>
+                {textureBlendMode === 'height' && (
+                  <Slider label="Fill" value={textureFill} min={10} max={100} onChange={(v) => setBrushTextureSetting('fill', v)} />
+                )}
                 <Slider label="Scale" value={textureScale} min={10} max={300} onChange={(v) => setBrushTextureSetting('scale', v)} />
                 <select
                   className={styles.select}
@@ -526,6 +531,7 @@ export function BrushModal() {
         texture={textureData}
         textureBlendMode={textureBlendMode}
         textureScale={textureScale}
+        textureFill={textureFill}
       />
       <div className={styles.footer}>
         <button className={styles.smallButton} onClick={() => setShowExportModal(true)}>Export</button>

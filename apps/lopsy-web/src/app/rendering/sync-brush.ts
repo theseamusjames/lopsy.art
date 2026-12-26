@@ -14,7 +14,7 @@ export function syncBrush(engine: Engine): void {
   const isBrush = useUIStore.getState().activeTool === 'brush';
   syncBrushTip(engine, activeBrushTip, -brush.angle * Math.PI / 180, brush.hardness);
   // The texture is every dab's, Spray's too; wet edges are the Brush's alone.
-  syncBrushTexture(engine, brushTexture.data, brushTexture.scale, brushTexture.blendMode);
+  syncBrushTexture(engine, brushTexture.data, brushTexture.scale, brushTexture.blendMode, brushTexture.fill);
   syncBrushPaper(engine, brushTexture.isPaper, isBrush ? brush.wetEdge : 0);
 }
 

@@ -86,6 +86,8 @@ export interface TrackedState {
   brushHasTexture: boolean;
   brushTextureScale: number;
   brushTextureBlendMode: BrushTextureBlendMode;
+  /** Percent. */
+  brushTextureFill: number;
   brushTextureIsPaper: boolean;
   brushWetEdge: number;
   /** Reference equality on the active Curves object so we only re-upload
@@ -204,6 +206,7 @@ function createTrackedState(): TrackedState {
     brushHasTexture: false,
     brushTextureScale: 1,
     brushTextureBlendMode: 'multiply',
+    brushTextureFill: 100,
     brushTextureIsPaper: false,
     brushWetEdge: 0,
     curvesRef: null,
