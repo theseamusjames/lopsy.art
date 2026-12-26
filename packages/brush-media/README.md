@@ -37,8 +37,8 @@ one that is in `engine/brushes/` is taken.
 - **A tip** is read without mipmaps, so one more than twice as large as it is
   drawn sparkles: 64 to 128 texels suit most.
 - **A texture** repeats: use `grain`, `noise` and `fractal`, whose edges meet. 256
-  texels a side is enough for a grain. Every visitor to the editor loads
-  every picture, so mind the size `make.mjs` prints.
+  texels a side is enough for a grain. Whoever opens the
+  Brushes dialog loads every picture, so mind the size `make.mjs` prints.
 - Dabs of one stroke keep the strongest of what covers a pixel. A tip's own
   grain is therefore smeared out along the stroke: grain comes from the
   texture, which lies still under it.

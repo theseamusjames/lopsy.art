@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useDraggablePanel } from '../../app/hooks/useDraggablePanel';
 import { useToolSettingsStore, abrBrushToPreset } from '../../app/tool-settings-store';
 import { useUIStore } from '../../app/ui-store';
@@ -34,6 +34,11 @@ export function BrushModal() {
   const [activeTab, setActiveTab] = useState<TabKey>('presets');
   const [showExportModal, setShowExportModal] = useState(false);
   const { offset: dragOffset, dragProps: titleDragProps } = useDraggablePanel();
+
+  // Here a person first sees them; the grids show each as it is there.
+  useEffect(() => {
+    import('../../tools/brush/builtin-brushes').then((m) => m.loadMediaBrushes()).catch(() => {});
+  }, []);
 
   const presets = useToolSettingsStore((s) => s.presets);
   const activePresetId = useToolSettingsStore((s) => s.activePresetId);
