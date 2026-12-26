@@ -156,6 +156,7 @@ uniforms! {
         pub dry_look: [f32; 2],
         pub is_fine: i32,
         pub edge_variation: f32,
+        pub streakiness: f32,
     }
 }
 
