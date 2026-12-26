@@ -18,14 +18,14 @@ const gouache: MediaBrush = {
   edgeVariation: 25,
   streakiness: 10,
   dryOut: 55,
-  dryLook: 75,
+  dryLook: 100,
   pooling: 30,
   wetEdge: 7,
   pen: {
-    lightestSize: 45, lightestOpacity: 90, curve: 70,
-    mousePressure: 75, mouseSpeed: 75, mouseTaper: 50, mouseTaperLength: 100,
+    lightestSize: 35, lightestOpacity: 90, curve: 70, isPointed: true,
+    mousePressure: 75, mouseSpeed: 75, mouseTaper: 65, mouseTaperLength: 130,
   },
-  texture: { picture: 'paint-thickness', blendMode: 'overlay', scale: 300, startsAnywhere: true },
+  texture: { picture: 'paper-cold-press', blendMode: 'overlay', scale: 100, isPaper: true },
 };
 
 export default gouache;
