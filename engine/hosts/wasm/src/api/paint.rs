@@ -70,6 +70,22 @@ pub fn apply_brush_dab_batch(
     lopsy_engine::commands::paint::apply_brush_dab_batch(&mut engine.inner, layer_id, points, stamp_size, hardness, r, g, b, a, opacity, flow, size_jitter, angle_jitter, opacity_jitter)
 }
 
+#[wasm_bindgen(js_name = "applyBrushDabRun")]
+pub fn apply_brush_dab_run(
+    engine: &mut Engine,
+    layer_id: &str,
+    dabs: &[f64],
+    r: f32,
+    g: f32,
+    b: f32,
+    a: f32,
+    size_jitter: f32,
+    angle_jitter: f32,
+    opacity_jitter: f32,
+) {
+    lopsy_engine::commands::paint::apply_brush_dab_run(&mut engine.inner, layer_id, dabs, [r, g, b, a], size_jitter, angle_jitter, opacity_jitter)
+}
+
 #[wasm_bindgen(js_name = "applyEraserDab")]
 pub fn apply_eraser_dab(
     engine: &mut Engine,

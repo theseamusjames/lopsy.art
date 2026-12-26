@@ -177,3 +177,38 @@ fn a_brush_that_asks_for_neither_paints_what_it_did() {
     stroke(&mut off, 40, 160);
     assert!(layer_pixels(&never) == layer_pixels(&off));
 }
+
+#[test]
+fn a_run_of_different_dabs_is_what_each_alone_would_paint() {
+    let run: [[f64; 6]; 4] = [[30.0, 60.0, 6.0, 0.5, 0.3, 0.0], [50.0, 60.0, 30.0, 1.0, 0.9, 0.0], [70.0, 50.0, 9.5, 0.0, 0.5, 0.0], [900.0, 60.0, 9.0, 1.0, 1.0, 0.0]];
+    let Some(mut together) = engine(0) else { return };
+    paint::begin_stroke(&mut together, LAYER).unwrap();
+    paint::apply_brush_dab_run(&mut together, LAYER, &run.concat(), [0.2, 0.4, 0.8, 1.0], 0.0, 0.0, 0.0);
+    // One that is no number is passed over.
+    paint::apply_brush_dab_run(&mut together, LAYER, &[f64::NAN; 6], [0.2, 0.4, 0.8, 1.0], 0.0, 0.0, 0.0);
+    paint::end_stroke(&mut together, LAYER);
+    let mut alone = engine(0).unwrap();
+    paint::begin_stroke(&mut alone, LAYER).unwrap();
+    for [x, y, size, hardness, opacity, _] in run {
+        paint::apply_brush_dab(&mut alone, LAYER, x, y, size as f32, hardness as f32, 0.2, 0.4, 0.8, 1.0, opacity as f32, 1.0, 0.0, 0.0, 0.0);
+    }
+    paint::end_stroke(&mut alone, LAYER);
+    assert!(layer_pixels(&together) == layer_pixels(&alone));
+    assert!(alpha(&layer_pixels(&together), 50, 60) > 0.89);
+}
+
+#[test]
+fn each_dab_of_a_run_turns_the_tip_by_its_own_angle() {
+    let Some(mut e) = engine(0) else { return };
+    // A bar along the tip's middle row.
+    let bar: Vec<u8> = (0..32 * 32).map(|i| if (12..20).contains(&(i / 32)) { 255 } else { 0 }).collect();
+    paint::upload_brush_tip(&mut e, &bar, 32, 32).unwrap();
+    paint::set_brush_tip_state(&mut e, true, 0.0, false);
+    paint::begin_stroke(&mut e, LAYER).unwrap();
+    let quarter = std::f64::consts::FRAC_PI_2;
+    paint::apply_brush_dab_run(&mut e, LAYER, &[40.0, 60.0, 40.0, 1.0, 1.0, 0.0, 120.0, 60.0, 40.0, 1.0, 1.0, quarter], [0.0, 0.0, 0.0, 1.0], 0.0, 0.0, 0.0);
+    paint::end_stroke(&mut e, LAYER);
+    let pixels = layer_pixels(&e);
+    assert!(alpha(&pixels, 55, 60) > 0.9 && alpha(&pixels, 40, 75) == 0.0, "it lies");
+    assert!(alpha(&pixels, 135, 60) == 0.0 && alpha(&pixels, 120, 75) > 0.9, "it stands");
+}
