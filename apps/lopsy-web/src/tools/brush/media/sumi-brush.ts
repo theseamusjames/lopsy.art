@@ -12,11 +12,11 @@ const sumiBrush: MediaBrush = {
   angle: 0,
   opacity: 100,
   sizeJitter: 12,
-  speedSize: 40,
+  speedSize: 30,
   speedSensitivity: 'low',
-  pen: { lightestSize: 5 },
+  pen: { lightestSize: 3, flatSize: 170 },
   // Not the paper's: each stroke starts where the texture is wet, and dries on its way.
-  texture: { picture: 'ink-dry-paper', blendMode: 'overlay', scale: 200 },
+  texture: { picture: 'ink-dry-paper', blendMode: 'height', fill: 100, scale: 300 },
 };
 
 export default sumiBrush;
