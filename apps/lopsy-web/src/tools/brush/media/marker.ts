@@ -11,11 +11,11 @@ const marker: MediaBrush = {
   scatter: 0,
   angle: 305,
   opacity: 76,
+  isSmooth: true,
   sizeJitter: 4,
   angleJitter: 1.5,
+  pooling: 60,
   pen: { lightestSize: 90 },
-  // Not the paper's: more dye goes in where a stroke starts.
-  texture: { picture: 'marker-pool', blendMode: 'multiply', scale: 300 },
 };
 
 export default marker;
