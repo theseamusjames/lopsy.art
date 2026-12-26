@@ -21,6 +21,16 @@ fn layer_offset(engine: &EngineInner, layer_id: &str) -> (f32, f32) {
         .unwrap_or((0.0, 0.0))
 }
 
+/// A number that is far from that of the stroke before, on the same layer.
+fn stroke_seed(layer_id: &str, number: u32) -> u32 {
+    let layer = layer_id.bytes().fold(0x9E37_79B9_u32, |hash, byte| (hash ^ u32::from(byte)).wrapping_mul(0x0100_0193));
+    let mut seed = layer ^ number.wrapping_mul(0x9E37_79B1);
+    for by in [0x85EB_CA6B_u32, 0xC2B2_AE35] {
+        seed = (seed ^ (seed >> 15)).wrapping_mul(by);
+    }
+    seed ^ (seed >> 16)
+}
+
 pub fn begin_stroke(engine: &mut EngineInner, layer_id: &str) -> Result<(), String> {
     // An eraser stroke that never reached `end_stroke` is baked, not lost.
     coverage::end_stroke(engine, layer_id, CoverageTool::Eraser);
@@ -33,16 +43,12 @@ pub fn begin_stroke(engine: &mut EngineInner, layer_id: &str) -> Result<(), Stri
         engine.brush.has_texture,
     );
 
-    // Generate random texture rotation for this stroke.
-    // Use a simple hash of the layer_id bytes as seed since we don't have rand.
-    let seed: u32 = layer_id.bytes().enumerate().fold(0x9E3779B9u32, |acc, (i, b)| {
-        acc.wrapping_add((b as u32).wrapping_mul(i as u32 + 1))
-            .wrapping_mul(0x85EBCA6Bu32)
-    });
-    let seed = seed ^ (crate::host::now_ms() as u32);
+    // Each stroke turns its texture its own way, and one drawn again in the
+    // same order the same: by the layer and the stroke's number.
+    engine.brush.stroke_number = engine.brush.stroke_number.wrapping_add(1);
+    let seed = stroke_seed(layer_id, engine.brush.stroke_number);
     engine.brush.stroke_texture_rotation = (seed as f32 / u32::MAX as f32) * std::f32::consts::TAU;
     engine.brush.stroke_texture_origin_set = false;
-    engine.brush.stroke_number = engine.brush.stroke_number.wrapping_add(1);
     wet_edge::begin(engine, layer_id);
 
     // Create a stroke texture matching the layer size

@@ -320,3 +320,24 @@ fn strokes_elsewhere_and_strokes_of_its_own_colour_leave_a_colour_as_it_is() {
     let middle = (60 * W as usize + 160) * 4;
     assert!((after[middle] - 0.886).abs() < 0.002, "sixty times over itself it is {}", after[middle]);
 }
+
+#[test]
+fn each_stroke_turns_a_texture_that_is_not_the_papers_its_own_way() {
+    let turns = || {
+        let mut e = engine(0)?;
+        Some((0..40).map(|_| {
+            paint::begin_stroke(&mut e, LAYER).unwrap();
+            paint::end_stroke(&mut e, LAYER);
+            e.brush.stroke_texture_rotation
+        }).collect::<Vec<f32>>())
+    };
+    let Some(first) = turns() else { return };
+    let apart = |a: f32, b: f32| { let d = (a - b).abs(); d.min(std::f32::consts::TAU - d) };
+    // Of forty at random, few are within a tenth of a radian of the one before.
+    assert!(first.windows(2).filter(|p| apart(p[0], p[1]) < 0.1).count() < 6, "{first:?}");
+    for quarter in 0..4 {
+        let from = quarter as f32 * std::f32::consts::FRAC_PI_2;
+        assert!(first.iter().filter(|t| (from..from + std::f32::consts::FRAC_PI_2).contains(*t)).count() > 3, "{first:?}");
+    }
+    assert_eq!(first, turns().unwrap(), "the same strokes in the same order are the same");
+}
