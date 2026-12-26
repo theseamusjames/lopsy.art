@@ -7,11 +7,13 @@ import { Slider } from '@lopsy/ui/Slider';
 import { AngleControl } from './AngleControl';
 import { BrushDabPreview } from './BrushDabPreview';
 import { BrushThumbnail } from './BrushThumbnail';
-import type { BrushTipData, BrushTextureBlendMode } from '../../types/brush';
+import type { BrushPreset, BrushTipData, BrushTextureBlendMode } from '../../types/brush';
 import { describeError, notifyError } from '../../app/notifications-store';
 import { importPresetsFromFile } from '../../tools/brush/preset-io';
+import type { PresetGroupChoice } from '../../tools/brush/preset-groups';
 import { docScaledMax } from '../../utils/slider-ranges';
 import { BrushStrokePreview } from './BrushStrokePreview';
+import { PresetGallery } from './PresetGallery';
 import { BrushExportModal } from './BrushExportModal';
 import styles from './BrushModal.module.css';
 
@@ -33,6 +35,7 @@ export function BrushModal() {
   const textureFileInputRef = useRef<HTMLInputElement>(null);
   const [textureImporting, setTextureImporting] = useState(false);
   const [activeTab, setActiveTab] = useState<TabKey>('presets');
+  const [presetGroup, setPresetGroup] = useState<PresetGroupChoice>('all');
   const [showExportModal, setShowExportModal] = useState(false);
   const { offset: dragOffset, dragProps: titleDragProps } = useDraggablePanel();
 
@@ -46,7 +49,11 @@ export function BrushModal() {
   const setActivePreset = useToolSettingsStore((s) => s.setActivePreset);
   const setTipFromPreset = useToolSettingsStore((s) => s.setTipFromPreset);
   const removePreset = useToolSettingsStore((s) => s.removePreset);
-  const addPresets = useToolSettingsStore((s) => s.addPresets);
+  // What is imported joins the end of the grid: show it.
+  const addImported = useCallback((imported: BrushPreset[]) => {
+    useToolSettingsStore.getState().addPresets(imported);
+    if (imported.length > 0) setPresetGroup('yours');
+  }, []);
   const saveCurrentAsPreset = useToolSettingsStore((s) => s.saveCurrentAsPreset);
   const setShowBrushModal = useUIStore((s) => s.setShowBrushModal);
 
@@ -129,7 +136,7 @@ export function BrushModal() {
           try {
             const parsed = JSON.parse(reader.result as string) as { presets: unknown[] };
             if (Array.isArray(parsed.presets)) {
-              importPresetsFromFile(file, addPresets, useToolSettingsStore.getState().brushTextures);
+              importPresetsFromFile(file, addImported, useToolSettingsStore.getState().brushTextures);
             }
           } catch { /* not valid JSON, ignore */ }
         };
@@ -139,7 +146,7 @@ export function BrushModal() {
       }
     };
     input.click();
-  }, [addPresets]);
+  }, [addImported]);
 
   const handleAbrFile = useCallback((file: File) => {
     const reader = new FileReader();
@@ -155,7 +162,7 @@ export function BrushModal() {
           const tip: BrushTipData = { width: b.width, height: b.height, data: b.data };
           return abrBrushToPreset(b.name, tip, b.spacing);
         });
-        addPresets(newPresets);
+        addImported(newPresets);
         worker.terminate();
       };
       worker.onerror = (err) => {
@@ -165,7 +172,7 @@ export function BrushModal() {
       worker.postMessage(buffer, [buffer]);
     };
     reader.readAsArrayBuffer(file);
-  }, [addPresets]);
+  }, [addImported]);
 
   const handleDelete = useCallback(() => {
     if (activePresetId && isActiveCustom && confirm(`Delete "${activePreset?.name}"?`)) {
@@ -175,7 +182,9 @@ export function BrushModal() {
 
   const handleSavePreset = useCallback(() => {
     const name = prompt('Preset name:');
-    if (name) saveCurrentAsPreset(name);
+    if (!name) return;
+    saveCurrentAsPreset(name);
+    setPresetGroup('yours');
   }, [saveCurrentAsPreset]);
 
 
@@ -242,22 +251,13 @@ export function BrushModal() {
       case 'presets':
         return (
           <>
-            <div className={styles.galleryFull}>
-              <div className={styles.galleryGrid}>
-                {presets.map((preset) => (
-                  <button
-                    key={preset.id}
-                    className={`${styles.presetItem}${preset.id === activePresetId ? ` ${styles.presetItemActive}` : ''}`}
-                    onClick={() => setActivePreset(preset.id)}
-                    aria-label={`Brush preset: ${preset.name}`}
-                    aria-pressed={preset.id === activePresetId}
-                    title={preset.name}
-                  >
-                    <BrushThumbnail preset={preset} size={36} />
-                  </button>
-                ))}
-              </div>
-            </div>
+            <PresetGallery
+              presets={presets}
+              activePresetId={activePresetId}
+              group={presetGroup}
+              onGroupChange={setPresetGroup}
+              onChoose={setActivePreset}
+            />
             <div className={styles.presetActions}>
               <button className={styles.smallButton} onClick={handleImportClick}>Import</button>
               <button className={styles.smallButton} onClick={handleDelete} disabled={!isActiveCustom}>Delete</button>

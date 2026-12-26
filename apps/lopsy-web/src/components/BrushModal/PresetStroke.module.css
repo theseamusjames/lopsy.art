@@ -1,0 +1,11 @@
+.stroke {
+  display: block;
+  width: 100%;
+  max-width: 144px;
+  aspect-ratio: 288 / 104;
+}
+
+/* The pictures' paint is not quite white. */
+.sketched {
+  opacity: 0.84;
+}
