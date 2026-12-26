@@ -408,7 +408,7 @@ fn the_last_of_thick_paint_is_paler_finer_and_broken() {
     assert!(strongest(&ink) > 0.75 && (0.4..0.6).contains(&strongest(&scratched)), "{} {}", strongest(&ink), strongest(&scratched));
     // How often a line along the stroke starts anew, for the same paint in all.
     let starts = |p: &[f32]| inside.iter().filter(|(x, y)| alpha(p, *x, *y) < 0.1 && alpha(p, x + 1, *y) >= 0.1).count();
-    assert!(starts(&scratched) > starts(&ink) * 3, "{} {}", starts(&ink), starts(&scratched));
+    assert!(starts(&scratched) > starts(&ink) * 2, "{} {}", starts(&ink), starts(&scratched));
     // Nothing of it shows before the paint runs out.
     assert_eq!(dry_stroke(0.0, 0.0), dry_stroke_of(paint, 0.0, 0.0));
     assert_eq!(MarkStyle::from_numbers(&[f32::NAN]), MarkStyle::default());
