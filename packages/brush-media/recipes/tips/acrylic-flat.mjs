@@ -3,17 +3,19 @@ import { clamp, drawn, mix, noise, smoothstep } from '../../picture.mjs';
 
 /**
  * A flat synthetic brush from its end: a bar across the way it goes, of many
- * fine, even hairs, each with a little more paint or less. The corners carry
- * less, and the ends of the hairs are nearly level.
+ * fine, even hairs, each with a little more paint or less. It is set down
+ * nearly square; the hairs leave the paper one after the other, some well
+ * after the rest.
  */
 export default function acrylicFlat() {
-  const [width, height] = [20, 96];
+  const [width, height] = [40, 96];
   const values = drawn(width, height, (x, y) => {
     const corner = Math.min(y, 1 - y) * height;
-    const load = mix(0.74, 1, hairs(y, 21, 811)) * mix(0.8, 1, smoothstep(0, 9, corner));
-    const level = noise(y, 0.5, 40, 1, 815);
-    const [from, to] = [0.1 + 0.12 * level, 0.9 - 0.12 * level];
-    return load * clamp((x - from) * width / 2.4) * clamp((to - x) * width / 2.4) * clamp(corner / 2.2);
+    // Paint is pushed out to both sides.
+    const load = Math.max(mix(0.66, 1, hairs(y, 21, 811)), 0.98 * (1 - smoothstep(2.5, 5, corner)));
+    const down = 0.3 + 0.1 * (noise(y, 0.5, 4, 1, 815) - 0.5) + 0.07 * (hairs(y, 13, 816) - 0.5);
+    const up = 0.58 + 0.14 * noise(y, 0.5, 5, 1, 818) + 0.16 * hairs(y, 23, 819);
+    return load * clamp((x - down) * width / 1.8) * clamp((up - x) * width / 1.8) * clamp(corner / 1.8);
   });
   return { width, height, values };
 }
