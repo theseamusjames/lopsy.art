@@ -176,7 +176,7 @@ describe('DabStroke', () => {
     expect(at(238.5).size).toBeGreaterThan(22);
     expect(at(238 - 20).opacity).toBeCloseTo(0.7);
     const both = draw({ liftPooling: 50, pooling: 100 }, line);
-    expect([both[0]!.opacity, Math.max(...both.slice(-3).map((d) => d.opacity))]).toEqual([1, expect.closeTo(0.85, 1)]);
+    expect([both[0]!.opacity, Math.max(...both.slice(-3).map((d) => d.opacity))]).toEqual([1, expect.closeTo(0.88, 1)]);
   });
 
   it('leaves a lip of thick paint where it lifts, as much as it is pushed', () => {
@@ -229,8 +229,8 @@ describe('DabStroke', () => {
     const last = dabs[dabs.length - 1]!;
     expect(dabs[0]!.size).toBeLessThan(6);
     expect(last.size).toBeLessThan(2);
-    expect(last.x).toBeGreaterThan(206);
-    expect(last.x).toBeLessThan(225);
+    expect(last.x).toBeGreaterThan(202);
+    expect(last.x).toBeLessThan(209);
     // Neither a step nor a shoulder once it has opened: what the width changes by changes little.
     const widths = Array.from({ length: 180 }, (_, x) => x + 20).map((x) => dabs.find((d) => d.x >= x)!.size);
     const bends = widths.slice(2).map((w, i) => Math.abs(w - 2 * widths[i + 1]! + widths[i]!));
@@ -238,6 +238,14 @@ describe('DabStroke', () => {
     const blunt = draw({ pen: { ...pointed, isPointed: false }, spacing: 3 }, samples);
     expect(blunt[blunt.length - 1]).toMatchObject({ size: expect.closeTo(20 * (0.4 + 0.6 * 0.3), 0) as number });
     expect(blunt[blunt.length - 1]!.x).toBeLessThanOrEqual(200);
+    // As long at any speed, and none for a pen on its side.
+    const ends = (speed: number, altitude: number): number => {
+      const line = Array.from({ length: 41 }, (_, i): Sample => [i * 8 * speed, 0, press(0.8, altitude), i * 8]);
+      return draw({ pen: { ...pointed, flatSize: 300 }, spacing: 3 }, line).slice(-1)[0]!.x - 320 * speed;
+    };
+    expect(ends(4, 90)).toBeCloseTo(ends(1, 90), 0);
+    expect(ends(1, 90)).toBeGreaterThan(8);
+    expect(ends(1, 10)).toBeLessThanOrEqual(0);
     // A pen that stops first is lifted where it is.
     const stopped = draw({ pen: pointed }, [...samples, ...Array.from({ length: 60 }, (_, i): Sample => [200, 0, press(0.3), 328 + i * 8])]);
     expect(Math.max(...stopped.map((d) => d.x))).toBeLessThanOrEqual(200);

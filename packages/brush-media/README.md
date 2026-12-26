@@ -86,12 +86,16 @@ one that is in `engine/brushes/` is taken.
   Do not fake it with a texture that starts with the stroke.
 - **`dryLook`** (0 to 100) is how the last of `dryOut` looks: 0 is ink, whose tracks stay
   whole and strong; 100 thick paint, a field of fine scratches that the paper breaks
-  up and that pale. 50 to 100 for gouache, acrylic, oil and a knife.
+  up and that pale. 50 to 100 for gouache, acrylic, oil and a knife; leave ink at 0, as
+  even 15 puts crumbs of paper in it.
 - **`streakiness`** (0 to 100) gives some hairs less paint than others: tone that changes
   hair by hair along the stroke, where `fade`, `opacityJitter` and a wide texture change
-  all of it at once. 20 to 40 is much. It takes off paint, so it pales the stroke a little.
+  all of it at once. 20 to 40 is much. The stroke stays as dark on the whole, but one that is
+  opaque already cannot make up for its bare hairs and pales by up to a third of the number.
 - **`edgeVariation`** (0 to 100) draws a picture tip's hairs in at both ends of the
-  stroke, differently for each, so that not every stroke lifts with the same edge.
+  stroke, differently for each, so that not every stroke lifts with the same edge. The ends are
+  the picture's left and right: on a tip at a fixed angle they are its corners, not the long
+  edge it lands with.
 - **`fineLines: true`** lets a line under two pixels thin and pale; without it a line is
   never under 1.6 px. For every pen and pencil, and any brush that comes to a point.
 - **`pooling`** (0 to 100) gathers ink where a stroke starts and the hand rests.
@@ -119,7 +123,7 @@ one that is in `engine/brushes/` is taken.
   ends of a stroke are pointed.
 - **`pen.isPointed: true`** closes a pen's strokes to a point at both ends: pressure is
   evened out, its last 8 % leaves no width whatever `lightestSize` says, and a pen lifted
-  on its way comes off along it. For every brush that comes to a point; with `fineLines`.
+  on its way comes off within 0.6 of its size. Not for a pen on its side. For every brush that comes to a point; with `fineLines`.
 - **`wetEdge`** (0 to 100) darkens a stroke's rim. A tip whose own rim is soft
   hides it: let the coverage fall within the outer tenth.
 
