@@ -12,6 +12,7 @@ const marker: MediaBrush = {
   angle: 305,
   opacity: 56,
   wetEdge: 55,
+  pen: { lightestSize: 90 },
 };
 
 export default marker;
