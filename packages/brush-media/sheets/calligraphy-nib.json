@@ -1,10 +1,57 @@
 {
   "layout": [
-    [400, ["strokes", 1], ["handwriting", 1.15]],
-    [400, ["hatching", 1], ["still-life", 1.15], ["sphere", 0.8]],
-    [380, ["handwriting", 1, "toned"], ["passes", 1]]
+    [
+      440,
+      [
+        "edged-pen",
+        1.3
+      ],
+      [
+        "strokes",
+        1
+      ]
+    ],
+    [
+      380,
+      [
+        "edged-pen",
+        1.5,
+        "toned"
+      ],
+      [
+        "sizes",
+        1
+      ]
+    ],
+    [
+      380,
+      [
+        "speeds",
+        1
+      ],
+      [
+        "still-life",
+        1
+      ],
+      [
+        "hatching",
+        0.9
+      ],
+      [
+        "wash",
+        0.95
+      ]
+    ]
   ],
-  "width": 40,
-  "colors": ["#101018", "#7a1f1c"],
-  "sizes": { "handwriting": 0.5, "still-life": 0.34, "sphere": 0.34, "hatching": 0.42 }
+  "width": 26,
+  "colors": [
+    "#101018",
+    "#7a1f1c"
+  ],
+  "sizes": {
+    "still-life": 0.5,
+    "hatching": 0.6,
+    "sizes": 0.9,
+    "speeds": 0.9
+  }
 }

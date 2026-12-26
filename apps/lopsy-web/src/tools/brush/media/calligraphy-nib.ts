@@ -5,13 +5,15 @@ const calligraphyNib: MediaBrush = {
   order: 4,
   name: 'Calligraphy Nib',
   tip: 'ink-chisel-nib',
-  size: 24,
+  size: 25,
   hardness: 100,
   spacing: 2,
   scatter: 0,
   angle: 320,
   opacity: 100,
-  pen: { lightestSize: 85 },
+  pen: { lightestSize: 88 },
+  // The tip is a height, and the texture even: its corners stay sharp at any size.
+  texture: { picture: 'ink-even', blendMode: 'height', fill: 100, scale: 100 },
 };
 
 export default calligraphyNib;
