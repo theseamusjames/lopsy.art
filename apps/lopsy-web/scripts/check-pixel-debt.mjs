@@ -55,6 +55,7 @@ const LOPSY_ALLOWLIST = {
   'src/app/interactions/transform-handlers.test.ts': 1,
   'src/app/interactions/live-float.test.ts': 2,       // selection-mask fixtures
   'src/app/interactions/mask-edit-move-guard.test.ts': 1, // selection-mask fixture
+  'src/app/interactions/mesh-warp-history.test.ts': 1, // #2084 selection-mask fixture
   'src/app/interactions/path-stroke.test.ts': 1,      // #1292 stroke-patch fixture
   'src/app/interactions/prefloat.test.ts': 6,         // #1076 selection-mask fixtures
   'src/app/interactions/float-layer-selection.test.ts': 2, // #1605 selection-mask fixtures, +1: #1675 scaled-selection fixture
