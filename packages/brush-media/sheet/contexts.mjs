@@ -352,10 +352,12 @@ function speedsAndRests(hand, { x, y, w, h }, mark) {
     hand.draw(wave(left, right, y + pitch * (i + 0.5), lift * 0.6), { pressure: (u) => 0.6 * Math.min(1, 0.4 + u * 6), speed: 420 });
     if (time > 0) rest(hand, time);
   });
-  // Put down and held, not moved.
+  // Put down and held: nobody holds a pen quite still, or twice alike.
   const count = Math.max(2, Math.min(6, Math.floor((right - left) / Math.max(24, mark.width * 1.3))));
   for (let i = 0; i < count; i++) {
-    hand.line([left + ((right - left) * (i + 0.3)) / count, y + pitch * 4.5], [left + ((right - left) * (i + 0.3)) / count + 1.5, y + pitch * 4.5 + 1], { pressure: () => 0.25 + (0.6 * i) / count, speed: 60, wobble: 0 });
+    const [dx, dy] = [left + ((right - left) * (i + 0.3)) / count + hand.stray(3), y + pitch * 4.5 + hand.stray(3)];
+    const turn = hand.random() * 2 * Math.PI;
+    hand.line([dx, dy], [dx + Math.cos(turn) * 0.5, dy + Math.sin(turn) * 0.5], { pressure: () => 0.25 + (0.6 * i) / count, speed: 60, wobble: 0 });
     rest(hand, 100 + i * 200);
   }
 }
