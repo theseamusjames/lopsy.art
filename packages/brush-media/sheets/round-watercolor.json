@@ -1,0 +1,6 @@
+{
+  "layout": "wet",
+  "width": 64,
+  "colors": ["#2f5f9e", "#b8472f"],
+  "sizes": { "handwriting": 0.17, "ramp": 0.5, "strokes": 0.8, "passes": 0.8 }
+}
