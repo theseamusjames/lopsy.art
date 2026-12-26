@@ -1,16 +1,15 @@
-import { mix, smoothstep } from '../../picture.mjs';
+import { mix } from '../../picture.mjs';
 import { tooth } from '../../tooth.mjs';
 
-/** Charcoal paper under a dusty stick: soft clumps of several sizes, dust that is grains too, and barely a trace of laid lines. */
+/** Charcoal paper under a dusty stick: fine crisp particles on its tooth, a faint dust between them, and barely a trace of its weave. */
 export default function charcoalDust() {
   const side = 384;
-  // Lines that wander and come and go: a sheet's, not a ruler's.
-  const drift = tooth(side, [[30, 1]], 62);
-  const laid = (x, y) => {
+  const drift = tooth(side, [[26, 1]], 62);
+  const weave = (x, y) => {
     const at = drift[Math.floor(y * side) * side + Math.floor(x * side)];
-    return 0.16 * at * Math.sin((y * 46 + at * 1.6) * 2 * Math.PI);
+    return 0.14 * at * (Math.sin((y * 58 + at * 1.4) * 2 * Math.PI) + Math.sin((x * 53 + at * 1.7) * 2 * Math.PI));
   };
-  const clumps = tooth(side, [[0.8, 0.7], [1.7, 0.8], [4, 0.35], [18, 0.4]], 61, laid);
-  const dust = tooth(side, [[0.6, 1], [1.1, 0.4]], 63);
-  return { width: side, values: clumps.map((v, i) => mix(0.1 + 0.2 * dust[i], 0.72 + 0.2 * dust[i], smoothstep(0.12, 0.98, v))) };
+  const particles = tooth(side, [[0.45, 1], [0.8, 0.8], [1.6, 0.25], [12, 0.15]], 61, weave);
+  const dust = tooth(side, [[0.45, 1]], 63);
+  return { width: side, values: particles.map((v, i) => mix(0.06 + 0.16 * dust[i], 1, v ** 1.15)) };
 }
