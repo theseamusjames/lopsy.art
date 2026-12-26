@@ -17,7 +17,10 @@ const compressedCharcoal: MediaBrush = {
   angleJitter: 5,
   speedSize: 8,
   speedSensitivity: 'low',
-  pen: { lightestSize: 75, lightestOpacity: 14, flatSize: 240 },
+  pen: {
+    lightestSize: 75, lightestOpacity: 14, flatSize: 240,
+    mousePressure: 22, mouseSpeed: 60, mouseTaper: 75,
+  },
   texture: { picture: 'charcoal-tooth', blendMode: 'overlay', scale: 100, isPaper: true },
 };
 
