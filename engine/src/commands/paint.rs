@@ -367,9 +367,13 @@ pub fn upload_brush_texture(engine: &mut EngineInner, data: &[u8], width: u32, h
     for i in 0..pixel_count {
         let v = if i < data.len() { data[i] } else { 0 };
         rgba[i * 4] = v;
-        rgba[i * 4 + 1] = v;
         rgba[i * 4 + 2] = v;
         rgba[i * 4 + 3] = 255;
+    }
+    // Green is what the height blend reads.
+    let ranks = lopsy_core::brush::height_ranks(&data[..pixel_count.min(data.len())]);
+    for (texel, rank) in rgba.chunks_exact_mut(4).zip(ranks) {
+        texel[1] = rank;
     }
     if let Some(old) = engine.brush.texture.take() {
         engine.texture_pool.release(old);

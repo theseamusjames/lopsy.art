@@ -23,7 +23,8 @@ fn fs_main(@location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {
         let sa = sin(params.u_textureRotation);
         let rotated = vec2<f32>(ca * rel.x + sa * rel.y, -sa * rel.x + ca * rel.y);
         let texUV = rotated / (params.u_brushTextureSize * params.u_textureScale);
-        let texVal = textureSampleLevel(u_brushTexture, u_brushTexture_sampler, fract(texUV + 0.5), 0.0).r;
+        let texel = textureSampleLevel(u_brushTexture, u_brushTexture_sampler, fract(texUV + 0.5), 0.0);
+        let texVal = texel.r;
         if (params.u_textureBlendMode == 0) {
             result = vec4<f32>(result.rgb * texVal, result.a * texVal);
         } else if (params.u_textureBlendMode == 1) {
@@ -31,10 +32,11 @@ fn fs_main(@location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {
         } else if (params.u_textureBlendMode == 3) {
             // The texture is the paper's height, and the dab's coverage how
             // far down from its peaks the brush reaches: what is reached is
-            // painted at the brush's own opacity, however light the touch.
+            // painted at the brush's own opacity, however light the touch. Green
+            // has the heights spread evenly, so a reach is a share of the paper.
             let reach = clamp(result.a / max(params.u_strength, 0.001), 0.0, 1.0) * params.u_textureFill;
             let level = mix(1.0 + HEIGHT_SOFTNESS, -HEIGHT_SOFTNESS, reach);
-            let m = params.u_strength * smoothstep(level - HEIGHT_SOFTNESS, level + HEIGHT_SOFTNESS, texVal);
+            let m = params.u_strength * smoothstep(level - HEIGHT_SOFTNESS, level + HEIGHT_SOFTNESS, texel.g);
             result = vec4<f32>(result.rgb * (m / max(result.a, 0.001)), m);
         } else {
             var m = 1.0 - 2.0 * (1.0 - result.a) * (1.0 - texVal);

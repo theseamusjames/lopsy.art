@@ -135,14 +135,21 @@ function tiledTextureMask(
 // MAX-blends dabs and every mode is monotonic in the dab alpha, so applying
 // the texture to the accumulated stroke gives the same result.
 // Paint covers the texture from its peaks down: `height` in the same shader.
-function coveredHeight(stroke: OffscreenCanvas, mask: OffscreenCanvas, fill: number): OffscreenCanvas {
+function coveredHeight(stroke: OffscreenCanvas, mask: OffscreenCanvas, texture: BrushTextureData, fill: number): OffscreenCanvas {
   const [canvas, ctx] = blankLike(stroke);
   const softness = 0.12;
+  // Each height as the share of the texture below it (`height_ranks` in the engine).
+  const ranks = new Array<number>(256).fill(0);
+  for (const v of texture.data) ranks[v]! += 1 / texture.data.length;
+  ranks.reduce((below, share, v) => {
+    ranks[v] = below + share / 2;
+    return below + share;
+  }, 0);
   const paint = stroke.getContext('2d')!.getImageData(0, 0, stroke.width, stroke.height);
   const height = mask.getContext('2d')!.getImageData(0, 0, mask.width, mask.height).data;
   for (let i = 3; i < paint.data.length; i += 4) {
     const level = 1 + softness - (1 + 2 * softness) * (paint.data[i]! / 255) * fill;
-    const t = Math.max(0, Math.min(1, (height[i]! / 255 - level + softness) / (2 * softness)));
+    const t = Math.max(0, Math.min(1, (ranks[height[i]!]! - level + softness) / (2 * softness)));
     paint.data[i] = Math.round(t * t * (3 - 2 * t) * 255);
   }
   ctx.putImageData(paint, 0, 0);
@@ -157,7 +164,7 @@ function applyPreviewTexture(
   fill: number,
 ): OffscreenCanvas {
   const mask = tiledTextureMask(stroke, texture, placement);
-  if (blendMode === 'height') return coveredHeight(stroke, mask, fill);
+  if (blendMode === 'height') return coveredHeight(stroke, mask, texture, fill);
   if (blendMode === 'multiply') return maskedBy(stroke, mask);
   if (blendMode === 'subtract') return maskedBy(stroke, invertAlpha(mask));
 

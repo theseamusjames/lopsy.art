@@ -213,9 +213,10 @@ fn each_dab_of_a_run_turns_the_tip_by_its_own_angle() {
     assert!(alpha(&pixels, 135, 60) == 0.0 && alpha(&pixels, 120, 75) > 0.9, "it stands");
 }
 
-/// A grain whose every height there is as much of.
+/// A grain with as much of each of its heights.
 fn with_even_grain(engine: &mut EngineInner, fill: f32) {
-    let grain: Vec<u8> = (0..64 * 64_u32).map(|i| (i.wrapping_mul(2_654_435_761) >> 24) as u8).collect();
+    // Bunched in its brightest quarter: heights count by their order.
+    let grain: Vec<u8> = (0..64 * 64_u32).map(|i| 192 + (i.wrapping_mul(2_654_435_761) >> 26) as u8).collect();
     paint::upload_brush_texture(engine, &grain, 64, 64).unwrap();
     paint::set_brush_texture_state(engine, true, 1.0, 3);
     paint::set_brush_texture_fill(engine, fill);
