@@ -71,6 +71,20 @@ fn stillMarks(fragPos: vec2<f32>, paper: f32) -> f32 {
     return marks / 3.0 * (1.0 - 0.6 * look * params.u_dry.x) * (1.0 - smoothstep(touch - 1.0, touch, ahead));
 }
 
+// How much paint each hair of the brush carries, 0 to 1: bands of a few hairs
+// and single ones, laid out along the stroke by the stroke and the brush's own
+// size, as in `stillMarks`, so that the dabs over each other agree.
+fn hairLoad(fragPos: vec2<f32>) -> f32 {
+    let way = params.u_dry.zw;
+    let offset = params.u_dabTransform * (fragPos - params.u_center);
+    let along = (params.u_dry.y + dot(offset, way)) / params.u_fullSize / 6.0;
+    let across = dot(offset, vec2<f32>(-way.y, way.x)) / params.u_size;
+    let hairs = clamp(params.u_fullSize / 2.6, 5.0, 60.0);
+    let bands = latticeNoise(vec2<f32>(across * hairs * 0.35, along) + params.u_strokePlace * 47.0);
+    let single = latticeNoise(vec2<f32>(across * hairs, along * 1.7) + params.u_strokePlace.yx * 67.0);
+    return 0.5 * bands + 0.5 * single;
+}
+
 @fragment
 fn fs_main(@location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {
     let fragPos = uv * params.u_texSize;
@@ -126,6 +140,8 @@ fn fs_main(@location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {
         if (paper < 0.0 || params.u_dryLook.x > params.u_dryLook.y) { paper = latticeNoise((fragPos + params.u_layerOffset) / 2.3); }
         result *= stillMarks(fragPos, paper);
     }
+
+    if (params.u_streakiness > 0.0) { result *= mix(1.0, hairLoad(fragPos), params.u_streakiness); }
 
     if (params.u_hasSelection == 1) {
         let docPos = fragPos + params.u_layerOffset;

@@ -442,6 +442,20 @@ fn each_strokes_ends_are_uneven_in_their_own_way_if_they_are_to_be() {
 }
 
 #[test]
+fn a_streaked_stroke_varies_from_hair_to_hair_and_hardly_along_them() {
+    let Some(even) = dry_stroke_of(MarkStyle::default(), 0.0, 0.0) else { return };
+    let streaked = dry_stroke_of(MarkStyle { streakiness: 0.6, ..MarkStyle::default() }, 0.0, 0.0).unwrap();
+    let unlike = |p: &[f32], dx: i32, dy: i32| -> f32 {
+        (45..71).flat_map(|y| (60..136).map(move |x| (x, y))).map(|(x, y)| (alpha(p, x, y) - alpha(p, x + dx, y + dy)).abs()).sum::<f32>() / 26.0 / 76.0
+    };
+    assert!(unlike(&even, 0, 4) == 0.0);
+    assert!(unlike(&streaked, 0, 4) > 0.05 && unlike(&streaked, 0, 4) > unlike(&streaked, 4, 0) * 4.0, "{} {}", unlike(&streaked, 0, 4), unlike(&streaked, 4, 0));
+    let alphas: Vec<f32> = (45..75).map(|y| alpha(&streaked, 100, y)).collect();
+    let (least, most) = alphas.iter().fold((1.0_f32, 0.0_f32), |(a, b), v| (a.min(*v), b.max(*v)));
+    assert!(least > 0.8 * 0.4 - 0.001 && most > 0.65 && most <= 0.8, "{least} to {most}");
+}
+
+#[test]
 fn a_fine_line_is_as_much_paint_as_it_is_wide() {
     // A shallow climb, whose steps would show.
     let line = |marks: MarkStyle, size: f64, has_tip: bool| {

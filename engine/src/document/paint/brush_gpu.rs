@@ -294,6 +294,7 @@ fn draw_dabs(
         dry_look: [engine.brush.marks.dry_look, f32::from(use_brush_texture && engine.brush.is_texture_of_paper)],
         is_fine: i32::from(engine.brush.marks.is_fine),
         edge_variation: engine.brush.marks.edge_variation,
+        streakiness: engine.brush.marks.streakiness,
     };
     let mut pass = engine.pass(shader, base);
     if let Some(mask) = live_texture(engine, engine.selection_mask_texture) {
@@ -390,6 +391,9 @@ pub struct MarkStyle {
     /// How unevenly each stroke's tip ends along the stroke, 0 to 1, and so where
     /// it is set down and where it lifts. For a tip that is a picture.
     pub edge_variation: f32,
+    /// How much less paint some hairs carry than others, 0 to 1, so that a stroke
+    /// is streaked along its way. A dab has to say its heading.
+    pub streakiness: f32,
 }
 
 impl MarkStyle {
@@ -397,7 +401,7 @@ impl MarkStyle {
     /// leaves out, or that make no sense, are off.
     pub fn from_numbers(numbers: &[f32]) -> Self {
         let share = |i: usize| numbers.get(i).copied().filter(|v| v.is_finite()).unwrap_or(0.0).clamp(0.0, 1.0);
-        MarkStyle { dry_look: share(0), is_fine: share(1) >= 0.5, is_grain_anywhere: share(2) >= 0.5, edge_variation: share(3) }
+        MarkStyle { dry_look: share(0), is_fine: share(1) >= 0.5, is_grain_anywhere: share(2) >= 0.5, edge_variation: share(3), streakiness: share(4) }
     }
 }
 
