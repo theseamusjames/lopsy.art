@@ -1,25 +1,25 @@
-import { lanes } from '../../bristles.mjs';
+import { clumps, hairs } from '../../bristles.mjs';
 import { clamp, drawn, mix, smoothstep } from '../../picture.mjs';
 
 /**
- * A hog bristle filbert from its end, as a height: stiff bristles in clumps,
- * with grooves between, the middle ones the longest. Some clumps
- * hold much paint and some hardly any.
+ * A hog bristle filbert from its end: a few stiff clumps of uneven width with
+ * furrows between them, coarse bristles in each, and the middle ones the
+ * longest. Paint is thick along the middle of a clump and thin at its sides.
  */
 export default function oilBristle() {
-  const [width, height] = [72, 128];
-  const clumps = lanes(823, 11, (random) => 0.75 + 0.25 * random());
-  const hairs = lanes(827, 17, (random) => 0.45 + 0.55 * random());
+  const [width, height] = [60, 104];
+  const clump = clumps(829, 8, 1);
   const values = drawn(width, height, (x, y) => {
-    const [a, b] = [clumps(y), hairs(y)];
+    const c = clump(y);
     const v = y * 2 - 1;
-    const round = Math.sqrt(Math.max(0, 1 - Math.abs(v) ** 2.6));
-    // Some bristles touch, and some have a furrow beside them.
-    const furrow = b.chance[0] * 0.8 - 0.1;
-    const groove = mix(0.04, 1, smoothstep(furrow, furrow + 0.16, b.middle));
-    const [from, to] = [0.5 - (0.3 + 0.16 * b.chance[0]) * round, 0.5 + (0.28 + 0.2 * b.chance[1]) * round];
-    const ends = clamp((x - from) * width / 3) * clamp((to - x) * width / 3);
-    return a.load * b.load * groove * ends * clamp(((1 - Math.abs(v)) * height) / 2 / 1.5);
+    const round = Math.sqrt(Math.max(0, 1 - Math.abs(v) ** 2.8));
+    // A furrow is as wide between thin clumps as between thick ones.
+    const beside = (c.middle * c.wide * height) / 2;
+    const furrow = mix(0.42 + 0.35 * c.chance[1], 1, smoothstep(0.2, 3.4, beside));
+    const load = mix(0.92, 1, c.chance[0]) * mix(0.88, 1, hairs(y, 17, 824)) * furrow;
+    const uneven = hairs(y, 13, 826);
+    const [from, to] = [0.5 - (0.3 + 0.18 * uneven) * round, 0.5 + (0.28 + 0.2 * c.chance[1]) * round];
+    return load * clamp((x - from) * width / 5) * clamp((to - x) * width / 5) * clamp(((1 - Math.abs(v)) * height) / 2 / 2.2);
   });
   return { width, height, values };
 }
