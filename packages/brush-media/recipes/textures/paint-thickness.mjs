@@ -8,5 +8,5 @@ import { drawn, fractal, levelled, mix } from '../../picture.mjs';
 export default function paintThickness() {
   const side = 160;
   const drift = levelled(drawn(side, side, (x, y) => fractal(x + 0.08 * fractal(x, y, 3, 1, 921), y, 3, 2, 922, 0.45)));
-  return { width: side, values: drift.map((v) => mix(0.5, 1, v)) };
+  return { width: side, values: drift.map((v) => mix(0.7, 1, v)) };
 }
