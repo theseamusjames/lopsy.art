@@ -29,6 +29,7 @@ vi.mock('../../engine-wasm/engine-sync', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../engine-wasm/engine-sync')>();
   return { ...actual, syncDocumentSize: vi.fn(), flushLayerSync: vi.fn(), syncSelection: vi.fn() };
 });
+vi.mock('../../app/rendering/sync-brush', () => ({ syncBrushForStroke: vi.fn() }));
 vi.mock('../../app/sync-layer-after-full-size', () => ({ syncLayerAfterFullSize: () => null }));
 vi.mock('../../app/store/history-slice', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../app/store/history-slice')>();
