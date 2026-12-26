@@ -16,6 +16,7 @@ const h = vi.hoisted(() => {
     resetTrackedState: vi.fn(),
     syncDocumentSize: vi.fn(),
     syncSelection: vi.fn(),
+    syncBrushForStroke: vi.fn(),
     smoothStroke: vi.fn((points: ReadonlyArray<{ x: number; y: number }>) => ({ sampledPoints: points })),
     brushDabBatchSymmetric: vi.fn(),
     forgetLayerAlphaSelection: vi.fn(),
@@ -74,6 +75,7 @@ vi.mock('../../engine-wasm/engine-sync', () => ({
 }));
 vi.mock('../../tools/smooth-line/smooth-line', () => ({ smoothStroke: h.smoothStroke, HOLD_TIMEOUT_MS: 1500 }));
 vi.mock('./symmetric-dabs', () => ({ brushDabBatchSymmetric: h.brushDabBatchSymmetric }));
+vi.mock('../rendering/sync-brush', () => ({ syncBrushForStroke: h.syncBrushForStroke }));
 vi.mock('./layer-alpha-selection', () => ({ forgetLayerAlphaSelection: h.forgetLayerAlphaSelection }));
 vi.mock('../store/clear-js-pixel-data', () => ({ clearJsPixelData: h.clearJsPixelData }));
 vi.mock('../store/history-slice', () => ({ deferCacheLayerSnapshot: h.deferCacheLayerSnapshot }));
@@ -324,6 +326,7 @@ describe('a brush stroke on a raster layer', () => {
       firstCall(h.syncDocumentSize),
       firstCall(h.flushLayerSync),
       firstCall(h.syncSelection),
+      firstCall(h.syncBrushForStroke),
       firstCall(editorState.pushHistory),
       firstCall(h.beginStroke),
       firstCall(h.syncLayerAfterFullSize),
