@@ -1,11 +1,18 @@
-import { clamp, drawn } from '../../picture.mjs';
+import { clamp, drawn, mix } from '../../picture.mjs';
 
 /**
- * A pointed steel nib as a height, for an even texture blended by height: a
- * cone. How far the nib is pressed is how far down it is cut, so its line
- * opens from a hair, its edge is as sharp at any width, and a rest is a bead.
+ * A pointed steel nib as a height, for an even texture blended by height. How
+ * far it is pressed is how far down it is cut: a round hair at its peak, and
+ * lower down wide and flat, as two tines are that a heavy hand spreads.
  */
 export default function inkSplitNib() {
   const side = 96;
-  return { width: side, values: drawn(side, side, (x, y) => clamp(1 - Math.hypot(x - 0.5, y - 0.5) * 2)) };
+  const values = drawn(side, side, (px, py) => {
+    const [x, y] = [Math.abs(px * 2 - 1), Math.abs(py * 2 - 1)];
+    const round = Math.hypot(x, y);
+    const spread = clamp((round - 0.08) / 0.3);
+    const bend = mix(2, 2.7, spread);
+    return clamp(1 - (x ** bend + (y * mix(1, 1.55, spread)) ** bend) ** (1 / bend));
+  });
+  return { width: side, values };
 }
