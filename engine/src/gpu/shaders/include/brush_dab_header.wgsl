@@ -30,6 +30,7 @@ struct Params {
     u_dry: vec4<f32>,
     u_fullSize: f32,
     u_tipWarp: vec4<f32>,
+    u_dryLook: vec2<f32>,
 }
 @group(0) @binding(0) var<uniform> params: Params;
 @group(0) @binding(1) var u_selectionMask: texture_2d<f32>;

@@ -415,6 +415,11 @@ pub fn set_brush_tip_variation(engine: &mut EngineInner, variation: f32) {
     engine.brush.tip_variation = if variation.is_finite() { variation.clamp(0.0, 1.0) } else { 0.0 };
 }
 
+/// How the brush marks, for the dabs from now on.
+pub fn set_brush_marks(engine: &mut EngineInner, marks: brush_gpu::MarkStyle) {
+    engine.brush.marks = marks;
+}
+
 /// The opacity the brush is set to, 0 to 1, for the dabs from now on. A dab's
 /// own is less by what a light touch or a fade takes off, and a texture that
 /// is a height makes less coverage of that, not a paler mark.
