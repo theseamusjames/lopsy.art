@@ -79,7 +79,7 @@ fn fs_main(@location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {
     let h2 = dabHash(params.u_center, 127.1);
     let h3 = dabHash(params.u_center, 269.5);
 
-    let jSize = max(1.0, params.u_size * (1.0 - params.u_sizeJitter * (1.0 - h1)));
+    let jSize = max(select(1.0, 0.25, params.u_isFine == 1), params.u_size * (1.0 - params.u_sizeJitter * (1.0 - h1)));
     let jOpacity = params.u_opacity * (1.0 - params.u_opacityJitter * (1.0 - h2));
     let jAngle = params.u_angle + (h3 - 0.5) * 2.0 * params.u_angleJitter * 3.14159265;
 

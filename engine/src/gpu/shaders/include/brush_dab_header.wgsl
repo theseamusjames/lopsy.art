@@ -31,6 +31,7 @@ struct Params {
     u_fullSize: f32,
     u_tipWarp: vec4<f32>,
     u_dryLook: vec2<f32>,
+    u_isFine: i32,
 }
 @group(0) @binding(0) var<uniform> params: Params;
 @group(0) @binding(1) var u_selectionMask: texture_2d<f32>;
@@ -75,6 +76,28 @@ fn sampleTipWithHardness(tipUV: vec2<f32>) -> f32 {
     return sharp * max(1.0 - glow * softness, 0.0);
 }
 
+// Below this size a fine tip is averaged over each pixel instead of read once.
+const FINE_TIP: f32 = 32.0;
+
+// How much the tip marks at a texel. For a brush with fine lines, and while the
+// dab is small, it is the mean over the pixel, so that hairs and edges under a
+// pixel wide thin and pale; what a dab thinner than a pixel leaves of a line's
+// length is made up for, as the next dab goes on from there.
+fn tipCoverage(fragPos: vec2<f32>, center: vec2<f32>, jSize: f32, jAngle: f32) -> f32 {
+    if (params.u_isFine == 0 || jSize >= FINE_TIP) {
+        let tipUV = computeTipUV(fragPos, center, jSize, jAngle);
+        if (tipUVOutOfBounds(tipUV)) { return -1.0; }
+        return sampleTipWithHardness(tipUV);
+    }
+    var sum = 0.0;
+    for (var i = 0; i < 16; i++) {
+        let place = vec2<f32>(f32(i % 4), f32(i / 4)) * 0.25 - 0.375;
+        let tipUV = computeTipUV(fragPos + place, center, jSize, jAngle);
+        if (!tipUVOutOfBounds(tipUV)) { sum += sampleTipWithHardness(tipUV); }
+    }
+    return min(sum / 16.0 / clamp(jSize, 0.25, 1.0), 1.0);
+}
+
 // ~= sqrt(2) / 2, plus a hair of margin
 const NEAREST_PIXEL_OFFSET: f32 = 0.71;
 
@@ -95,8 +118,24 @@ const NEAREST_PIXEL_OFFSET: f32 = 0.71;
 // zone, and `rim` shrinks from the usual 1px only by as much as that
 // floor requires. For radius above ~1.7px this is identical to the
 // original `1.0 - smoothstep(radius - 1.0, radius, dist)`.
+//
+// A brush with fine lines does without that floor: a small dab covers a pixel
+// by the share of it that a line of the dab's width covers, so a line under
+// two pixels thins and pales instead of climbing in steps.
 fn circleStamp(fragPos: vec2<f32>, center: vec2<f32>, radius: f32) -> f32 {
     let dist = length(fragPos - center);
+    let fine = 1.0 - smoothstep(FINE_FROM, FINE_TO, radius);
+    if (params.u_isFine == 0 || fine <= 0.0) { return hardStamp(dist, radius); }
+    let covered = min(dist + 0.5, radius) - max(dist - 0.5, -radius);
+    let stamp = mix(max(hardStamp(dist, radius), 0.0), max(covered, 0.0), fine);
+    return select(stamp, -1.0, stamp <= 0.0);
+}
+
+// The radii between which fine lines give way to the usual dab.
+const FINE_FROM: f32 = 1.5;
+const FINE_TO: f32 = 3.0;
+
+fn hardStamp(dist: f32, radius: f32) -> f32 {
 
     let coverageRadius = max(radius, NEAREST_PIXEL_OFFSET + 0.1);
     let rim = clamp(coverageRadius - NEAREST_PIXEL_OFFSET, 0.05, 1.0);
