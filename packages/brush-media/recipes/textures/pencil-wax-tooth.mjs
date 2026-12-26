@@ -1,7 +1,10 @@
-import { tooth } from '../../tooth.mjs';
+import { mix } from '../../picture.mjs';
+import { marks, tooth } from '../../tooth.mjs';
 
-/** Hard vellum under a wax pencil: the finest grain there is here. */
+/** Vellum under a wax pencil: fine short fibres, and never quite full, so that a color below shows. */
 export default function pencilWaxTooth() {
   const side = 256;
-  return { width: side, values: tooth(side, [[0.75, 1], [1.2, 0.25]], 51) };
+  const fibres = marks(side, { count: 16000, least: 1.1, most: 2, long: 2.2, seed: 52 });
+  const fine = tooth(side, [[0.6, 1], [1.1, 0.5]], 51);
+  return { width: side, values: fine.map((v, i) => 0.14 + 0.8 * mix(v, fibres[i], 0.45)) };
 }
