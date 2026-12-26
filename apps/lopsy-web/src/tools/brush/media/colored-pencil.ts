@@ -12,7 +12,7 @@ const coloredPencil: MediaBrush = {
   angle: 0,
   isSmooth: true,
   fineLines: true,
-  opacity: 82,
+  opacity: 92,
   sizeJitter: 15,
   angleJitter: 100,
   speedSize: 10,
@@ -23,7 +23,7 @@ const coloredPencil: MediaBrush = {
   },
   texture: {
     picture: 'pencil-wax-tooth', blendMode: 'overlay', scale: 100, isPaper: true,
-    buildUp: 40,
+    buildUp: 15,
   },
 };
 
