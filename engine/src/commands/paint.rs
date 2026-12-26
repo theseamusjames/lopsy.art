@@ -83,6 +83,23 @@ pub fn apply_brush_dab_batch(
     brush_gpu::apply_dab_batch(&mut *engine, layer_id, points, stamp_size, hardness, r, g, b, a, opacity, flow, size_jitter, angle_jitter, opacity_jitter);
 }
 
+/// How many numbers [`apply_brush_dab_run`] has for a dab.
+pub const DAB_NUMBERS: usize = 6;
+
+/// Paint dabs that each have a size, hardness, opacity and angle of their own,
+/// for a stroke whose pen changes them on the way. `dabs` has
+/// [`DAB_NUMBERS`] for each, in `BrushDab`'s order. A symmetry copy is drawn
+/// through `set_brush_dab_transform`, as a batch's is.
+pub fn apply_brush_dab_run(
+    engine: &mut EngineInner, layer_id: &str, dabs: &[f64], color: [f32; 4], size_jitter: f32, angle_jitter: f32, opacity_jitter: f32,
+) {
+    let ink = brush_gpu::DabInk { color, flow: 1.0, size_jitter, angle_jitter, opacity_jitter };
+    let dabs = dabs.chunks_exact(DAB_NUMBERS).filter(|d| d.iter().all(|v| v.is_finite())).map(|d| brush_gpu::BrushDab {
+        x: d[0] as f32, y: d[1] as f32, size: d[2] as f32, hardness: d[3] as f32, opacity: d[4] as f32, angle: d[5] as f32,
+    });
+    brush_gpu::paint_dabs(engine, layer_id, &ink, dabs);
+}
+
 pub fn apply_eraser_dab(
     engine: &mut EngineInner, layer_id: &str,
     cx: f64, cy: f64, stamp_size: f32, hardness: f32, opacity: f32,

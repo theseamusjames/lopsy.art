@@ -121,25 +121,48 @@ pub fn apply_dab_batch(
     // Track brush opacity for this stroke so end_stroke and the compositor can use it
     engine.brush.stroke_opacity.insert(layer_id.to_string(), opacity);
 
+    let ink = DabInk { color: [r, g, b, a], flow, size_jitter, angle_jitter, opacity_jitter };
+    let angle = engine.brush.angle;
+    let dabs = points.chunks_exact(2).map(|p| BrushDab { x: p[0] as f32, y: p[1] as f32, size, hardness, opacity, angle });
+    paint_dabs(engine, layer_id, &ink, dabs);
+}
+
+/// One dab with its own dynamics, for a host whose pen changes them from
+/// dab to dab (pressure, tilt, azimuth).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BrushDab {
+    /// The centre, in the layer texture's texels.
+    pub x: f32,
+    pub y: f32,
+    /// Diameter in texels.
+    pub size: f32,
+    /// 0 (soft) to 1.
+    pub hardness: f32,
+    /// 0 to 1. Overlapping dabs of one stroke keep the highest, not the sum.
+    pub opacity: f32,
+    /// Radians the brush tip is turned anticlockwise; a round brush has none.
+    pub angle: f32,
+}
+
+/// What every dab of a run is drawn with.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DabInk {
+    /// Straight-alpha RGB and alpha.
+    pub color: [f32; 4],
+    pub flow: f32,
+    pub size_jitter: f32,
+    pub angle_jitter: f32,
+    pub opacity_jitter: f32,
+}
+
+/// Paint `dabs` on the layer's stroke in progress (`begin_stroke`), or on
+/// the layer itself without one: one GPU pass however much the dabs differ,
+/// where a batch of `apply_dab_batch` shares one size and opacity.
+pub fn paint_dabs(engine: &mut EngineInner, layer_id: &str, ink: &DabInk, dabs: impl IntoIterator<Item = BrushDab>) {
     // Get stroke texture (or layer texture if no active stroke)
     let stroke_tex = engine.brush.stroke_textures.get(layer_id).copied();
     let target_tex = stroke_tex.or_else(|| engine.layer_textures.get(layer_id).copied());
-    let tex_handle = match target_tex {
-        Some(h) => h,
-        None => return,
-    };
-    let (w, h) = engine.texture_pool.get_size(tex_handle).unwrap_or((1, 1));
-
-    // Set stroke origin from first dab position if not yet set
-    if !engine.brush.stroke_texture_origin_set && points.len() >= 2 {
-        engine.brush.stroke_texture_origin = (points[0] as f32, points[1] as f32);
-        engine.brush.stroke_texture_origin_set = true;
-    }
-
-    // Break any accidental feedback loop: the stroke texture may still be
-    // bound to a texture unit from acquire() or attach_texture(). If it's
-    // simultaneously attached as the FBO color target AND bound to a
-    // sampler unit, the WebGL implementation can silently discard the draw.
+    let Some(tex_handle) = target_tex else { return };
 
     // Dab accumulation blending.
     // Alpha/circle brushes: MAX blending — each pixel takes the highest
@@ -149,6 +172,48 @@ pub fn apply_dab_batch(
     // create phantom colors (e.g. blue + orange → pink).
     let is_color_tip = engine.brush.has_tip && engine.brush.tip_is_color;
     let blend = if is_color_tip { Blend::PremulOver } else { Blend::Max };
+    draw_dabs(engine, layer_id, tex_handle, ink, blend, is_color_tip, dabs);
+    engine.mark_layer_dirty(layer_id);
+}
+
+/// The texels of a `w` by `h` texture a dab may write; `None` when it
+/// misses the texture.
+///
+/// The bounding half-extent uses sqrt(2)/2 * size so rotated custom
+/// brush tips (whose sampled region is a rotated unit square scaled by
+/// size) fit inside. +2 px covers the smoothstep edge feather and any
+/// sub-pixel drift from the float→int conversion. Jitter only shrinks a
+/// dab, never grows it past its size.
+pub fn dab_scissor(dab: &BrushDab, w: u32, h: u32) -> Option<Rect> {
+    let half_extent = (dab.size * 0.5 * std::f32::consts::SQRT_2).ceil() as i32 + 2;
+    let x0 = (dab.x.floor() as i32).saturating_sub(half_extent).max(0);
+    let y0 = (dab.y.floor() as i32).saturating_sub(half_extent).max(0);
+    let x1 = (dab.x.ceil() as i32).saturating_add(half_extent).min(w as i32);
+    let y1 = (dab.y.ceil() as i32).saturating_add(half_extent).min(h as i32);
+    (x1 > x0 && y1 > y0).then(|| Rect::new(x0, y0, (x1 - x0) as u32, (y1 - y0) as u32))
+}
+
+/// Draw `dabs` with the brush's tip and texture into `target`, a texture
+/// the size of the layer's.
+fn draw_dabs(
+    engine: &mut EngineInner,
+    layer_id: &str,
+    target: TextureHandle,
+    ink: &DabInk,
+    blend: Blend,
+    is_color_tip: bool,
+    dabs: impl IntoIterator<Item = BrushDab>,
+) {
+    let mut dabs = dabs.into_iter().peekable();
+    let Some(&first) = dabs.peek() else { return };
+    let (w, h) = engine.texture_pool.get_size(target).unwrap_or((1, 1));
+
+    // Set stroke origin from first dab position if not yet set
+    if !engine.brush.stroke_texture_origin_set {
+        engine.brush.stroke_texture_origin = (first.x, first.y);
+        engine.brush.stroke_texture_origin_set = true;
+    }
+
     let shader = if is_color_tip {
         &engine.shaders.brush_dab_color
     } else if engine.brush.has_tip {
@@ -173,28 +238,24 @@ pub fn apply_dab_batch(
     let (stroke_origin, texture_rotation) = grain_place(engine, (layer_ox, layer_oy));
 
     // No stamp texture needed — computed analytically in shader
-    let first_center = match points {
-        [x, y, ..] => [*x as f32, *y as f32],
-        _ => [0.0, 0.0],
-    };
-    let params = BrushDabParams {
-        brush_color: [r, g, b, a],
-        opacity,
-        flow,
-        hardness,
-        center: first_center,
-        size,
+    let base = BrushDabParams {
+        brush_color: ink.color,
+        opacity: first.opacity,
+        flow: ink.flow,
+        hardness: first.hardness,
+        center: [first.x, first.y],
+        size: first.size,
         tex_size: [w as f32, h as f32],
         has_selection: i32::from(has_selection),
         doc_size: [engine.doc_width as f32, engine.doc_height as f32],
         layer_offset: [layer_ox, layer_oy],
-        angle: if use_brush_tip { engine.brush.angle } else { 0.0 },
+        angle: if use_brush_tip { first.angle } else { 0.0 },
         // GLSL mat2 is column-major.
         dab_transform: Mat2([m00, m10, m01, m11]),
         tip_aspect: [tip_aspect.0, tip_aspect.1],
-        size_jitter,
-        angle_jitter,
-        opacity_jitter,
+        size_jitter: ink.size_jitter,
+        angle_jitter: ink.angle_jitter,
+        opacity_jitter: ink.opacity_jitter,
         has_brush_texture: i32::from(use_brush_texture),
         texture_scale: engine.brush.texture_scale,
         texture_blend_mode: engine.brush.texture_blend_mode as i32,
@@ -202,7 +263,7 @@ pub fn apply_dab_batch(
         stroke_origin,
         texture_rotation,
     };
-    let mut pass = engine.pass(shader, params);
+    let mut pass = engine.pass(shader, base);
     if let Some(mask) = live_texture(engine, engine.selection_mask_texture) {
         pass = pass.texture("u_selectionMask", mask);
     }
@@ -217,47 +278,31 @@ pub fn apply_dab_batch(
             pass = pass.texture("u_brushTexture", tex);
         }
     }
-    let pass = pass.blend(blend);
 
     // Scissor each dab to its bounding box so the fragment shader only
     // runs on the pixels it will actually write. Without this, every dab
     // runs the FS on the full stroke texture (e.g. 2550x3300 for a letter
     // canvas) and discards >99.98% of invocations for a typical brush size.
-    //
-    // The bounding half-extent uses sqrt(2)/2 * size so rotated custom
-    // brush tips (whose sampled region is a rotated unit square scaled by
-    // size) fit inside. +2 px covers the smoothstep edge feather and any
-    // sub-pixel drift from the float→int conversion.
-    let tex_w_i = w as i32;
-    let tex_h_i = h as i32;
-    let effective_size = size; // jitter only shrinks, never grows past base size
-    let half_extent = (effective_size * 0.5 * std::f32::consts::SQRT_2).ceil() as i32 + 2;
-
-    let mut painted = DirtyRect::default();
-    if let Some(mut dabs) = pass.begin(Target::Texture(tex_handle)) {
-        for chunk in points.chunks(2) {
-            if chunk.len() < 2 { break; }
-            let cx = chunk[0] as f32;
-            let cy = chunk[1] as f32;
-
-            let x0 = (cx.floor() as i32 - half_extent).max(0);
-            let y0 = (cy.floor() as i32 - half_extent).max(0);
-            let x1 = (cx.ceil() as i32 + half_extent).min(tex_w_i);
-            let y1 = (cy.ceil() as i32 + half_extent).min(tex_h_i);
-            if x1 <= x0 || y1 <= y0 { continue; }
-
-            dabs.set(&BrushDabParams { center: [cx, cy], ..params });
-            let rect = Rect::new(x0, y0, (x1 - x0) as u32, (y1 - y0) as u32);
-            dabs.draw_in(rect);
-            painted.add(Some(rect));
-        }
-        dabs.end();
+    let Some(mut pass) = pass.blend(blend).begin(Target::Texture(target)) else { return };
+    let (mut painted, mut largest) = (DirtyRect::default(), 0.0_f32);
+    for dab in dabs {
+        let Some(rect) = dab_scissor(&dab, w, h) else { continue };
+        pass.set(&BrushDabParams {
+            center: [dab.x, dab.y],
+            size: dab.size,
+            hardness: dab.hardness,
+            opacity: dab.opacity,
+            angle: if use_brush_tip { dab.angle } else { 0.0 },
+            ..base
+        });
+        pass.draw_in(rect);
+        painted.add(Some(rect));
+        largest = largest.max(dab.size);
     }
+    pass.end();
     if let Some(rect) = painted.get() {
-        wet_edge::note(engine, layer_id, size, rect);
+        wet_edge::note(engine, layer_id, largest, rect);
     }
-
-    engine.mark_layer_dirty(layer_id);
 }
 
 /// Where the brush's texture has its origin, in the layer's texels, and how
