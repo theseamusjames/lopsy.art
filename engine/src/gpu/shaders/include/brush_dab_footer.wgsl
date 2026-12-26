@@ -34,12 +34,17 @@ fn latticeNoise(at: vec2<f32>) -> f32 {
 const DRY_SOFTNESS: f32 = 0.02;
 // How much sooner a brush lets go at its sides than in its middle.
 const DRY_SIDES: f32 = 0.3;
+// Half the depth, along the stroke, of the strip in which a dry brush's hairs
+// touch, as a share of the dab.
+const DRY_TOUCH: f32 = 0.06;
 
 // Whether a brush that runs dry still marks here, 1 or 0: its hairs let go one
 // by one, those at its sides first, and leave long bare tracks along the stroke.
 // `u_dry` is how dry it is, how far it has come, and the way it goes. What a
 // hair does is laid out by the stroke and the brush's own size, not the dab's,
-// or dabs over each other would fill each other's gaps.
+// or dabs over each other would fill each other's gaps. For the same reason a dry
+// hair marks only where it touches, in a strip across the tip: in a turn, or where
+// the stroke narrows, the hairs of the dabs before and after lie elsewhere.
 fn stillMarks(fragPos: vec2<f32>, paper: f32) -> f32 {
     let way = params.u_dry.zw;
     let offset = params.u_dabTransform * (fragPos - params.u_center);
@@ -55,7 +60,9 @@ fn stillMarks(fragPos: vec2<f32>, paper: f32) -> f32 {
         let holds = metHeight(metHeight(own, faltering, 0.35), paper, 0.12) - DRY_SIDES * min(4.0 * across * across, 1.0);
         marks += smoothstep(level - DRY_SOFTNESS, level + DRY_SOFTNESS, holds);
     }
-    return marks / 3.0;
+    let ahead = abs(dot(offset, way));
+    let touch = max(mix(0.75, DRY_TOUCH, smoothstep(0.0, 0.15, params.u_dry.x)) * params.u_size, 1.5);
+    return marks / 3.0 * (1.0 - smoothstep(touch - 1.0, touch, ahead));
 }
 
 @fragment
@@ -110,9 +117,7 @@ fn fs_main(@location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {
     if (params.u_dry.x > 0.0) {
         // Without a texture the paper is a fine grain that lies still.
         if (paper < 0.0) { paper = latticeNoise((fragPos + params.u_layerOffset) / 2.3); }
-        // Fewer marks, not lighter ones: what is left is pressed harder.
-        let firmer = clamp(params.u_strength / max(result.a, 0.001), 1.0, 1.0 + 0.2 * params.u_dry.x);
-        result *= stillMarks(fragPos, paper) * firmer;
+        result *= stillMarks(fragPos, paper);
     }
 
     if (params.u_hasSelection == 1) {
