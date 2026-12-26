@@ -210,9 +210,10 @@ pub fn set_brush_texture_state(engine: &mut Engine, has_texture: bool, scale: f3
     lopsy_engine::commands::paint::set_brush_texture_state(&mut engine.inner, has_texture, scale, blend_mode)
 }
 
-#[wasm_bindgen(js_name = "setBrushTextureFill")]
-pub fn set_brush_texture_fill(engine: &mut Engine, fill: f32) {
-    lopsy_engine::commands::paint::set_brush_texture_fill(&mut engine.inner, fill)
+#[wasm_bindgen(js_name = "setBrushHeightBlend")]
+pub fn set_brush_height_blend(engine: &mut Engine, fill: f32, softness: f32, haze: f32, build_up: f32) {
+    let blend = lopsy_engine::document::paint::brush_gpu::HeightBlend { fill, softness, haze, build_up };
+    lopsy_engine::commands::paint::set_brush_height_blend(&mut engine.inner, blend)
 }
 
 #[wasm_bindgen(js_name = "setBrushStrength")]

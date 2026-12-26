@@ -16,6 +16,7 @@ use std::task::{Context, Poll, Waker};
 
 use lopsy_engine::commands::{layer, paint};
 use lopsy_engine::document::compositor;
+use lopsy_engine::document::paint::brush_gpu::HeightBlend;
 use lopsy_engine::engine::EngineInner;
 use lopsy_engine::gpu::context::GpuContext;
 use lopsy_engine::gpu::shader::ShaderPrograms;
@@ -214,12 +215,12 @@ fn each_dab_of_a_run_turns_the_tip_by_its_own_angle() {
 }
 
 /// A grain with as much of each of its heights.
-fn with_even_grain(engine: &mut EngineInner, fill: f32) {
+fn with_even_grain(engine: &mut EngineInner, blend: HeightBlend) {
     // Bunched in its brightest quarter: heights count by their order.
     let grain: Vec<u8> = (0..64 * 64_u32).map(|i| 192 + (i.wrapping_mul(2_654_435_761) >> 26) as u8).collect();
     paint::upload_brush_texture(engine, &grain, 64, 64).unwrap();
     paint::set_brush_texture_state(engine, true, 1.0, 3);
-    paint::set_brush_texture_fill(engine, fill);
+    paint::set_brush_height_blend(engine, blend);
     paint::set_brush_paper_state(engine, true, 0.0);
 }
 
@@ -229,7 +230,7 @@ fn a_height_is_covered_from_its_peaks_down_at_the_brushs_own_opacity() {
     // painted, and how strongly where it is most.
     let painted = |opacity: f32, strength: f32, fill: f32| {
         let mut e = engine(0)?;
-        with_even_grain(&mut e, fill);
+        with_even_grain(&mut e, HeightBlend { fill, ..HeightBlend::default() });
         paint::set_brush_strength(&mut e, strength);
         paint::begin_stroke(&mut e, LAYER).unwrap();
         paint::apply_brush_dab(&mut e, LAYER, 100.0, 60.0, 90.0, 1.0, 0.2, 0.4, 0.8, 1.0, opacity, 1.0, 0.0, 0.0, 0.0);
@@ -247,6 +248,54 @@ fn a_height_is_covered_from_its_peaks_down_at_the_brushs_own_opacity() {
     let (kept, peak) = painted(0.6, 0.6, 0.7).unwrap();
     assert!((0.65..0.85).contains(&kept) && peak > 0.59, "unless it is not to be: {kept} at {peak}");
     assert_eq!(painted(0.0, 0.6, 1.0).unwrap().1, 0.0);
+}
+
+/// The alphas in the middle of `strokes` dabs of 0.3 at a strength of 0.6, one
+/// over the other, each a stroke of its own.
+fn passes(blend: HeightBlend, strokes: u32) -> Option<Vec<f32>> {
+    let mut e = engine(0)?;
+    with_even_grain(&mut e, blend);
+    paint::set_brush_strength(&mut e, 0.6);
+    for _ in 0..strokes {
+        paint::begin_stroke(&mut e, LAYER).unwrap();
+        paint::apply_brush_dab(&mut e, LAYER, 100.0, 60.0, 90.0, 1.0, 0.2, 0.4, 0.8, 1.0, 0.3, 1.0, 0.0, 0.0, 0.0);
+        paint::end_stroke(&mut e, LAYER);
+    }
+    let pixels = layer_pixels(&e);
+    Some((40..80).flat_map(|y| (80..120).map(move |x| (x, y))).map(|(x, y)| alpha(&pixels, x, y)).collect())
+}
+
+fn share_over(alphas: &[f32], least: f32) -> f32 {
+    alphas.iter().filter(|a| **a > least).count() as f32 / alphas.len() as f32
+}
+
+#[test]
+fn strokes_over_each_other_fill_the_paper_only_if_they_are_to_build_up() {
+    let plain = HeightBlend::default();
+    let Some(once) = passes(plain, 1) else { return };
+    let four = passes(plain, 4).unwrap();
+    assert!((share_over(&four, 0.3) - share_over(&once, 0.3)).abs() < 0.12, "the same peaks each time");
+    let building = HeightBlend { build_up: 1.0, ..plain };
+    let first = share_over(&passes(building, 1).unwrap(), 0.3);
+    assert!((0.4..0.6).contains(&first), "one stroke covers no more than without: {first}");
+    let fourth = share_over(&passes(building, 4).unwrap(), 0.3);
+    assert!(fourth > 0.75, "{fourth}");
+}
+
+#[test]
+fn haze_lies_in_the_pits_and_softness_widens_the_grains_edge() {
+    let plain = HeightBlend::default();
+    let Some(bare) = passes(plain, 1) else { return };
+    let least = |alphas: &[f32]| alphas.iter().copied().fold(1.0, f32::min);
+    assert_eq!(least(&bare), 0.0);
+    // A fifth of the paint, of half a coverage.
+    let hazy = least(&passes(HeightBlend { haze: 0.2, ..plain }, 1).unwrap());
+    assert!((0.055..0.065).contains(&hazy), "{hazy}");
+    let between = |alphas: &[f32]| share_over(alphas, 0.06) - share_over(alphas, 0.54);
+    let soft = passes(HeightBlend { softness: 0.4, ..plain }, 1).unwrap();
+    assert!(between(&soft) > between(&bare) * 2.0, "{} {}", between(&soft), between(&bare));
+    let nonsense = HeightBlend { fill: f32::NAN, softness: f32::NAN, haze: f32::NAN, build_up: f32::NAN };
+    assert!(passes(nonsense, 1).unwrap() == bare);
 }
 
 #[test]

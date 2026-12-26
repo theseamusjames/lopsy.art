@@ -42,6 +42,7 @@ pub fn begin_stroke(engine: &mut EngineInner, layer_id: &str) -> Result<(), Stri
     let seed = seed ^ (crate::host::now_ms() as u32);
     engine.brush.stroke_texture_rotation = (seed as f32 / u32::MAX as f32) * std::f32::consts::TAU;
     engine.brush.stroke_texture_origin_set = false;
+    engine.brush.stroke_number = engine.brush.stroke_number.wrapping_add(1);
     wet_edge::begin(engine, layer_id);
 
     // Create a stroke texture matching the layer size
@@ -262,7 +263,8 @@ fn draw_dabs(
         brush_texture_size: [engine.brush.texture_width as f32, engine.brush.texture_height as f32],
         stroke_origin,
         texture_rotation,
-        texture_fill: engine.brush.texture_fill,
+        height: engine.brush.height_blend.packed(),
+        height_shift: height_shift(engine.brush.stroke_number),
         strength: engine.brush.strength,
     };
     let mut pass = engine.pass(shader, base);
@@ -305,6 +307,48 @@ fn draw_dabs(
     if let Some(rect) = painted.get() {
         wet_edge::note(engine, layer_id, largest, rect);
     }
+}
+
+/// How a texture that is the paper's height takes paint (blend mode 3), each
+/// 0 to 1.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct HeightBlend {
+    /// How much of the paper full coverage covers, from the peaks down.
+    pub fill: f32,
+    /// Half of the span of heights over which paint thins to nothing.
+    pub softness: f32,
+    /// The share of the paint that lies in the pits too.
+    pub haze: f32,
+    /// How differently each stroke meets the paper: strokes over each other
+    /// then fill what one alone leaves bare.
+    pub build_up: f32,
+}
+
+impl Default for HeightBlend {
+    fn default() -> Self {
+        HeightBlend { fill: 1.0, softness: 0.12, haze: 0.0, build_up: 0.0 }
+    }
+}
+
+impl HeightBlend {
+    /// In range, and with an edge the shader can divide by.
+    fn packed(self) -> [f32; 4] {
+        let within = |v: f32, min: f32, max: f32, or: f32| if v.is_finite() { v.clamp(min, max) } else { or };
+        let usual = HeightBlend::default();
+        [
+            within(self.fill, 0.0, 1.0, usual.fill),
+            within(self.softness, 0.005, 1.0, usual.softness),
+            within(self.haze, 0.0, 1.0, usual.haze),
+            within(self.build_up, 0.0, 1.0, usual.build_up),
+        ]
+    }
+}
+
+/// Where in the texture stroke `number` finds the other height it meets, in
+/// tiles: far from its own and from the last strokes'.
+fn height_shift(number: u32) -> [f32; 2] {
+    // The two-dimensional golden ratio's steps, which spread evenly.
+    [0.754_877_7, 0.569_840_3].map(|step| (0.5 + f64::from(number % 4096) * step).fract() as f32)
 }
 
 /// Where the brush's texture has its origin, in the layer's texels, and how
