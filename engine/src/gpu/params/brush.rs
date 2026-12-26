@@ -155,6 +155,7 @@ uniforms! {
         /// `MarkStyle::dry_look`, and 1 where the texture is the paper's.
         pub dry_look: [f32; 2],
         pub is_fine: i32,
+        pub edge_variation: f32,
     }
 }
 

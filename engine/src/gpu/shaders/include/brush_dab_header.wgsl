@@ -32,6 +32,7 @@ struct Params {
     u_tipWarp: vec4<f32>,
     u_dryLook: vec2<f32>,
     u_isFine: i32,
+    u_edgeVariation: f32,
 }
 @group(0) @binding(0) var<uniform> params: Params;
 @group(0) @binding(1) var u_selectionMask: texture_2d<f32>;
@@ -60,8 +61,19 @@ fn computeTipUV(fragPos: vec2<f32>, center: vec2<f32>, jSize: f32, jAngle: f32) 
         let moved = params.u_tipWarp.y * (0.25 - y * y) + params.u_tipWarp.z * sin(6.2831853 * y);
         tipUV.y = (tipUV.y + moved) * params.u_tipWarp.x;
     }
+    // Its two ends along the stroke, each drawn in by a different length from
+    // hair to hair: where the brush is set down and where it lifts.
+    if (params.u_edgeVariation > 0.0) {
+        let end = select(0.0, 40.0, tipUV.x > 0.0) + params.u_strokePlace.x * 71.0;
+        let place = vec2<f32>(tipUV.y, params.u_strokePlace.y * 53.0);
+        let hair = 0.6 * latticeNoise(vec2<f32>(place.x * 7.0 + end, place.y)) + 0.4 * latticeNoise(vec2<f32>(place.x * 23.0 + end, place.y + 9.0));
+        tipUV.x /= 1.0 - DRAWN_IN * params.u_edgeVariation * hair;
+    }
     return tipUV + 0.5;
 }
+
+// The most a hair is drawn in, as a share of half the tip.
+const DRAWN_IN: f32 = 0.45;
 
 fn tipUVOutOfBounds(tipUV: vec2<f32>) -> bool {
     return tipUV.x < 0.0 || tipUV.x > 1.0 || tipUV.y < 0.0 || tipUV.y > 1.0;
