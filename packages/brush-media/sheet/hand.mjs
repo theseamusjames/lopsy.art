@@ -43,9 +43,10 @@ export function curve(through, step = 2) {
   return out;
 }
 
-/** Presses down, holds, and lets go. */
+const eased = (t) => (t >= 1 ? 1 : t * t * (3 - 2 * t));
+/** Presses down, holds, and lets go, each without a corner: a wedge with straight sides would be the hand's, not the brush's. */
 export const steady = (pressure, down = 0.1, up = 0.14) => (u) =>
-  pressure * (0.35 + 0.65 * Math.min(1, u / down)) * (0.25 + 0.75 * Math.min(1, (1 - u) / up));
+  pressure * (0.3 + 0.7 * eased(u / down)) * (0.08 + 0.92 * eased((1 - u) / up));
 /** Lands firmly and is flicked away. */
 export const flick = (pressure) => (u) => pressure * Math.min(1, 0.6 + u * 5) * (1 - u) ** 0.8;
 
