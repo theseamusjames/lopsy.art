@@ -9,9 +9,9 @@ import { clamp, drawn } from '../../picture.mjs';
  */
 export default function inkBrushPoint() {
   const side = 128;
-  const [ahead, behind, wide] = [0.52, 1.05, 0.42];
+  const [ahead, behind, wide] = [0.42, 0.9, 0.42];
   const values = drawn(side, side, (px, py) => {
-    const x = (px - 0.64) * 2;
+    const x = (px - 0.62) * 2;
     // The point lies a little to one side.
     const y = (py - 0.5) * 2 + (x < 0 ? 0.05 * x : 0);
     const [length, bend] = x < 0 ? [behind, 1.55] : [ahead, 1.8];
