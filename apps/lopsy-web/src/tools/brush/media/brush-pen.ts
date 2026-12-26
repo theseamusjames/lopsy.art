@@ -5,18 +5,17 @@ const brushPen: MediaBrush = {
   order: 3,
   name: 'Brush Pen',
   tip: 'ink-brush-point',
-  size: 40,
+  size: 42,
   hardness: 100,
-  spacing: 3,
+  spacing: 2,
   scatter: 0,
   angle: 45,
   opacity: 100,
-  sizeJitter: 12,
-  speedSize: 80,
+  speedSize: 45,
   speedSensitivity: 'low',
-  // A firm heart, so that the thinnest line holds.
-  subBrushes: [{ tip: null, sizeRatio: 0.4, hardness: 90, opacityRatio: 1, angleOffset: 0, sizeJitter: 0, angleJitter: 0, opacityJitter: 0 }],
-  pen: { lightestSize: 0 },
+  pen: { lightestSize: 0, flatSize: 180 },
+  // Not the paper's: a stroke starts wet, and streaks when it is long.
+  texture: { picture: 'ink-brush-pen-flow', blendMode: 'height', fill: 100, scale: 300 },
 };
 
 export default brushPen;
