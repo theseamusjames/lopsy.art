@@ -12,16 +12,20 @@ const softPencil: MediaBrush = {
   angle: 0,
   isTurnedByStroke: true,
   isSmooth: true,
-  opacity: 86,
+  fineLines: true,
+  opacity: 90,
   sizeJitter: 16,
   angleJitter: 12,
   speedSize: 10,
   speedSensitivity: 'low',
   pen: {
-    lightestSize: 45, lightestOpacity: 7, flatSize: 300,
-    mousePressure: 36, mouseSpeed: 60, mouseTaper: 55,
+    lightestSize: 26, lightestOpacity: 7, flatSize: 300,
+    mousePressure: 38, mouseSpeed: 60, mouseTaper: 55,
   },
-  texture: { picture: 'pencil-soft-tooth', blendMode: 'overlay', scale: 90, isPaper: true },
+  texture: {
+    picture: 'pencil-soft-tooth', blendMode: 'overlay', scale: 90, isPaper: true,
+    buildUp: 45,
+  },
 };
 
 export default softPencil;
