@@ -12,7 +12,7 @@ const waxCrayon: MediaBrush = {
   angle: 0,
   isTurnedByStroke: true,
   isSmooth: true,
-  opacity: 94,
+  opacity: 90,
   streakiness: 25,
   sizeJitter: 14,
   angleJitter: 3,
