@@ -97,7 +97,8 @@ fn hairLoad(fragPos: vec2<f32>) -> f32 {
 
 // How thick the paint of a dab lies here, 0 to 1 (a lip is more), given how much
 // of the tip is over it: `u_relief` is 1 when this is what is asked for, how much
-// the tool pushes paint aside, and how much of a lip this dab leaves. A brush
+// the tool pushes paint aside, and how much of a lip this dab leaves, or, less than 0,
+// how sharply it turns. A brush
 // leaves the furrows of its hairs; what pushes leaves a smooth middle between two
 // ridges, and falters a little on its way. At the sides paint is rounded off.
 fn thickness(fragPos: vec2<f32>, coverage: f32) -> f32 {
@@ -107,12 +108,16 @@ fn thickness(fragPos: vec2<f32>, coverage: f32) -> f32 {
     let side = abs(dot(offset, vec2<f32>(-way.y, way.x))) / params.u_size * 2.0;
     let along = (params.u_dry.y + dot(offset, way)) / params.u_fullSize;
     let furrows = mix(1.0, 0.3 + 0.7 * hairLoad(fragPos), 1.0 - push);
-    let ridges = mix(1.0, 0.5 + 0.5 * smoothstep(0.5, 0.86, side), push);
+    // The ridges grow as the tool goes, so a short touch is a low slab and not all
+    // outline, and there are none in a tight turn, whose inner one would be a knob.
+    let grown = smoothstep(0.15, 2.0, params.u_dry.y / params.u_fullSize);
+    let turns = clamp(-params.u_relief.z, 0.0, 1.0);
+    let ridges = mix(1.0, (0.5 + 0.5 * smoothstep(0.5, 0.86, side) * grown * (1.0 - turns)) * mix(0.6, 1.0, grown), push);
     let falters = 1.0 - 0.12 * push * latticeNoise(vec2<f32>(along * 7.0, params.u_strokePlace.x * 31.0));
     let beyond = max(side - 0.84, 0.0) / 0.16;
     let shoulder = sqrt(max(1.0 - beyond * beyond, 0.0));
     let load = 1.0 - 0.7 * params.u_dry.x;
-    return coverage * furrows * ridges * falters * shoulder * load * (1.0 + params.u_relief.z);
+    return coverage * furrows * ridges * falters * shoulder * load * (1.0 + max(params.u_relief.z, 0.0));
 }
 
 // The height of the paper here for this stroke, as `fs_main` has it for a height.
