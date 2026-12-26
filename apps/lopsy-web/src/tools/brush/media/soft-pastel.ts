@@ -22,8 +22,8 @@ const softPastel: MediaBrush = {
     mousePressure: 40, mouseSpeed: 60, mouseTaper: 65,
   },
   texture: {
-    picture: 'pastel-velvet', scale: 100, isPaper: true,
-    blendMode: 'height', fill: 92, softness: 70, haze: 5, buildUp: 70,
+    picture: 'pastel-velvet', blendMode: 'height', scale: 100, isPaper: true,
+    fill: 92, softness: 70, haze: 5, buildUp: 70,
   },
 };
 
