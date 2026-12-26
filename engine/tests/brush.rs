@@ -288,6 +288,36 @@ fn strokes_over_each_other_fill_the_paper_only_if_they_are_to_build_up() {
 }
 
 #[test]
+fn an_overlaid_grain_fills_as_layers_build_if_it_is_to() {
+    // Two pits in every ten texels of a flat field.
+    let pits: Vec<u8> = (0..64 * 64_u32).map(|i| if i.wrapping_mul(2_654_435_761) >> 24 < 51 { 0 } else { 180 }).collect();
+    // The share left bare after `strokes`, and the mean of the paint.
+    let bare = |blend: u32, build_up: f32, marks: MarkStyle, strokes: u32| {
+        let mut e = engine(0)?;
+        paint::upload_brush_texture(&mut e, &pits, 64, 64).unwrap();
+        paint::set_brush_texture_state(&mut e, true, 1.0, blend);
+        paint::set_brush_paper_state(&mut e, true, 0.0);
+        paint::set_brush_height_blend(&mut e, HeightBlend { build_up, fill: 0.8, ..HeightBlend::default() });
+        paint::set_brush_marks(&mut e, marks);
+        paint::set_brush_strength(&mut e, 0.5);
+        (0..strokes).for_each(|_| stroke(&mut e, 40, 160));
+        let pixels = layer_pixels(&e);
+        let alphas: Vec<f32> = (50..70).flat_map(|y| (60..140).map(move |x| (x, y))).map(|(x, y)| alpha(&pixels, x, y)).collect();
+        Some((1.0 - share_over(&alphas, 0.02), alphas.iter().sum::<f32>() / alphas.len() as f32))
+    };
+    let own = MarkStyle { has_own_heights: true, ..MarkStyle::default() };
+    let Some((once, mean)) = bare(2, 0.0, MarkStyle::default(), 1) else { return };
+    assert!((once - 0.2).abs() < 0.03, "{once}");
+    assert!(bare(2, 0.0, MarkStyle::default(), 5).unwrap().0 == once, "the same pits stay bare");
+    let (_, built_mean) = bare(2, 1.0, MarkStyle::default(), 1).unwrap();
+    assert!((built_mean - mean).abs() < 0.04, "one stroke is as much paint: {built_mean} {mean}");
+    assert!(bare(2, 1.0, MarkStyle::default(), 5).unwrap().0 < 0.01);
+    // As a height its field is all of one level, covered or not as one.
+    assert!((bare(3, 0.0, own, 1).unwrap().0 - 0.2).abs() < 0.03);
+    assert!(bare(3, 1.0, own, 5).unwrap().0 < 0.03);
+}
+
+#[test]
 fn haze_lies_in_the_pits_and_softness_widens_the_grains_edge() {
     let plain = HeightBlend::default();
     let Some(bare) = passes(plain, 1) else { return };
