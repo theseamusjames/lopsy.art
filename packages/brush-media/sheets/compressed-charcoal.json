@@ -1,0 +1,7 @@
+{
+  "layout": "dry",
+  "width": 22,
+  "side": 2.4,
+  "colors": ["#0f0f10", "#0f0f10"],
+  "sizes": { "hatching": 0.4, "still-life": 0.4, "sphere": 0.6, "ramp": 0.7 }
+}
