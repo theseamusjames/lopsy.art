@@ -109,6 +109,8 @@ export interface BrushMarks {
   readonly streakiness: number;
   /** For a brush that runs dry: how the last of it looks. 0 is ink, whose tracks stay whole and strong; 100 thick paint, in fine, broken, paler scratches. */
   readonly dryLook: number;
+  /** How dark a bead the brush leaves where it lifts. */
+  readonly liftPooling: number;
 }
 
 /** A saved brush preset with tip shape and stroke parameters. */

@@ -6,7 +6,7 @@ import { DEFAULT_BRUSH_SPEED_SETTINGS } from './brush-speed-settings';
 import type { PenReading } from './pen-reading';
 
 const plain: DabStrokeBrush = {
-  size: 20, hardness: 100, opacity: 100, spacing: 10, scatter: 0, angle: 0, isTurnedByStroke: false, fade: 0, taper: 0, dryOut: 0, pooling: 0, streakiness: 0, fineLines: false, sizeJitter: 0, hardnessJitter: 0,
+  size: 20, hardness: 100, opacity: 100, spacing: 10, scatter: 0, angle: 0, isTurnedByStroke: false, fade: 0, taper: 0, dryOut: 0, pooling: 0, streakiness: 0, liftPooling: 0, fineLines: false, sizeJitter: 0, hardnessJitter: 0,
   speed: DEFAULT_BRUSH_SPEED_SETTINGS, pen: brushPenSettings(undefined),
 };
 const press = (pressure: number, altitude = 90, azimuth = 0): PenReading => {
@@ -163,6 +163,20 @@ describe('DabStroke', () => {
     expect(blot.x).toBe(240);
     expect(blot.size).toBeGreaterThan(22);
     expect(blot.opacity).toBeGreaterThan(0.9);
+  });
+
+  it('leaves a bead where it lifts, if it is to', () => {
+    const line: Sample[] = Array.from({ length: 61 }, (_, i): Sample => [i * 4, 0, null, i * 8]);
+    const dabs = draw({ liftPooling: 100 }, line);
+    // As each pixel keeps the strongest dab over it.
+    const at = (x: number): Dab => dabs.filter((d) => Math.abs(d.x - x) < 1.1).sort((a, b) => b.opacity - a.opacity)[0]!;
+    expect(at(0).opacity).toBeCloseTo(0.7);
+    expect(at(120).opacity).toBeCloseTo(0.7);
+    expect(at(238.5).opacity).toBeGreaterThan(0.97);
+    expect(at(238.5).size).toBeGreaterThan(22);
+    expect(at(238 - 20).opacity).toBeCloseTo(0.7);
+    const both = draw({ liftPooling: 50, pooling: 100 }, line);
+    expect([both[0]!.opacity, Math.max(...both.slice(-3).map((d) => d.opacity))]).toEqual([1, expect.closeTo(0.85, 1)]);
   });
 
   it('tapers a mouse in and out, all but a click', () => {

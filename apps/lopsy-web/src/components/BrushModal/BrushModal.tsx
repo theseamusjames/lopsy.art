@@ -403,6 +403,7 @@ export function BrushModal() {
             <Slider label="Dry Look" value={brush.dryLook} min={0} max={100} onChange={(v) => setBrushSetting('dryLook', v)} disabled={brush.dryOut === 0} />
             <Slider label="Streaks" value={brush.streakiness} min={0} max={100} onChange={(v) => setBrushSetting('streakiness', v)} />
             <Slider label="Pooling" value={brush.pooling} min={0} max={100} onChange={(v) => setBrushSetting('pooling', v)} />
+            <Slider label="Pooling at Lift" value={brush.liftPooling} min={0} max={100} onChange={(v) => setBrushSetting('liftPooling', v)} />
             <Slider label="Wet Edges" value={brush.wetEdge} min={0} max={100} onChange={(v) => setBrushSetting('wetEdge', v)} />
           </div>
         );
