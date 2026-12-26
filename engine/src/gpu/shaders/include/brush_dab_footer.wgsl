@@ -63,17 +63,18 @@ fn stillMarks(fragPos: vec2<f32>, paper: f32) -> f32 {
     let look = params.u_dryLook.x;
     let way = params.u_dry.zw;
     let offset = params.u_dabTransform * (fragPos - params.u_center);
-    let along = (params.u_dry.y + dot(offset, way)) / params.u_fullSize * 0.25 * (1.0 + 3.0 * look);
+    let along = (params.u_dry.y + dot(offset, way)) / params.u_fullSize * 0.25 * (1.0 + 4.0 * look);
     let hairs = clamp(params.u_fullSize / 3.2, 5.0, 48.0) * (1.0 + look);
-    let level = mix(-DRY_SOFTNESS - DRY_SIDES, 1.0 + DRY_SOFTNESS, params.u_dry.x);
+    let soft = DRY_SOFTNESS * (1.0 + 3.0 * look);
+    let level = mix(-soft - DRY_SIDES, 1.0 + soft, params.u_dry.x);
     // Three places across a texel, for a track's edge without steps.
     var marks = 0.0;
     for (var i = -1; i <= 1; i++) {
         let across = (dot(offset, vec2<f32>(-way.y, way.x)) + f32(i) * 0.34) / params.u_size;
         let own = latticeNoise(vec2<f32>(across * hairs, 0.0) + params.u_strokePlace * 61.0);
         let faltering = latticeNoise(vec2<f32>(across * hairs, along) + params.u_strokePlace.yx * 83.0);
-        let holds = metHeight(metHeight(own, faltering, 0.35), paper, 0.12 + 0.38 * look) - DRY_SIDES * min(4.0 * across * across, 1.0);
-        marks += smoothstep(level - DRY_SOFTNESS, level + DRY_SOFTNESS, holds);
+        let holds = metHeight(metHeight(own, faltering, 0.35), paper, 0.12 + 0.2 * look) - DRY_SIDES * min(4.0 * across * across, 1.0);
+        marks += smoothstep(level - soft, level + soft, holds);
     }
     let ahead = abs(dot(offset, way));
     let touch = max(mix(0.75, DRY_TOUCH, smoothstep(0.0, 0.15, params.u_dry.x)) * params.u_size, 1.5);
