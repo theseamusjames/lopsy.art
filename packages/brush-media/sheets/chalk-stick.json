@@ -1,0 +1,12 @@
+{
+  "layout": [
+    [380, ["strokes", 1.2, "dark"], ["strokes", 1, "toned"]],
+    [400, ["handwriting", 1.2, "dark"], ["ramp", 1, "dark"], ["sphere", 0.8, "dark"]],
+    [400, ["still-life", 1.1, "dark"], ["wash", 0.9, "dark"], ["hatching", 0.8]]
+  ],
+  "width": 20,
+  "side": 2.4,
+  "colors": ["#3f79b8", "#d2603a"],
+  "onToned": { "colors": ["#f4f1e8", "#f2c14e"] },
+  "sizes": { "handwriting": 0.45, "hatching": 0.5, "still-life": 0.4, "sphere": 0.6, "ramp": 0.8 }
+}
