@@ -90,9 +90,10 @@ function drawStrokes({ strokes, first, side, isMouse }) {
     store.getState().setForegroundColor({ r, g, b, a: 1 });
     // For a brush that a lean does not widen: who wants the side of a pencil
     // takes a larger one, and fainter, as the same graphite over a wider mark is.
+    // With a mouse a person only takes a larger one.
     const wider = stroke.isOnSide && !hasSide ? side : 1;
     store.getState().setBrushSetting('size', Math.max(1, own.size * stroke.size * wider));
-    store.getState().setBrushSetting('opacity', own.opacity / Math.sqrt(wider));
+    store.getState().setBrushSetting('opacity', own.opacity / (isMouse ? 1 : Math.sqrt(wider)));
     const start = 1e7 + (first + i) * 1e4;
     window.__sheetClock.seed(first + i + 1);
     window.__sheetClock.hold(start);
