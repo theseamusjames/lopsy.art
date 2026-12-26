@@ -136,6 +136,15 @@ pub(super) fn keep(engine: &mut EngineInner, layer_id: &str, stroke: TextureHand
     }
 }
 
+/// The layer `layer_id` counts as changed, but has the picture it had when its
+/// content was `before`: a wash on it is as wet as it was.
+pub fn same_content(engine: &mut EngineInner, layer_id: &str, before: u64) {
+    let now = engine.layer_content_gen(layer_id);
+    if let Some(wash) = engine.brush.wet_wash.as_mut().filter(|w| w.layer_id == layer_id && w.left.0 == before) {
+        wash.left.0 = now;
+    }
+}
+
 /// Nothing merges with the last wash any more: let go of what was kept of it.
 pub fn dry(engine: &mut EngineInner) {
     let Some(wash) = engine.brush.wet_wash.take() else { return };

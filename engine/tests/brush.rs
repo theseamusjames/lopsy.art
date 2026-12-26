@@ -279,7 +279,8 @@ fn strokes_of_a_wash_merge_while_it_is_wet_and_glaze_when_it_is_dry() {
         paint::end_stroke(&mut e, LAYER);
         Some((first, layer_pixels(&e)))
     };
-    let nothing = |_: &mut EngineInner| {};
+    // As an editor does before every stroke.
+    let nothing = |e: &mut EngineInner| paint::end_stroke(e, LAYER);
     let Some((first, wet)) = after(7, 4900.0, nothing) else { return };
     let middle = alpha(&first, 100, 45);
     assert!(alpha(&first, 100, 63) > middle * 1.2, "the first has a rim where the second will go");

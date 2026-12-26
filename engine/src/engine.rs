@@ -835,7 +835,9 @@ impl EngineInner {
             layer.width = new_w;
             layer.height = new_h;
         }
+        let content = self.layer_content_gen(layer_id);
         self.mark_layer_dirty(layer_id);
+        crate::document::paint::wash_gpu::same_content(self, layer_id, content);
         Ok(())
     }
 

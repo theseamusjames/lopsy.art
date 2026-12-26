@@ -689,6 +689,7 @@ fn accumulate_eraser_dabs(
 
 pub fn end_stroke(engine: &mut EngineInner, layer_id: &str) {
     coverage::end_stroke(engine, layer_id, CoverageTool::Eraser);
+    let content = engine.layer_content_gen(layer_id);
     let _stroke_opacity = engine.brush.stroke_opacity.remove(layer_id).unwrap_or(1.0);
 
     engine.brush.stroke_use_brush_texture.remove(layer_id);
@@ -696,6 +697,8 @@ pub fn end_stroke(engine: &mut EngineInner, layer_id: &str) {
     let Some(stroke_tex) = engine.brush.stroke_textures.remove(layer_id) else {
         finish::forget(engine, layer_id);
         engine.mark_layer_dirty(layer_id);
+        // There was no stroke to end.
+        wash::same_content(engine, layer_id, content);
         return;
     };
     let shown = shown.unwrap_or(stroke_tex);
