@@ -94,15 +94,15 @@ fn sampleTipWithHardness(tipUV: vec2<f32>) -> f32 {
 // Below this size a fine tip is averaged over each pixel instead of read once.
 const FINE_TIP: f32 = 32.0;
 
-// The places in a pixel it is averaged over: 16, from its middle.
-fn tapPlace(i: i32) -> vec2<f32> {
-    return vec2<f32>(f32(i % 4), f32(i / 4)) * 0.25 - 0.375;
-}
+// A height the paint of a small fine dab is cut by at each place in the pixel,
+// before the mean is taken: the other way about an edge would be sharp again. The
+// paper's height there (less than 0: none), and how hard the dab is pressed.
+var<private> cutBy: vec2<f32> = vec2<f32>(-1.0, 0.0);
 
-fn tipAt(fragPos: vec2<f32>, center: vec2<f32>, jSize: f32, jAngle: f32) -> f32 {
-    let tipUV = computeTipUV(fragPos, center, jSize, jAngle);
-    if (tipUVOutOfBounds(tipUV)) { return 0.0; }
-    return sampleTipWithHardness(tipUV);
+fn cutByHeight(coverage: f32) -> f32 {
+    let softness = params.u_height.y;
+    let level = mix(1.0 + softness, -softness, clamp(coverage * cutBy.y, 0.0, 1.0) * params.u_height.x);
+    return smoothstep(level - softness, level + softness, cutBy.x);
 }
 
 // How much the tip marks at a texel. For a brush with fine lines, and while the
@@ -117,7 +117,12 @@ fn tipCoverage(fragPos: vec2<f32>, center: vec2<f32>, jSize: f32, jAngle: f32) -
     }
     var sum = 0.0;
     for (var i = 0; i < 16; i++) {
-        sum += tipAt(fragPos + tapPlace(i), center, jSize, jAngle);
+        let place = vec2<f32>(f32(i % 4), f32(i / 4)) * 0.25 - 0.375;
+        let tipUV = computeTipUV(fragPos + place, center, jSize, jAngle);
+        var tap = 0.0;
+        if (!tipUVOutOfBounds(tipUV)) { tap = sampleTipWithHardness(tipUV); }
+        if (cutBy.x >= 0.0) { tap = cutByHeight(tap); }
+        sum += tap;
     }
     return min(sum / 16.0 / clamp(jSize, 0.25, 1.0), 1.0);
 }
@@ -149,8 +154,9 @@ const NEAREST_PIXEL_OFFSET: f32 = 0.71;
 fn circleStamp(fragPos: vec2<f32>, center: vec2<f32>, radius: f32) -> f32 {
     let dist = length(fragPos - center);
     let fine = 1.0 - smoothstep(FINE_FROM, FINE_TO, radius);
-    if (params.u_isFine == 0 || fine <= 0.0) { return hardStamp(dist, radius); }
+    if (params.u_isFine == 0 || (fine <= 0.0 && cutBy.x < 0.0)) { return hardStamp(dist, radius); }
     let covered = min(dist + 0.5, radius) - max(dist - 0.5, -radius);
+    if (cutBy.x >= 0.0) { return mix(cutByHeight(max(hardStamp(dist, radius), 0.0)), max(covered, 0.0) * cutByHeight(1.0), fine); }
     let stamp = mix(max(hardStamp(dist, radius), 0.0), max(covered, 0.0), fine);
     return select(stamp, -1.0, stamp <= 0.0);
 }
