@@ -1,15 +1,16 @@
-import { clamp, drawn, grain, noise, smoothstep } from '../../picture.mjs';
+import { clamp, drawn, fractal, grain, noise, smoothstep } from '../../picture.mjs';
 
-/** A worn stick of chalk: a chipped round face with crumbs at its rim. */
+/** A stick of chalk worn flat: a blunt, crumbling edge. It turns with the stroke: its right side leads. */
 export default function chalkStub() {
   const side = 128;
+  const [across, along, round] = [0.8, 0.4, 0.18];
   const values = drawn(side, side, (px, py) => {
     const [x, y] = [px * 2 - 1, py * 2 - 1];
     const turn = Math.atan2(y, x) / (2 * Math.PI) + 0.5;
-    const reach = Math.hypot(x, y) / (0.84 + 0.2 * (noise(turn, 0.5, 9, 1, 84) - 0.5) + 0.12 * (noise(turn, 0.5, 31, 1, 85) - 0.5));
-    const crumbs = smoothstep(0.42, 0.62, grain(px, py, 23, 23, 86));
-    const body = 1 - smoothstep(0.62, 1.05, reach);
-    return clamp(body * (0.45 + 0.55 * crumbs) + (1 - smoothstep(0.3, 0.8, reach)) * 0.4);
+    const [dx, dy] = [Math.abs(x) - along + round, Math.abs(y) - across + round];
+    const outside = Math.hypot(Math.max(dx, 0), Math.max(dy, 0)) + Math.min(Math.max(dx, dy), 0) - round;
+    const chips = 0.24 * (noise(turn, 0.5, 11, 1, 84) - 0.5) + 0.12 * (grain(px, py, 17, 17, 85) - 0.5) * 2;
+    return clamp((1 - smoothstep(-0.34, 0.085, outside + chips)) * (0.6 + 0.55 * fractal(px, py, 11, 3, 86, 0.7)));
   });
   return { width: side, values };
 }
