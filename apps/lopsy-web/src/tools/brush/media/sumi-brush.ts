@@ -11,6 +11,7 @@ const sumiBrush: MediaBrush = {
   scatter: 0,
   angle: 0,
   opacity: 100,
+  isTurnedByStroke: true,
   sizeJitter: 12,
   speedSize: 30,
   speedSensitivity: 'low',
