@@ -1,9 +1,7 @@
-import { smoothstep } from '../../picture.mjs';
 import { tooth } from '../../tooth.mjs';
 
-/** Rough charcoal paper: dust in crumbs on its hills, a haze of it in the pits, and thinner patches. */
+/** Laid paper: close ribs across the sheet, and dust that lies thicker in some places. */
 export default function charcoalDust() {
   const side = 384;
-  const hills = tooth(side, [[0.65, 1], [1.2, 1], [2.4, 0.35], [8, 0.2]], 61);
-  return { width: side, values: hills.map((v) => 0.12 + 0.88 * smoothstep(0.14, 0.98, v)) };
+  return { width: side, values: tooth(side, [[0.9, 1], [1.5, 0.5], [16, 0.3]], 61, (x, y) => 0.75 * Math.sin(y * 64 * 2 * Math.PI)) };
 }
