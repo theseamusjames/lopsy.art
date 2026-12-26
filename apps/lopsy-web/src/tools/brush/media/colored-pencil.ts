@@ -12,7 +12,7 @@ const coloredPencil: MediaBrush = {
   angle: 0,
   isSmooth: true,
   fineLines: true,
-  opacity: 88,
+  opacity: 82,
   sizeJitter: 15,
   angleJitter: 100,
   speedSize: 10,
