@@ -29,8 +29,9 @@ function blurred(values, side, reach, across) {
  * Heights from 0 to 1, spread evenly: a share `h` of the paper lies below `h`,
  * so a recipe says outright how much of it stays bare. `sizes` are pairs of a
  * hill's reach in texels and its weight; a reach may be `[along x, along y]`.
+ * `relief(x, y)`, of shares of the tile, is added to them: ribs, pebbles.
  */
-export function tooth(side, sizes, seed) {
+export function tooth(side, sizes, seed, relief = () => 0) {
   const random = randomFrom(seed);
   const sum = new Float64Array(side * side);
   for (const [reach, weight] of sizes) {
@@ -40,8 +41,31 @@ export function tooth(side, sizes, seed) {
     const spread = Math.sqrt(hills.reduce((s, v) => s + v * v, 0) / hills.length);
     for (let i = 0; i < sum.length; i++) sum[i] += (weight * hills[i]) / spread;
   }
+  for (let i = 0; i < sum.length; i++) sum[i] += relief(((i % side) + 0.5) / side, (Math.floor(i / side) + 0.5) / side);
   const order = Array.from(sum.keys()).sort((a, b) => sum[a] - sum[b]);
   const heights = new Float64Array(sum.length);
   order.forEach((at, place) => { heights[at] = place / (order.length - 1); });
   return heights;
+}
+
+/**
+ * A board of small pebbles, `count` to a side: high in the middle of each, low
+ * in the cracks between. From -1 to about 1; for `tooth`'s relief.
+ */
+export function pebbles(count, seed) {
+  const random = randomFrom(seed);
+  const middles = Array.from({ length: count * count }, () => [random(), random()]);
+  return (x, y) => {
+    const [cx, cy] = [Math.floor(x * count), Math.floor(y * count)];
+    let [near, next] = [9, 9];
+    for (let j = -2; j <= 2; j++) {
+      for (let i = -2; i <= 2; i++) {
+        const [px, py] = middles[((cy + j + count) % count) * count + ((cx + i + count) % count)];
+        const way = Math.hypot(cx + i + px - x * count, cy + j + py - y * count);
+        if (way < near) [near, next] = [way, near];
+        else if (way < next) next = way;
+      }
+    }
+    return Math.min(1, (next - near) * 2.2) * 2 - 1;
+  };
 }
