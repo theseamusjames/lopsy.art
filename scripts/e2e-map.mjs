@@ -238,6 +238,11 @@ export const rules = [
     photonamous: ['grade-alpha.spec.ts', 'lopsy-oversize.spec.ts', 'edit-in-app.spec.ts'],
   },
   {
+    name: 'Brush media',
+    paths: ['packages/brush-media/**'],
+    lopsy: ['brush-system.spec.ts'],
+  },
+  {
     name: '@lopsy/tracking',
     paths: ['packages/tracking/**'],
     lopsy: ['file-error-tracking.spec.ts'],
