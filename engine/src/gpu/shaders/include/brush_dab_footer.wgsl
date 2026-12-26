@@ -53,7 +53,9 @@ const DRY_TOUCH: f32 = 0.06;
 // hair does is laid out by the stroke and the brush's own size, not the dab's,
 // or dabs over each other would fill each other's gaps. For the same reason a dry
 // hair marks only where it touches, in a strip across the tip: in a turn, or where
-// the stroke narrows, the hairs of the dabs before and after lie elsewhere.
+// the stroke narrows, the hairs of the dabs before and after lie elsewhere. Where
+// the brush lifts (`u_lifts`) the front of the tip has touched as well, and each
+// hair's track ends where the hair does, not all of them on one line.
 //
 // `u_dryLook.x` is how the last of it looks: at 0 ink, whose tracks stay whole
 // and as strong; at 1 thick paint, dragged into fine scratches that the paper
@@ -76,9 +78,10 @@ fn stillMarks(fragPos: vec2<f32>, paper: f32) -> f32 {
         let holds = metHeight(metHeight(own, faltering, 0.35), paper, 0.12 + 0.2 * look) - DRY_SIDES * min(4.0 * across * across, 1.0);
         marks += smoothstep(level - soft, level + soft, holds);
     }
-    let ahead = abs(dot(offset, way));
+    let ahead = dot(offset, way);
+    let beyond = select(abs(ahead), -ahead, params.u_lifts > 0.0);
     let touch = max(mix(0.75, DRY_TOUCH, smoothstep(0.0, 0.15, params.u_dry.x)) * params.u_size, 1.5);
-    return marks / 3.0 * (1.0 - 0.6 * look * params.u_dry.x) * (1.0 - smoothstep(touch - 1.0, touch, ahead));
+    return marks / 3.0 * (1.0 - 0.6 * look * params.u_dry.x) * (1.0 - smoothstep(touch - 1.0, touch, beyond));
 }
 
 // How much paint each hair of the brush carries, 0 to 1: bands of a few hairs

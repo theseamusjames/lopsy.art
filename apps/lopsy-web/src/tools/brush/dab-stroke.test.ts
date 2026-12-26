@@ -215,6 +215,13 @@ describe('DabStroke', () => {
     expect(draw(brush, [[0, 0, press(1)], [100, 0, press(1)]])[0]!.size).toBe(10);
   });
 
+  it('says where a brush that runs dry lifts, and only then', () => {
+    const line: Sample[] = [[0, 0, null], [100, 0, null], [400, 0, null]];
+    const dry = draw({ dryOut: 15 }, line);
+    expect(dry.filter((d) => d.lifts > 0)).toEqual([{ ...dry[dry.length - 2]!, lifts: 1 }]);
+    expect(draw({ dryOut: 400 }, line).some((d) => d.lifts > 0)).toBe(false);
+  });
+
   it('has a mouse press as the brush says, harder when slow and lighter when flicked', () => {
     const pen = brushPenSettings({ lightestOpacity: 0, curve: 100, mousePressure: 40, mouseSpeed: 50 });
     const at = (speed: number): Dab[] => draw({ pen }, Array.from({ length: 101 }, (_, i): Sample => [i * 8 * speed, 0, null, i * 8]));

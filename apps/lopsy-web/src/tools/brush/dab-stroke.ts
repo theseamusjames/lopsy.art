@@ -51,6 +51,8 @@ export interface Dab {
   readonly fullSize: number;
   /** Of thick paint: how much of a lip is left here, 0 to 1, or how sharply it turns here, 0 to -1. */
   readonly lip: number;
+  /** 1 where the brush lifts, else 0: a dry one's tracks end there in the shape of its tip. */
+  readonly lifts: number;
 }
 
 /** The brush as its settings have it: percent, degrees and pixels. */
@@ -255,6 +257,7 @@ export class DabStroke {
   private recent: Array<{ dab: Dab; gathered: number }> = [];
   private sinceDab = 0;
   private travelled = 0;
+  private lastDab: Dab | null = null;
   private lastDabSize = 0;
   /** What the pen alone made of the last dab's size. */
   private lastPressed = 0;
@@ -356,6 +359,8 @@ export class DabStroke {
     this.letGo(dabs, true);
     if (newest) this.liftOff(newest, dabs);
     this.leaveBead(dabs);
+    const last = dabs[dabs.length - 1] ?? this.lastDab;
+    if (last && last.dryness > 0) dabs.push({ ...last, lifts: 1 });
     return dabs;
   }
 
@@ -663,8 +668,10 @@ export class DabStroke {
       heading,
       fullSize: brush.size,
       lip: -this.turnBy(heading, gone),
+      lifts: 0,
     };
     dabs.push(dab);
+    this.lastDab = dab;
     if (brush.liftPooling > 0 || brush.body > 0) {
       this.recent.push({ dab, gathered });
       while (this.travelled - this.recent[0]!.dab.travelled > brush.size * BEAD_LOOKS_BACK) this.recent.shift();
