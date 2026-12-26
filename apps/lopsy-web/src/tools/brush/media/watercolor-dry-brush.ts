@@ -19,7 +19,7 @@ const watercolorDryBrush: MediaBrush = {
     lightestSize: 40, lightestOpacity: 45,
     mousePressure: 66, mouseSpeed: 40, mouseTaper: 40,
   },
-  texture: { picture: 'paper-rough', blendMode: 'height', fill: 86, softness: 28, buildUp: 30, scale: 120, isPaper: true },
+  texture: { picture: 'paper-rough', blendMode: 'height', fill: 86, softness: 34, buildUp: 30, scale: 120, isPaper: true },
 };
 
 export default watercolorDryBrush;
