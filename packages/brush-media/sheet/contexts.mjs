@@ -318,6 +318,213 @@ function passes(hand, { x, y, w, h }, mark) {
   }
 }
 
+/** Down from nothing and back to nothing: `peak` is where along the stroke it is heaviest. */
+const swell = (pressure, peak = 0.5, sharpness = 1.4) => (u) => {
+  const t = u < peak ? u / peak : (1 - u) / (1 - peak);
+  return pressure * Math.sin((Math.PI / 2) * clamp(t)) ** sharpness;
+};
+
+/** Hold the pen still for `time` milliseconds at the end of the last stroke. */
+function rest(hand, time) {
+  const { points } = hand.strokes[hand.strokes.length - 1];
+  const [x, y, from, , altitude, azimuth] = points[points.length - 1];
+  const pressure = points[Math.max(0, points.length - 14)][3];
+  for (let t = 8; t <= time; t += 8) points.push([x + hand.stray(0.25), y + hand.stray(0.25), from + t, pressure, altitude, azimuth]);
+}
+
+/** The same press at five speeds, and lines that are slow, or that end in a rest. */
+function speedsAndRests(hand, { x, y, w, h }, mark) {
+  const rows = 5;
+  const pitch = h / rows;
+  const half = w * 0.52;
+  const wave = (from, to, base, lift) => curve([[from, base + lift * 0.4], [from + (to - from) * 0.32, base - lift], [from + (to - from) * 0.68, base + lift], [to, base - lift * 0.4]]);
+  const lift = Math.min(8, pitch * 0.13);
+  // Slow at the top.
+  [70, 250, 800, 2400, 6000].forEach((speed, i) => {
+    hand.draw(wave(x + 18, x + half, y + pitch * (i + 0.5), lift), { pressure: 0.6, speed, wobble: i === 0 ? 1.5 : 0.7 });
+  });
+  const left = x + half + Math.max(28, mark.width * 0.8);
+  const right = x + w - 18 - mark.width / 2;
+  // Resting longer and longer at the end.
+  [0, 250, 700, 1500].forEach((time, i) => {
+    hand.draw(wave(left, right, y + pitch * (i + 0.5), lift * 0.6), { pressure: (u) => 0.6 * Math.min(1, 0.4 + u * 6), speed: 420 });
+    if (time > 0) rest(hand, time);
+  });
+  // Put down and held, not moved.
+  const count = Math.max(2, Math.min(6, Math.floor((right - left) / Math.max(24, mark.width * 1.3))));
+  for (let i = 0; i < count; i++) {
+    hand.line([left + ((right - left) * (i + 0.3)) / count, y + pitch * 4.5], [left + ((right - left) * (i + 0.3)) / count + 1.5, y + pitch * 4.5 + 1], { pressure: () => 0.25 + (0.6 * i) / count, speed: 60, wobble: 0 });
+    rest(hand, 100 + i * 200);
+  }
+}
+
+/** The tool chosen small, as it comes, and large: a loop, a line and a few flicks of each. */
+function sizes(hand, { x, y, w, h }, mark) {
+  const chosen = [0.45, 1, 2.2];
+  const parts = [0.2, 0.3, 0.5];
+  let top = y;
+  chosen.forEach((size, i) => {
+    const tall = h * parts[i];
+    const middle = top + tall / 2;
+    const wide = mark.width * size;
+    const loop = Math.min(tall * 0.34, Math.max(8, tall / 2 - wide * 0.6));
+    const across = w * 0.44;
+    hand.draw(curve([[x + 16 + wide / 2, middle + loop * 0.4], [x + across * 0.3, middle - loop], [x + across * 0.52, middle], [x + across * 0.36, middle + loop], [x + across * 0.3, middle], [x + across * 0.6, middle - loop * 0.8], [x + across, middle + loop * 0.4]]), { pressure: swell(0.85, 0.55, 0.8), speed: 600, size });
+    hand.line([x + w * 0.5, middle + loop * 0.2], [x + w * 0.76, middle - loop * 0.2], { pressure: 0.6, speed: 620, size });
+    const count = Math.max(2, Math.min(7, Math.floor((w * 0.19) / Math.max(9, wide * 0.9))));
+    for (let k = 0; k < count; k++) {
+      const fx = x + w * 0.8 + (w * 0.17 * (k + 0.3)) / count;
+      hand.draw(curve([[fx, middle + loop * 0.8], [fx + loop * 0.15, middle], [fx + loop * 0.5, middle - loop]]), { pressure: flick(0.85), speed: 1300, size });
+    }
+    top += tall;
+  });
+}
+
+/** Copperplate drill: hairlines up and shades down, the pressure changing many times in a stroke. */
+function copperplate(hand, { x, y, w, h }) {
+  const slant = 0.62;
+  const tall = h * 0.25;
+  const at = (left, base) => ([px, py]) => [left + (px + py * slant) * tall, base - py * tall];
+  /** Pressed where it goes down; hardly at all where it goes up. */
+  const write = (points, options = {}) => {
+    const smooth = curve(points, 1.5);
+    const down = smooth.map((p, i) => {
+      const [a, b] = [smooth[Math.max(0, i - 4)], smooth[Math.min(smooth.length - 1, i + 4)]];
+      const fall = (b[1] - a[1]) / (Math.hypot(b[0] - a[0], b[1] - a[1]) || 1);
+      return 0.05 + 0.92 * clamp((fall - 0.25) / 0.5) ** 1.3;
+    });
+    hand.draw(smooth, { speed: 380, wobble: 0.4, pressure: (u) => down[Math.round(u * (down.length - 1))] * Math.min(1, u * 40 + 0.3) * Math.min(1, (1 - u) * 40), ...options });
+  };
+  // Over and under turns, joined.
+  const turns = [];
+  const many = Math.floor((w - 60) / (tall * 0.62)) - 1;
+  for (let i = 0; i < many; i++) {
+    const px = i * 0.62;
+    turns.push([px, 0.12], [px + 0.1, 0.8], [px + 0.24, 0.98], [px + 0.32, 0.8], [px + 0.31, 0.2], [px + 0.42, 0]);
+  }
+  write(turns.map(at(x + 18, y + h * 0.29)));
+  // Ascending loops.
+  const loops = [];
+  const count = Math.floor((w * 0.56) / (tall * 0.56));
+  for (let i = 0; i < count; i++) {
+    const px = i * 0.56;
+    loops.push([px, 0.06], [px + 0.16, 0.8], [px + 0.2, 1.42], [px + 0.06, 1.5], [px + 0.01, 1.1], [px + 0.06, 0.2], [px + 0.2, 0]);
+  }
+  write(loops.map(at(x + 18, y + h * 0.72)));
+  // Ovals, shaded on the left alone, and a capital's stem.
+  for (let i = 0; i < 3; i++) {
+    const oval = Array.from({ length: 15 }, (_, k) => {
+      const turn = 0.9 + (k / 13) * 2 * Math.PI;
+      return [i * 0.95 + 0.4 + Math.cos(turn) * 0.34, 0.55 + Math.sin(turn) * 0.54];
+    });
+    write(oval.map(at(x + w * 0.6, y + h * 0.7)));
+  }
+  // Single shades: opened at once, shut at once.
+  const row = Math.floor((w - 50) / (tall * 0.34));
+  for (let i = 0; i < row; i++) {
+    const left = x + 14 + i * tall * 0.34;
+    hand.draw(curve([[left + tall * 0.42, y + h * 0.78], [left + tall * 0.2, y + h * 0.88], [left, y + h * 0.97]]), {
+      pressure: i % 3 === 2 ? () => 0.06 : i % 3 === 1 ? swell(0.95, 0.35, 1.2) : (u) => (u > 0.06 && u < 0.72 ? 0.2 + 0.75 * (i / row) : 0.05), speed: 360, wobble: 0.3,
+    });
+  }
+}
+
+/** What an edged pen is for: upright letters of single strokes, zigzags, and a circle in two. */
+function edgedPen(hand, { x, y, w, h }, mark) {
+  const nib = mark.width;
+  // All of the word has to fit.
+  const tall = Math.min(h * 0.33, nib * 4.6, (w - 40 - nib) / 9.2);
+  const wide = tall * 0.52;
+  const stroke = (points, options = {}) => hand.draw(curve(points, 1.5), { pressure: () => 0.6, speed: 380, wobble: 0.35, ...options });
+  const minim = (left, base, isJoined) => {
+    // A small lozenge at the head, a straight stem, a lozenge at the foot.
+    stroke([[left - nib * 0.22, base - tall - nib * 0.12], [left + nib * 0.06, base - tall + nib * 0.18]]);
+    stroke([[left, base - tall + nib * 0.1], [left, base - nib * 0.3], [left, base - nib * 0.3], [left + nib * 0.36, base]]);
+    if (isJoined) stroke([[left + nib * 0.2, base - tall + nib * 0.5], [left + wide * 0.62, base - tall - nib * 0.05], [left + wide - nib * 0.05, base - tall + nib * 0.24]]);
+  };
+  const base = y + tall + nib * 1.3;
+  let left = x + 20 + nib * 0.5;
+  // "minimum": three, one, two, one, three, two, three.
+  for (const [stems, isArched] of [[3, true], [1, false], [2, true], [1, false], [3, true], [-2, false], [3, true]]) {
+    const count = Math.abs(stems);
+    for (let i = 0; i < count; i++) {
+      minim(left, base, isArched && i < count - 1);
+      // A u is joined at its foot.
+      if (stems < 0 && i === 0) stroke([[left + nib * 0.2, base - nib * 0.2], [left + wide * 0.6, base - nib * 0.15], [left + wide - nib * 0.05, base - nib * 0.75]]);
+      if (stems === 1) stroke([[left - nib * 0.1, base - tall - nib * 1.15], [left + nib * 0.24, base - tall - nib * 0.85]]);
+      left += wide;
+    }
+    left += wide * 0.32;
+  }
+  // Zigzags without lifting: thin up, thick down.
+  const [top, bottom] = [y + h * 0.58, y + h * 0.92];
+  const zigzag = [];
+  const teeth = Math.max(4, Math.floor((w * 0.42) / (nib * 1.9)));
+  for (let i = 0; i <= teeth * 2; i++) {
+    const corner = [x + 20 + nib / 2 + (i * w * 0.42) / (teeth * 2), i % 2 === 0 ? bottom : top];
+    zigzag.push(corner, corner);
+  }
+  stroke(zigzag, { speed: 480 });
+  // An O in two halves, and one in a single turn.
+  const r = (bottom - top) / 2;
+  const ring = (cx, from, to) => Array.from({ length: 20 }, (_, i) => {
+    const turn = from + ((to - from) * i) / 19;
+    return [cx + Math.cos(turn) * r, top + r + Math.sin(turn) * r];
+  });
+  const first = x + w * 0.5 + r + nib * 0.6;
+  stroke(ring(first, -Math.PI * 0.75, -Math.PI * 1.76));
+  stroke(ring(first, -Math.PI * 0.75, Math.PI * 0.26));
+  stroke(ring(first + r * 2 + nib * 1.4, -0.6, Math.PI * 2 - 0.5));
+  // Across, down and both slopes.
+  const right = first + r * 3 + nib * 2.4;
+  const room = x + w - 16 - nib / 2 - right;
+  if (room > nib * 1.2) {
+    stroke([[right, top], [right + room, top]]);
+    stroke([[right + room / 2, top + nib * 0.6], [right + room / 2, bottom - r * 0.9]]);
+    stroke([[right, bottom - r * 0.7], [right + room, bottom]]);
+    stroke([[right, bottom], [right + room, bottom - r * 0.7]]);
+  }
+}
+
+/** What a soft brush is for: pressed and lifted leaves, a stalk with joints, and strokes with its side. */
+function leaves(hand, { x, y, w, h }, mark) {
+  const leaf = ([fx, fy], turn, length, pressure, options = {}) => {
+    const bend = hand.stray(0.12) + 0.1;
+    const to = (share, aside) => [fx + (Math.cos(turn) * share - Math.sin(turn) * aside) * length, fy + (Math.sin(turn) * share + Math.cos(turn) * aside) * length];
+    hand.draw(curve([to(0, 0), to(0.35, bend * 0.6), to(0.7, bend * 0.7), to(1, 0)]), { pressure: swell(pressure, 0.36, 1.1), speed: 700, wobble: 0.8, ...options });
+  };
+  // A stalk: each length set down, drawn, and stopped.
+  const foot = x + w * 0.16;
+  const joints = 4;
+  const piece = (h * 0.92) / joints;
+  for (let i = 0; i < joints; i++) {
+    const low = y + h * 0.97 - i * piece;
+    hand.draw(curve([[foot + i * 5, low], [foot + 3 + i * 5, low - piece * 0.5], [foot + 5 + i * 5, low - piece * 0.88]]), { pressure: (u) => 0.4 + 0.3 * Math.abs(2 * u - 1) ** 3, speed: 900, wobble: 0.8 });
+  }
+  const long = Math.min(h * 0.5, w * 0.24);
+  for (const [joint, turn, share, pressure] of [[3.7, 0.5, 1, 0.8], [3.7, 1.05, 0.9, 0.95], [3.7, 0.05, 0.8, 0.6], [2.8, 0.35, 0.9, 0.9], [2.8, 0.95, 0.8, 0.7], [1.8, 0.2, 0.9, 0.85]]) {
+    leaf([foot + joint * 5 + 6, y + h * 0.97 - joint * piece * 0.98], turn, long * share, pressure);
+  }
+  // Press, lift, press, lift, in one.
+  const beads = curve([[x + w * 0.46, y + h * 0.2], [x + w * 0.6, y + h * 0.13], [x + w * 0.76, y + h * 0.22], [x + w * 0.96, y + h * 0.14]]);
+  hand.draw(beads, { pressure: (u) => 0.03 + 0.9 * Math.abs(Math.sin(u * Math.PI * 4)) ** 1.5 * (1 - u * 0.3), speed: 480, wobble: 0.6 });
+  // Its side, dragged fast; then a hook that ends in a hair.
+  const wide = Math.max(mark.side, mark.width);
+  hand.draw(curve([[x + w * 0.48 + wide * 0.3, y + h * 0.45], [x + w * 0.7, y + h * 0.42], [x + w * 0.95 - wide * 0.2, y + h * 0.46]]), { pressure: steady(0.75, 0.06, 0.12), speed: 2600, isOnSide: true });
+  hand.draw(curve([[x + w * 0.47 + wide * 0.3, y + h * 0.72], [x + w * 0.62, y + h * 0.7], [x + w * 0.74, y + h * 0.72]]), { pressure: steady(0.45, 0.06, 0.2), speed: 1500, isOnSide: true });
+  hand.draw(curve([[x + w * 0.84, y + h * 0.6], [x + w * 0.94, y + h * 0.7], [x + w * 0.9, y + h * 0.9], [x + w * 0.7, y + h * 0.95], [x + w * 0.46, y + h * 0.88]]), { pressure: swell(0.85, 0.3, 1), speed: 900 });
+}
+
+/** One area filled without lifting, and the same colour again over half of it. */
+function area(hand, { x, y, w, h }, mark) {
+  const half = mark.width / 2;
+  const within = (b) => (px, py) => px > b.x + half && px < b.x + b.w - half && py > b.y + half * 0.8 && py < b.y + b.h - half * 0.8;
+  const all = { x: x + 14, y: y + 10, w: w - 28, h: h - 20 };
+  flood(hand, all, within(all), mark, { pressure: 0.65, speed: 900 });
+  const again = { x: x + w * 0.42, y: y + h * 0.3, w: w * 0.5, h: h * 0.56 };
+  flood(hand, again, within(again), mark, { pressure: 0.65, speed: 900, angle: -0.04 });
+}
+
 export const CONTEXTS = {
   strokes: { label: 'single strokes', draw: strokesLadder },
   hatching: { label: 'hatching and cross hatching', draw: hatching },
@@ -328,4 +535,10 @@ export const CONTEXTS = {
   painted: { label: 'still life painted', draw: stillLifePainted },
   wash: { label: 'filled block and second color', draw: wash },
   passes: { label: 'one to four passes', draw: passes },
+  speeds: { label: 'slow to fast, then rests', draw: speedsAndRests },
+  sizes: { label: 'small, normal and large', draw: sizes },
+  copperplate: { label: 'copperplate drill', draw: copperplate },
+  'edged-pen': { label: 'edged pen', draw: edgedPen },
+  leaves: { label: 'press and lift, and the side', draw: leaves },
+  area: { label: 'one area, and the same color over it', draw: area },
 };
