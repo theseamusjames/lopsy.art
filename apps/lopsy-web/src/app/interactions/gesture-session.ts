@@ -10,7 +10,7 @@ import {
 import { flushLayerSync, resetTrackedState, syncDocumentSize, syncSelection } from '../../engine-wasm/engine-sync';
 import { smoothStroke, HOLD_TIMEOUT_MS } from '../../tools/smooth-line/smooth-line';
 import { brushDabBatchSymmetric } from './symmetric-dabs';
-import { drawDabs } from './dab-stroke-drawing';
+import { drawDabs, finishDabStroke, symmetryOf } from './dab-stroke-drawing';
 import { readPen } from '../../tools/brush/pen-reading';
 import type { PenFields } from '../../tools/brush/pen-reading';
 import { isSymmetryOn } from '../../tools/symmetry';
@@ -564,15 +564,7 @@ export function gestureMove(e: ToolEvent, env: GestureEnvironment): void {
         arr[i * 2] = result.sampledPoints[i]!.x;
         arr[i * 2 + 1] = result.sampledPoints[i]!.y;
       }
-      const { symmetryHorizontal, symmetryVertical, symmetryRadialSegments } = useToolSettingsStore.getState();
-      const hasCenter = Boolean(symmetryCenter);
-      const sym = {
-        horizontal: hasCenter && symmetryHorizontal,
-        vertical: hasCenter && symmetryVertical,
-        centerX: symmetryCenter?.x ?? 0,
-        centerY: symmetryCenter?.y ?? 0,
-        radialSegments: hasCenter ? symmetryRadialSegments : 0,
-      };
+      const sym = symmetryOf(symmetryCenter);
       if (dabStroke) {
         drawDabs(eng, layerId, dabStroke.redrawnAlong(result.sampledPoints), color, sym);
       } else {
@@ -686,6 +678,7 @@ export function gestureUp(e: ToolEvent, env: GestureEnvironment): void {
   if (PAINT_TOOLS.has(state.tool) && state.layerId && !state.maskMode) {
     const engine = getEngine();
     if (engine && gestureUsedGpuStroke(state.gesture)) {
+      finishDabStroke(engine, state);
       endStroke(engine, state.layerId);
       clearJsPixelData(state.layerId);
       useEditorStore.getState().notifyRender();
