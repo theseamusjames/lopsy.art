@@ -1,5 +1,5 @@
 import { test, expect, type Page } from './fixtures';
-import { waitForStore, createDocument, docToScreen, addLayer, setActiveLayer, setForegroundColor, selectTool, skipOnWgpu } from './helpers';
+import { waitForStore, createDocument, docToScreen, addLayer, setActiveLayer, setForegroundColor, selectTool, skipOnWgpu, settled } from './helpers';
 
 skipOnWgpu(test, 'counts readPixels on the WebGL context');
 
@@ -89,7 +89,10 @@ test('#1018: a scale drag past the canvas does no per-move thumbnail readback', 
   await selectTool(page, 'fill');
   const inside = await docToScreen(page, 1024, 1024);
   await page.mouse.click(inside.x, inside.y);
-  await page.waitForTimeout(300);
+  // The fill's own thumbnail refresh must have landed before the drag is
+  // counted: on a loaded host it can still be queued after a fixed sleep.
+  await expect.poll(async () => (await thumbnailPixel(page, layerId, 0.5, 0.5))[0] ?? 0).toBeGreaterThan(200);
+  await settled(page);
 
   // Move tool on the selection shows the transform box; grab its
   // bottom-right handle and drag it out past the canvas in 30 steps, pausing
@@ -103,6 +106,7 @@ test('#1018: a scale drag past the canvas does no per-move thumbnail readback', 
   await page.mouse.move(start.x, start.y);
   await page.mouse.down();
   await page.waitForTimeout(300);
+  await settled(page);
   await setCounting(page, true);
   const steps = 30;
   for (let i = 1; i <= steps; i++) {
@@ -141,18 +145,24 @@ test('#1018: a scale drag past the canvas does no per-move thumbnail readback', 
 
   await page.keyboard.press('Enter');
   await page.keyboard.press('Control+d');
-  await page.waitForTimeout(1500);
+
+  // The layer now spans the canvas plus the part scaled past it. Its
+  // thumbnail shows its content (#2028): the scaled square fills it, corner
+  // to corner, rather than sitting in the bottom-right of the texture. The
+  // refresh's reads answer later, and on SwiftShader they can be out for
+  // well over ten seconds after the commit (longer on a loaded host): until
+  // they land the panel still shows the pre-drag thumbnail, which a fixed
+  // sleep then read instead.
+  await settled(page, 60_000);
+  await expect.poll(async () => {
+    const corner = await thumbnailPixel(page, layerId, 0.1, 0.1);
+    return Math.min(corner[0] ?? 0, corner[3] ?? 0);
+  }, { timeout: 15_000 }).toBeGreaterThan(200);
   const readsAfterCommit = await setCounting(page, false);
   // Pointer-up and the commit refresh the thumbnail.
   expect(readsAfterCommit).toBeGreaterThanOrEqual(1);
   await page.screenshot({ path: 'e2e/screenshots/transform-drag-thumbnail-1018.png' });
 
-  // The layer now spans the canvas plus the part scaled past it. Its
-  // thumbnail shows its content (#2028): the scaled square fills it, corner
-  // to corner, rather than sitting in the bottom-right of the texture.
-  const corner = await thumbnailPixel(page, layerId, 0.1, 0.1);
-  expect(corner[0]).toBeGreaterThan(200);
-  expect(corner[3]).toBeGreaterThan(200);
   const middle = await thumbnailPixel(page, layerId, 0.55, 0.55);
   expect(middle[0]).toBeGreaterThan(200);
   expect(middle[1]).toBeLessThan(60);
