@@ -19,7 +19,7 @@ const brushPen: MediaBrush = {
   speedSize: 30,
   speedSensitivity: 'low',
   dryOut: 34,
-  pen: { lightestSize: 35, lightestOpacity: 62, curve: 115, isPointed: true, mousePressure: 45, mouseSpeed: 70, mouseTaper: 100, mouseTaperLength: 130 },
+  pen: { lightestSize: 35, lightestOpacity: 62, curve: 115, isPointed: true, mousePressure: 45, mouseSpeed: 70, mouseTaper: 50, mouseTaperLength: 90 },
   // The tip is a height, and the texture even: how far the pen is pressed is how much of it marks.
   texture: { picture: 'ink-even', blendMode: 'height', fill: 100, softness: 4, scale: 100 },
 };
