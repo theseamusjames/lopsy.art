@@ -1,7 +1,12 @@
 {
-  "layout": "fine",
+  "layout": [
+    [325, ["strokes", 1], ["handwriting", 1]],
+    [305, ["hatching", 1], ["ramp", 1.1], ["sphere", 0.7]],
+    [285, ["side-strokes", 1], ["layers", 1], ["tip", 1]],
+    [290, ["still-life", 1.1], ["wash", 0.8], ["sphere", 0.7, "toned"]]
+  ],
   "width": 11,
   "side": 3,
-  "colors": ["#1f1f22", "#1f1f22"],
-  "sizes": { "handwriting": 0.7, "hatching": 0.7, "still-life": 0.7 }
+  "colors": ["#2c2d32", "#2c2d32"],
+  "sizes": {"handwriting": 0.7, "hatching": 0.7, "still-life": 0.6, "sphere": 0.8}
 }
