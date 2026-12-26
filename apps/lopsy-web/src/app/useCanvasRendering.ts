@@ -21,6 +21,7 @@ import {
   syncMaskEditMode,
   syncBrushTip,
   syncBrushTexture,
+  syncBrushPaper,
   syncStampSourcePreview,
   syncTextLayers,
   syncPathTextLayers,
@@ -263,6 +264,8 @@ function renderFrameGpu(
   syncBrushTip(engine, toolState.activeBrushTip, -toolState.settings.brush.angle * Math.PI / 180, toolState.settings.brush.hardness);
   syncBrushTexture(engine, toolState.settings.brushTexture.data, toolState.settings.brushTexture.scale, toolState.settings.brushTexture.blendMode);
   const activeTool = uiState.activeTool;
+  // The texture is every dab's, Spray's too; wet edges are the Brush's alone.
+  syncBrushPaper(engine, toolState.settings.brushTexture.isPaper, activeTool === 'brush' ? toolState.settings.brush.wetEdge : 0);
   syncStampSourcePreview(engine, stampPreviewDisc({
     isStampTool: activeTool === 'stamp' || activeTool === 'healing',
     activeLayerId: doc.activeLayerId,

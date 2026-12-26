@@ -41,7 +41,7 @@ describe('built-in media brushes', () => {
     for (const key of ['size', 'hardness', 'spacing', 'scatter', 'angle', 'opacity'] as const) {
       expect([key, clampBrushSetting(key, b[key])]).toEqual([key, b[key]]);
     }
-    for (const key of ['fade', 'taper'] as const) expect(clampBrushSetting(key, b[key] ?? 0)).toBe(b[key] ?? 0);
+    for (const key of ['fade', 'taper', 'wetEdge'] as const) expect(clampBrushSetting(key, b[key] ?? 0)).toBe(b[key] ?? 0);
     const jitters = { size: b.sizeJitter, hardness: b.hardnessJitter, angle: b.angleJitter, opacity: b.opacityJitter };
     for (const key of ['size', 'hardness', 'angle', 'opacity'] as const) {
       expect([key, clampBrushJitterSetting(key, jitters[key] ?? 0)]).toEqual([key, jitters[key] ?? 0]);
@@ -65,7 +65,7 @@ describe('built-in media brushes', () => {
     }, { tip: () => picture, texture: () => paper });
     expect(preset).toEqual({
       id: 'builtin-x', name: 'X', tip: picture, size: 9, hardness: 80, spacing: 5, scatter: 0, angle: 0, opacity: 70, flow: 100, isCustom: false,
-      texture: { data: paper, blendMode: 'overlay', scale: 50 }, subBrushes: [sub, { ...sub, tip: picture }],
+      texture: { data: paper, blendMode: 'overlay', scale: 50, isPaper: false }, subBrushes: [sub, { ...sub, tip: picture }],
     });
   });
 });

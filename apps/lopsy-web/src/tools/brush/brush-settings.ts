@@ -12,9 +12,9 @@
  * interface + `DEFAULT_<TOOL>_SETTINGS` + a `clamp<Tool>Setting`
  * helper, then registered in `tool-settings-slices.ts`.
  *
- * Scope is the eight core dab-dynamics fields shared across every
+ * Scope is the core stroke fields shared across every
  * brush stroke (size, opacity, hardness, spacing, scatter, angle,
- * fade, taper). The brush's jitter / speed / texture / tip /
+ * fade, taper, wetEdge). The brush's jitter / speed / texture / tip /
  * presets / sub-brushes still live as flat fields on the store —
  * presets and texture lists are cross-tool infrastructure and
  * stay at the root by design (per the issue body's "cross-tool
@@ -35,6 +35,8 @@ export interface BrushSettings {
   angle: number;
   fade: number;
   taper: number;
+  /** Percent: how much darker than its middle a stroke dries along its rim. */
+  wetEdge: number;
 }
 
 export const DEFAULT_BRUSH_SETTINGS: BrushSettings = {
@@ -46,6 +48,7 @@ export const DEFAULT_BRUSH_SETTINGS: BrushSettings = {
   angle: 0,
   fade: 0,
   taper: 0,
+  wetEdge: 0,
 };
 
 export function clampBrushSetting<K extends keyof BrushSettings>(
@@ -59,6 +62,10 @@ export function clampBrushSetting<K extends keyof BrushSettings>(
   if (key === 'opacity') {
     const n = value as number;
     return Math.max(1, Math.min(100, n)) as BrushSettings[K];
+  }
+  if (key === 'wetEdge') {
+    const n = value as number;
+    return Math.max(0, Math.min(100, n)) as BrushSettings[K];
   }
   if (key === 'hardness') {
     const n = value as number;

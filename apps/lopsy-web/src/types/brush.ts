@@ -40,6 +40,8 @@ export interface BrushPresetTexture {
   readonly blendMode: BrushTextureBlendMode;
   /** Percent of the texture's own size (10-300). */
   readonly scale: number;
+  /** It lies still under every stroke, as a paper's grain does. */
+  readonly isPaper?: boolean;
 }
 
 /** A saved brush preset with tip shape and stroke parameters. */
@@ -70,6 +72,8 @@ export interface BrushPreset {
   readonly speedSensitivity?: 'low' | 'med' | 'high';
   readonly fade?: number;
   readonly taper?: number;
+  /** Percent: how much darker a stroke dries along its rim. */
+  readonly wetEdge?: number;
   readonly subBrushes?: SubBrush[];
   /** Absent: choosing the preset takes the texture off. */
   readonly texture?: BrushPresetTexture;

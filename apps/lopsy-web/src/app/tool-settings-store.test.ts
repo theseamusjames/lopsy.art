@@ -939,6 +939,7 @@ describe('per-tool slice: brush (#453)', () => {
       angle: 0,
       fade: 0,
       taper: 0,
+      wetEdge: 0,
     });
   });
 
@@ -1082,7 +1083,7 @@ describe('per-tool slice: brushTexture (#453)', () => {
     useToolSettingsStore.getState().setBrushTextureSetting('blendMode', 'multiply');
     useToolSettingsStore.getState().setBrushTextureSetting('scale', 100);
     const { brushTexture } = useToolSettingsStore.getState().settings;
-    expect(brushTexture).toEqual({ data: null, blendMode: 'multiply', scale: 100 });
+    expect(brushTexture).toEqual({ data: null, blendMode: 'multiply', scale: 100, isPaper: false });
   });
 
   it('setBrushTextureSetting updates one field without disturbing the others', () => {
@@ -1170,16 +1171,19 @@ describe('per-tool slice: brushTexture (#453)', () => {
     const tex = { id: 'texture-of-preset', name: 'Paper', width: 1, height: 1, data: new Uint8ClampedArray([9]) };
     const store = useToolSettingsStore.getState();
     const first = store.presets[0]!;
-    store.addPresets([{ ...first, id: 'textured', texture: { data: tex, blendMode: 'overlay', scale: 150 } }]);
+    store.addPresets([{ ...first, id: 'textured', wetEdge: 40, texture: { data: tex, blendMode: 'overlay', scale: 150, isPaper: true } }]);
     expect(useToolSettingsStore.getState().brushTextures).toContain(tex);
     store.setActivePreset('textured');
-    expect(useToolSettingsStore.getState().settings.brushTexture).toEqual({ data: tex, blendMode: 'overlay', scale: 150 });
+    expect(useToolSettingsStore.getState().settings.brushTexture).toEqual({ data: tex, blendMode: 'overlay', scale: 150, isPaper: true });
+    expect(useToolSettingsStore.getState().settings.brush.wetEdge).toBe(40);
     store.setBrushTextureSetting('scale', 80);
     store.saveCurrentAsPreset('Saved');
     const saved = useToolSettingsStore.getState().presets.slice(-1)[0]!;
-    expect(saved.texture).toEqual({ data: tex, blendMode: 'overlay', scale: 80 });
+    expect(saved.texture).toEqual({ data: tex, blendMode: 'overlay', scale: 80, isPaper: true });
+    expect(saved.wetEdge).toBe(40);
     store.setActivePreset(first.id);
-    expect(useToolSettingsStore.getState().settings.brushTexture.data).toBeNull();
+    expect(useToolSettingsStore.getState().settings.brushTexture).toEqual({ data: null, blendMode: 'multiply', scale: 100, isPaper: false });
+    expect(useToolSettingsStore.getState().settings.brush.wetEdge).toBe(0);
     store.removePreset('textured');
     store.removePreset(saved.id);
     store.removeBrushTexture(tex.id);
@@ -1207,6 +1211,7 @@ describe('per-tool slice: brushTexture (#453)', () => {
       data: null,
       blendMode: 'multiply',
       scale: 100,
+      isPaper: false,
     });
   });
 

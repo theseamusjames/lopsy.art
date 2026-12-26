@@ -361,8 +361,11 @@ export const useToolSettingsStore = create<ToolSettings>((set, get) => ({
       speedSensitivity: s.settings.brushSpeed.sensitivity,
       fade: b.fade,
       taper: b.taper,
+      wetEdge: b.wetEdge,
       subBrushes: s.activeSubBrushes.length > 0 ? s.activeSubBrushes : undefined,
-      texture: texture.data ? { data: texture.data, blendMode: texture.blendMode, scale: texture.scale } : undefined,
+      texture: texture.data
+        ? { data: texture.data, blendMode: texture.blendMode, scale: texture.scale, isPaper: texture.isPaper }
+        : undefined,
     };
     set((state) => ({ presets: [...state.presets, preset], activePresetId: preset.id }));
   },
@@ -392,12 +395,14 @@ export const useToolSettingsStore = create<ToolSettings>((set, get) => ({
           angle: preset.angle,
           fade: preset.fade ?? 0,
           taper: preset.taper ?? 0,
+          wetEdge: preset.wetEdge ?? 0,
         },
         brushTexture: preset.texture
           ? {
               data: preset.texture.data,
               blendMode: preset.texture.blendMode,
               scale: clampBrushTextureSetting('scale', preset.texture.scale),
+              isPaper: preset.texture.isPaper ?? false,
             }
           : { ...DEFAULT_BRUSH_TEXTURE_SETTINGS },
         brushSpeed: {
