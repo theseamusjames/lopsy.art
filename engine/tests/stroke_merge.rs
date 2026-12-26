@@ -87,3 +87,19 @@ fn strokes_elsewhere_and_strokes_of_its_own_colour_leave_a_colour_as_it_is() {
     let middle = (60 * W as usize + 160) * 4;
     assert!((after[middle] - RED[0]).abs() < 0.002, "sixty times over itself it is {}", after[middle]);
 }
+
+#[test]
+fn faint_strokes_over_a_colour_of_their_own_do_not_darken_it() {
+    let Some(mut e) = engine(0) else { return };
+    dot(&mut e, 100.0, 1.0, 0.9);
+    for _ in 0..200 {
+        // Its rim is fainter than a thousandth, which was merged as black.
+        dot(&mut e, 100.0, 0.0, 0.02);
+    }
+    let worst = layer_pixels(&e)
+        .chunks_exact(4)
+        .filter(|t| t[3] > 0.2)
+        .flat_map(|t| [RED[0] - t[0], RED[1] - t[1], RED[2] - t[2]])
+        .fold(0.0, f32::max);
+    assert!(worst < 0.03, "a channel has lost {worst}");
+}
