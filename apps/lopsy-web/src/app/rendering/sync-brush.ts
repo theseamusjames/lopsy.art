@@ -4,6 +4,7 @@ import {
   syncBrushPaper,
   syncBrushTexture,
   syncBrushTip,
+  syncBrushTipVariation,
 } from '../../engine-wasm/engine-sync';
 import { useToolSettingsStore } from '../tool-settings-store';
 import { useUIStore } from '../ui-store';
@@ -15,6 +16,7 @@ export function syncBrush(engine: Engine): void {
   syncBrushTip(engine, activeBrushTip, -brush.angle * Math.PI / 180, brush.hardness);
   // The texture is every dab's, Spray's too; wet edges are the Brush's alone.
   syncBrushTexture(engine, brushTexture.data, brushTexture.scale, brushTexture.blendMode, brushTexture);
+  syncBrushTipVariation(engine, isBrush ? brush.tipVariation : 0);
   syncBrushPaper(engine, brushTexture.isPaper, isBrush ? brush.wetEdge : 0);
 }
 

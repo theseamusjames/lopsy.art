@@ -62,6 +62,7 @@ interface SerializedPreset {
   pooling?: number;
   isTurnedByStroke?: boolean;
   isSmooth?: boolean;
+  tipVariation?: number;
   /** Absent for a brush a pen does nothing to, and in files from before there was this. */
   pen?: BrushPresetPen;
   subBrushes?: SerializedSubBrush[];
@@ -193,6 +194,7 @@ export function presetsToJson(presets: readonly BrushPreset[]): string {
     pooling: p.pooling,
     isTurnedByStroke: p.isTurnedByStroke,
     isSmooth: p.isSmooth,
+    tipVariation: p.tipVariation,
     pen: p.pen,
     subBrushes: p.subBrushes?.map(subBrushToJson),
     texture: p.texture && textureToJson(p.texture),
@@ -245,6 +247,7 @@ export function presetsFromJson(text: string, knownTextures: readonly BrushTextu
     pooling: s.pooling === undefined ? undefined : clampBrushSetting('pooling', s.pooling),
     isTurnedByStroke: s.isTurnedByStroke === true || undefined,
     isSmooth: s.isSmooth === true || undefined,
+    tipVariation: s.tipVariation === undefined ? undefined : clampBrushSetting('tipVariation', s.tipVariation),
     pen: s.pen && brushPenSettings(s.pen),
     subBrushes: s.subBrushes?.map(subBrushFromJson),
     texture: s.texture && textureFromJson(s.texture, textures),

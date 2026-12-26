@@ -70,6 +70,10 @@ one that is in `engine/brushes/` is taken.
   with the pen lying down, and `isTurnedByPen` turns the tip to its lean. Half
   pressure is about two thirds of full. A mouse draws at full size and
   opacity, always. A sheet of a brush with a `pen` is drawn by one.
+- **`tipVariation`** (0 to 100) gives each stroke the tip a little differently:
+  turned over or not, its hairs moved between the picture's upper and lower side.
+  Streaks then do not repeat from stroke to stroke. For a tip that turns with the
+  stroke.
 - **`dryOut`** (0 to 400; 0 is never) is the way until the brush has no paint left,
   in multiples of its size: 14 is a short, dry brush, 60 a well loaded one. After
   its first third the stroke opens into streaks and gaps, sooner when it is fast.

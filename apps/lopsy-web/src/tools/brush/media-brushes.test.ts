@@ -42,7 +42,7 @@ describe('built-in media brushes', () => {
     for (const key of ['size', 'hardness', 'spacing', 'scatter', 'angle', 'opacity'] as const) {
       expect([key, clampBrushSetting(key, b[key])]).toEqual([key, b[key]]);
     }
-    for (const key of ['fade', 'taper', 'wetEdge', 'dryOut', 'pooling'] as const) expect(clampBrushSetting(key, b[key] ?? 0)).toBe(b[key] ?? 0);
+    for (const key of ['fade', 'taper', 'wetEdge', 'dryOut', 'pooling', 'tipVariation'] as const) expect(clampBrushSetting(key, b[key] ?? 0)).toBe(b[key] ?? 0);
     const jitters = { size: b.sizeJitter, hardness: b.hardnessJitter, angle: b.angleJitter, opacity: b.opacityJitter };
     for (const key of ['size', 'hardness', 'angle', 'opacity'] as const) {
       expect([key, clampBrushJitterSetting(key, jitters[key] ?? 0)]).toEqual([key, jitters[key] ?? 0]);
