@@ -405,6 +405,8 @@ export function BrushModal() {
             <Slider label="Pooling" value={brush.pooling} min={0} max={100} onChange={(v) => setBrushSetting('pooling', v)} />
             <Slider label="Pooling at Lift" value={brush.liftPooling} min={0} max={100} onChange={(v) => setBrushSetting('liftPooling', v)} />
             <Slider label="Wet Edges" value={brush.wetEdge} min={0} max={100} onChange={(v) => setBrushSetting('wetEdge', v)} />
+            <Slider label="Thickness" value={brush.body} min={0} max={100} onChange={(v) => setBrushSetting('body', v)} />
+            <Slider label="Pushed Aside" value={brush.push} min={0} max={100} onChange={(v) => setBrushSetting('push', v)} disabled={brush.body === 0} />
           </div>
         );
       case 'pen':

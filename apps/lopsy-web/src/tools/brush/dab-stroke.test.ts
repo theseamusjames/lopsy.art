@@ -6,7 +6,7 @@ import { DEFAULT_BRUSH_SPEED_SETTINGS } from './brush-speed-settings';
 import type { PenReading } from './pen-reading';
 
 const plain: DabStrokeBrush = {
-  size: 20, hardness: 100, opacity: 100, spacing: 10, scatter: 0, angle: 0, isTurnedByStroke: false, fade: 0, taper: 0, dryOut: 0, pooling: 0, streakiness: 0, liftPooling: 0, fineLines: false, sizeJitter: 0, hardnessJitter: 0,
+  size: 20, hardness: 100, opacity: 100, spacing: 10, scatter: 0, angle: 0, isTurnedByStroke: false, fade: 0, taper: 0, dryOut: 0, pooling: 0, streakiness: 0, liftPooling: 0, body: 0, push: 0, fineLines: false, sizeJitter: 0, hardnessJitter: 0,
   speed: DEFAULT_BRUSH_SPEED_SETTINGS, pen: brushPenSettings(undefined),
 };
 const press = (pressure: number, altitude = 90, azimuth = 0): PenReading => {
@@ -177,6 +177,16 @@ describe('DabStroke', () => {
     expect(at(238 - 20).opacity).toBeCloseTo(0.7);
     const both = draw({ liftPooling: 50, pooling: 100 }, line);
     expect([both[0]!.opacity, Math.max(...both.slice(-3).map((d) => d.opacity))]).toEqual([1, expect.closeTo(0.85, 1)]);
+  });
+
+  it('leaves a lip of thick paint where it lifts, as much as it is pushed', () => {
+    const line: Sample[] = [[0, 0, null], [200, 0, null]];
+    const lipped = draw({ body: 50, push: 80 }, line).filter((d) => d.lip > 0);
+    expect(Math.max(...lipped.map((d) => d.lip))).toBeCloseTo(0.8);
+    expect(Math.min(...lipped.map((d) => d.x))).toBeGreaterThan(193);
+    for (const brush of [{ body: 50 }, { push: 80 }]) expect(draw(brush, line).every((d) => d.lip === 0)).toBe(true);
+    // Thick paint lies in furrows, so every dab says which way they go.
+    expect(draw({ body: 50 }, [[0, 0, null], [0, 90, null]])[0]!.heading).toBeCloseTo(Math.PI / 2);
   });
 
   it('tapers a mouse in and out, all but a click', () => {

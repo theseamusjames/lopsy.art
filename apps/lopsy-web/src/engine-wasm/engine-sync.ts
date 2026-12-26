@@ -1011,8 +1011,8 @@ export function syncBrushTipVariation(engine: Engine, percent: number): void {
  */
 export function syncBrushMarks(engine: Engine, marks: BrushMarks, { isRanked, startsAnywhere }: Pick<BrushTextureSettings, 'isRanked' | 'startsAnywhere'>): void {
   const tracked = getTracked(engine);
-  const { dryLook, fineLines, edgeVariation, streakiness } = marks;
-  const numbers = [dryLook / 100, Number(fineLines), Number(startsAnywhere), edgeVariation / 100, streakiness / 100, Number(!isRanked)];
+  const { dryLook, fineLines, edgeVariation, streakiness, body, push } = marks;
+  const numbers = [dryLook / 100, Number(fineLines), Number(startsAnywhere), edgeVariation / 100, streakiness / 100, Number(!isRanked), body / 100, push / 100];
   const key = numbers.join();
   if (tracked.brushMarks === key) return;
   setBrushMarks(engine, new Float64Array(numbers));

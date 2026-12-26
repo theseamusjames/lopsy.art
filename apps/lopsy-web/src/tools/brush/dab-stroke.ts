@@ -49,6 +49,8 @@ export interface Dab {
   readonly heading: number;
   /** The size of the brush, whatever this dab's is. */
   readonly fullSize: number;
+  /** Of thick paint: how much of a lip is left here, 0 to 1. */
+  readonly lip: number;
 }
 
 /** The brush as its settings have it: percent, degrees and pixels. */
@@ -66,6 +68,8 @@ export interface DabStrokeBrush {
   readonly pooling: number;
   readonly streakiness: number;
   readonly liftPooling: number;
+  readonly body: number;
+  readonly push: number;
   readonly fineLines: boolean;
   readonly sizeJitter: number;
   readonly hardnessJitter: number;
@@ -139,6 +143,8 @@ const SWELL = 0.15;
  */
 const BEAD = 0.75;
 const BEAD_LOOKS_BACK = 1.5;
+/** Thick paint is left in a lip over this share of the brush's size. */
+const LIP = 0.3;
 /** A brush smaller than this holds as much paint for its way as one this size: a word written small does not run out. */
 const LEAST_LOAD = 64;
 /** The share of its way a loaded brush paints without a gap. */
@@ -235,7 +241,7 @@ export class DabStroke {
   private isTapering = false;
   private mousePressed: number | null = null;
   private isPen = false;
-  /** For a brush that leaves a bead where it lifts: the dabs it would be in, and how much of its opacity each has. */
+  /** For a brush that leaves a bead or a lip where it lifts: the dabs it would be in, and how much of its opacity each has. */
   private recent: Array<{ dab: Dab; gathered: number }> = [];
   private sinceDab = 0;
   private travelled = 0;
@@ -329,15 +335,18 @@ export class DabStroke {
     return dabs;
   }
 
-  /** The brush lifts: what ink it lets go gathers in the last dabs, drawn again darker and a little wider. */
+  /** The brush lifts: what paint it lets go gathers in the last dabs, drawn again darker and a little wider, or thicker. */
   private leaveBead(dabs: Dab[]): void {
     const reach = BEAD * Math.max(1, ...this.recent.map((r) => r.dab.size));
     const by = this.brush.liftPooling / 100;
+    const pushed = this.brush.body > 0 ? this.brush.push / 100 : 0;
     for (const { dab, gathered } of this.recent) {
-      const near = Math.max(0, 1 - (this.travelled - dab.travelled) / reach);
+      const back = this.travelled - dab.travelled;
+      const near = Math.max(0, 1 - back / reach);
+      const lip = pushed * Math.max(0, 1 - back / (this.brush.size * LIP)) * (1 - dab.dryness);
       const amount = by * near * near * (3 - 2 * near) * (1 - dab.dryness);
       const now = Math.max(gathered, this.gatheredBy(amount));
-      if (now > gathered) dabs.push({ ...dab, size: dab.size * (1 + SWELL * amount), opacity: (dab.opacity * now) / gathered });
+      if (now > gathered || lip > 0) dabs.push({ ...dab, size: dab.size * (1 + SWELL * amount), opacity: (dab.opacity * now) / gathered, lip });
     }
     this.recent = [];
   }
@@ -383,7 +392,7 @@ export class DabStroke {
 
   private addNode(node: Node): Dab[] {
     // Streaks and a turning tip need to know which way the stroke goes.
-    if ((!this.isTurning() && this.brush.dryOut <= 0 && this.brush.streakiness <= 0) || this.heading) return this.leadTo(node);
+    if ((!this.isTurning() && this.brush.dryOut <= 0 && this.brush.streakiness <= 0 && this.brush.body <= 0) || this.heading) return this.leadTo(node);
     this.waiting.push(node);
     const first = this.waiting[0]!;
     const way = distance(first, node);
@@ -615,9 +624,10 @@ export class DabStroke {
       travelled: this.travelled,
       heading,
       fullSize: brush.size,
+      lip: 0,
     };
     dabs.push(dab);
-    if (brush.liftPooling > 0) {
+    if (brush.liftPooling > 0 || brush.body > 0) {
       this.recent.push({ dab, gathered });
       while (this.travelled - this.recent[0]!.dab.travelled > brush.size * BEAD_LOOKS_BACK) this.recent.shift();
     }

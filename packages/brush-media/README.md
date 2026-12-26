@@ -97,6 +97,10 @@ one that is in `engine/brushes/` is taken.
 - **`pooling`** (0 to 100) gathers ink where a stroke starts and the hand rests.
 - **`liftPooling`** (0 to 100) leaves a darker bead where the brush lifts. Like `pooling`
   it takes up to 30 % off the rest of the stroke, so that there is something to be darker than.
+- **`body`** (0 to 100) is thick paint, lit from the upper left: furrows of hairs, a rim. Its
+  light is in the stroke's colours and shows best on middle tones. **`push`** (0 to 100) is
+  how much the tool pushes it aside: about 20 for a bristle brush, 80 to 100 for a knife,
+  whose middle is smooth between two ridges and which leaves a lip where it lifts.
 - **A mouse** presses fully unless the brush's `pen` says otherwise, and most people
   draw with one. `mousePressure` (1 to 100) is what it is taken to press with: the
   level at which the brush looks most like itself. `mouseSpeed` (0 to 100) presses

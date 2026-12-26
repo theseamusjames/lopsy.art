@@ -177,7 +177,7 @@ fn a_wet_stroke_shown_piece_by_piece_is_the_one_shown_at_once() {
             let dab = numbers([f64::from(x), 60.0, 20.0 + i as f64, 1.0, 0.5], 0.0, 0.0);
             paint::apply_brush_dab_run(&mut e, LAYER, &dab, [0.2, 0.4, 0.8, 1.0], 0.0, 0.0, 0.0);
             if is_shown {
-                picture(&mut e);
+                let _ = compositor::composite(&mut e);
             }
         }
         paint::end_stroke(&mut e, LAYER);
@@ -185,6 +185,74 @@ fn a_wet_stroke_shown_piece_by_piece_is_the_one_shown_at_once() {
     };
     let Some(at_once) = drawn(false) else { return };
     assert!(at_once == drawn(true).unwrap());
+}
+
+/// A stroke of 40 pixels that goes `by` degrees, clockwise from the right, through
+/// the middle, and how thick its paint lies.
+fn thick(e: &mut EngineInner, marks: MarkStyle, by: f64) {
+    paint::set_brush_marks(e, marks);
+    paint::begin_stroke(e, LAYER).unwrap();
+    let (sin, cos) = by.to_radians().sin_cos();
+    let dabs: Vec<f64> = (-35..=35).flat_map(|i| {
+        let along = f64::from(i);
+        let mut dab = numbers([100.0 + along * cos, 60.0 + along * sin, 40.0, 1.0, 0.9], 0.0, 0.0);
+        (dab[7], dab[8]) = (along + 35.0, by.to_radians());
+        dab
+    }).collect();
+    paint::apply_brush_dab_run(e, LAYER, &dabs, [0.2, 0.4, 0.8, 1.0], 0.0, 0.0, 0.0);
+}
+
+#[test]
+fn thick_paint_is_lit_from_the_upper_left_whichever_way_it_was_laid() {
+    let Some(mut e) = engine(0) else { return };
+    let knife = MarkStyle { body: 1.0, push: 1.0, ..MarkStyle::default() };
+    for by in [0.0, 90.0, 180.0, 270.0] {
+        paint::begin_stroke(&mut e, LAYER).unwrap();
+        paint::end_stroke(&mut e, LAYER);
+        thick(&mut e, knife, by);
+        paint::end_stroke(&mut e, LAYER);
+        let pixels = layer_pixels(&e);
+        // Red where it is all paint; its own is 0.2.
+        let red = |x: i32, y: i32| pixels[((y * W as i32 + x) * 4) as usize];
+        // Just inside the rim of the side to the upper left, and of the other.
+        let (near, far) = if by % 180.0 == 0.0 { ((100, 41), (100, 78)) } else { ((81, 60), (118, 60)) };
+        assert!(red(near.0, near.1) > 0.25 && red(far.0, far.1) < 0.17, "{by}: {} {}", red(near.0, near.1), red(far.0, far.1));
+        assert!((red(100, 60) - 0.2).abs() < 0.03, "the middle is nearly flat: {}", red(100, 60));
+        layer::upload_layer_pixels_f32_rect(&mut e, LAYER, W, H, 0, 0, W, H, &vec![0.0; (W * H * 4) as usize]).unwrap();
+    }
+}
+
+#[test]
+fn light_on_paint_covers_no_more_and_no_less_and_is_the_same_before_the_stroke_ends() {
+    let Some(mut e) = engine(0) else { return };
+    // Whatever is made once is made.
+    stroke(&mut e, 5, 6);
+    let _ = compositor::composite(&mut e);
+    layer::upload_layer_pixels_f32_rect(&mut e, LAYER, W, H, 0, 0, W, H, &vec![0.0; (W * H * 4) as usize]).unwrap();
+    let before = textures_in_use(&e);
+    let all = MarkStyle { body: 0.7, push: 0.2, ..MarkStyle::default() };
+    thick(&mut e, all, 0.0);
+    let shown = |e: &mut EngineInner| {
+        let _ = compositor::composite(e);
+        block_on(e.gpu().read_rgba_f32(e.composite_texture, 0, 0, W, H)).unwrap()
+    };
+    let live = shown(&mut e);
+    paint::end_stroke(&mut e, LAYER);
+    let ended = shown(&mut e);
+    let worst = live.iter().zip(&ended).map(|(a, b)| (a - b).abs()).fold(0.0, f32::max);
+    assert!(worst < 0.004, "it changes by {worst} when it ends");
+    assert_eq!(textures_in_use(&e), before, "a texture is left in use");
+    let lit = layer_pixels(&e);
+    let mut flat = engine(0).unwrap();
+    thick(&mut flat, MarkStyle::default(), 0.0);
+    paint::end_stroke(&mut flat, LAYER);
+    let flat = layer_pixels(&flat);
+    assert!(lit.chunks_exact(4).zip(flat.chunks_exact(4)).all(|(a, b)| a[3] == b[3]));
+    // Furrows: lighter and darker than the ink, which it is on the whole.
+    let inside: Vec<f32> = (46..74).flat_map(|y| (75..125).map(move |x| (y * W as i32 + x) * 4)).map(|i| lit[i as usize]).collect();
+    let (least, most) = inside.iter().fold((1.0_f32, 0.0_f32), |(a, b), v| (a.min(*v), b.max(*v)));
+    let mean = inside.iter().sum::<f32>() / inside.len() as f32;
+    assert!(least < 0.18 && most > 0.24 && (mean - 0.2).abs() < 0.03, "{least} to {most}, {mean}");
 }
 
 #[test]
@@ -202,7 +270,7 @@ fn a_brush_that_asks_for_neither_paints_what_it_did() {
 
 /// A dab as a run has it: place, size, hardness and opacity, then the rest.
 fn numbers([x, y, size, hardness, opacity]: [f64; 5], angle: f64, dryness: f64) -> [f64; paint::DAB_NUMBERS] {
-    [x, y, size, hardness, opacity, angle, dryness, x, 0.0, 40.0]
+    [x, y, size, hardness, opacity, angle, dryness, x, 0.0, 40.0, 0.0]
 }
 
 #[test]

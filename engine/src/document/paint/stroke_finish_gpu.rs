@@ -1,5 +1,9 @@
-//! What is done to a brush stroke as a whole, after its dabs: wet edges, a
-//! stroke that is darker along its rim, as a wash dries (`wet_edge.wgsl`).
+//! What is done to a brush stroke as a whole, after its dabs, in this order:
+//!
+//! - wet edges: it is darker along its rim, as a wash dries (`wet_edge.wgsl`);
+//! - light on thick paint (`stroke_light.wgsl`), by a second texture of how thick
+//!   it lies, which the dabs are drawn into as well. The light is in the colour
+//!   that is merged; the layer keeps no thickness.
 //!
 //! Dabs of a stroke keep the highest of what covers a texel, so no dab can
 //! make a middle paler than a rim. This works on the whole stroke instead:
@@ -17,20 +21,30 @@ use lopsy_core::dab_rect::DirtyRect;
 use lopsy_core::geometry::Rect;
 
 use crate::engine::EngineInner;
-use crate::gpu::params::brush::WetEdgeParams;
+use crate::gpu::params::brush::{StrokeLightParams, WetEdgeParams};
 use crate::gpu::pass::{Blend, Scissor, Target};
 use crate::gpu::texture_pool::TextureHandle;
+use crate::gpu::Channels;
 
 /// How far in the paint gathers, as a share of the largest dab, and in texels.
 const WIDTH: f32 = 0.11;
 const NARROWEST: f32 = 1.5;
 const WIDEST: f32 = 14.0;
+/// How high the thickest paint stands, as a share of the brush's size, and in
+/// texels.
+const RELIEF: f32 = 0.11;
+const LOWEST: f32 = 1.0;
+const HIGHEST: f32 = 12.0;
+/// Heights are compared a texel apart, and further for a brush over this size.
+const FINE_UP_TO: f32 = 120.0;
 
 /// What a stroke in progress needs for it.
 #[derive(Default)]
 pub struct FinishingStroke {
     wet_edge: f32,
+    body: f32,
     largest: f32,
+    full_size: f32,
     /// How far in the paint gathered when it was last drawn: with another
     /// width all of it is another picture.
     drawn_width: f32,
@@ -39,21 +53,38 @@ pub struct FinishingStroke {
     pending: DirtyRect,
     /// The copy with wet edges, the size of the stroke's texture.
     wet: Option<TextureHandle>,
+    /// How thick the paint lies, one channel, and the copy with light on it.
+    height: Option<TextureHandle>,
+    lit: Option<TextureHandle>,
 }
 
 /// A stroke on `layer_id` begins, with the brush as it is set now.
 pub fn begin(engine: &mut EngineInner, layer_id: &str) {
     forget(engine, layer_id);
-    let wet_edge = engine.brush.wet_edge;
-    if wet_edge > 0.0 {
-        engine.brush.stroke_finish.insert(layer_id.to_string(), FinishingStroke { wet_edge, ..FinishingStroke::default() });
+    let (wet_edge, body) = (engine.brush.wet_edge, engine.brush.marks.body);
+    if wet_edge > 0.0 || body > 0.0 {
+        engine.brush.stroke_finish.insert(layer_id.to_string(), FinishingStroke { wet_edge, body, ..FinishingStroke::default() });
     }
 }
 
-/// A dab of `size` goes to the texels in `rect`.
-pub(super) fn note(engine: &mut EngineInner, layer_id: &str, size: f32, rect: Rect) {
+/// Where the dabs of the stroke on `layer_id` are to say how thick they lie; `None`
+/// if its paint is flat. A host that takes dabs back has to do so there as well.
+pub fn height_plane(engine: &mut EngineInner, layer_id: &str) -> Option<TextureHandle> {
+    let stroke = *engine.brush.stroke_textures.get(layer_id)?;
+    let size = engine.texture_pool.get_size(stroke)?;
+    let mut height = engine.brush.stroke_finish.get(layer_id).filter(|f| f.body > 0.0)?.height;
+    let made = plane(engine, &mut height, size, Channels::R);
+    if let Some(finish) = engine.brush.stroke_finish.get_mut(layer_id) {
+        finish.height = height;
+    }
+    made
+}
+
+/// Dabs of up to `size`, of a brush of `full_size`, go to the texels in `rect`.
+pub(super) fn note(engine: &mut EngineInner, layer_id: &str, size: f32, full_size: f32, rect: Rect) {
     if let Some(finish) = engine.brush.stroke_finish.get_mut(layer_id) {
         finish.largest = finish.largest.max(size);
+        finish.full_size = finish.full_size.max(full_size);
         finish.touched.add(Some(rect));
         finish.pending.add(Some(rect));
     }
@@ -95,9 +126,11 @@ impl FinishingStroke {
         if width != self.drawn_width {
             self.pending.add(Some(touched));
         }
-        if let Some(changed) = self.pending.get() {
-            let rect = grown(changed, width + 1.0, size);
-            let target = plane(engine, &mut self.wet, size)?;
+        let Some(changed) = self.pending.get() else { return self.lit.or(self.wet) };
+        let (mut shown, mut rect) = (stroke, changed);
+        if self.wet_edge > 0.0 {
+            rect = grown(rect, width + 1.0, size);
+            let target = plane(engine, &mut self.wet, size, Channels::Rgba)?;
             let params = WetEdgeParams { tex_size: [size.0 as f32, size.1 as f32], width, strength: self.wet_edge };
             let is_drawn = engine
                 .pass(&engine.shaders.wet_edge, params)
@@ -109,21 +142,40 @@ impl FinishingStroke {
             if !is_drawn {
                 return None;
             }
-            self.pending = DirtyRect::default();
-            self.drawn_width = width;
+            shown = target;
         }
-        self.wet
+        if let (true, Some(height)) = (self.body > 0.0, self.height) {
+            let step = (self.full_size / FINE_UP_TO).clamp(1.0, 3.0);
+            rect = grown(rect, step + 1.0, size);
+            let target = plane(engine, &mut self.lit, size, Channels::Rgba)?;
+            let relief = self.body * (self.full_size * RELIEF).clamp(LOWEST, HIGHEST);
+            let is_drawn = engine
+                .pass(&engine.shaders.stroke_light, StrokeLightParams { tex_size: [size.0 as f32, size.1 as f32], relief, step })
+                .texture("u_tex", shown)
+                .texture("u_height", height)
+                .blend(Blend::Off)
+                .viewport(0, 0, size.0 as i32, size.1 as i32)
+                .scissor(Scissor::Rect(rect))
+                .draw(Target::Texture(target));
+            if !is_drawn {
+                return None;
+            }
+            shown = target;
+        }
+        self.pending = DirtyRect::default();
+        self.drawn_width = width;
+        Some(shown)
     }
 
     fn planes(&self) -> impl Iterator<Item = TextureHandle> {
-        [self.wet].into_iter().flatten()
+        [self.wet, self.height, self.lit].into_iter().flatten()
     }
 }
 
 /// The texture in `slot`, made if there is none yet.
-fn plane(engine: &mut EngineInner, slot: &mut Option<TextureHandle>, (w, h): (u32, u32)) -> Option<TextureHandle> {
+fn plane(engine: &mut EngineInner, slot: &mut Option<TextureHandle>, (w, h): (u32, u32), channels: Channels) -> Option<TextureHandle> {
     if slot.is_none() {
-        *slot = engine.texture_pool.acquire(w, h).ok();
+        *slot = engine.texture_pool.acquire_channels(w, h, channels).ok();
     }
     *slot
 }

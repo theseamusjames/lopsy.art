@@ -35,6 +35,7 @@ struct Params {
     u_edgeVariation: f32,
     u_streakiness: f32,
     u_grain: vec2<f32>,
+    u_relief: vec3<f32>,
 }
 @group(0) @binding(0) var<uniform> params: Params;
 @group(0) @binding(1) var u_selectionMask: texture_2d<f32>;

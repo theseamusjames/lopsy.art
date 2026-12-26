@@ -95,6 +95,26 @@ fn hairLoad(fragPos: vec2<f32>) -> f32 {
     return 0.5 * bands + 0.5 * single;
 }
 
+// How thick the paint of a dab lies here, 0 to 1 (a lip is more), given how much
+// of the tip is over it: `u_relief` is 1 when this is what is asked for, how much
+// the tool pushes paint aside, and how much of a lip this dab leaves. A brush
+// leaves the furrows of its hairs; what pushes leaves a smooth middle between two
+// ridges, and falters a little on its way. At the sides paint is rounded off.
+fn thickness(fragPos: vec2<f32>, coverage: f32) -> f32 {
+    let push = params.u_relief.y;
+    let way = params.u_dry.zw;
+    let offset = params.u_dabTransform * (fragPos - params.u_center);
+    let side = abs(dot(offset, vec2<f32>(-way.y, way.x))) / params.u_size * 2.0;
+    let along = (params.u_dry.y + dot(offset, way)) / params.u_fullSize;
+    let furrows = mix(1.0, 0.3 + 0.7 * hairLoad(fragPos), 1.0 - push);
+    let ridges = mix(1.0, 0.5 + 0.5 * smoothstep(0.5, 0.86, side), push);
+    let falters = 1.0 - 0.12 * push * latticeNoise(vec2<f32>(along * 7.0, params.u_strokePlace.x * 31.0));
+    let beyond = max(side - 0.84, 0.0) / 0.16;
+    let shoulder = sqrt(max(1.0 - beyond * beyond, 0.0));
+    let load = 1.0 - 0.7 * params.u_dry.x;
+    return coverage * furrows * ridges * falters * shoulder * load * (1.0 + params.u_relief.z);
+}
+
 @fragment
 fn fs_main(@location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {
     let fragPos = uv * params.u_texSize;
@@ -119,7 +139,9 @@ fn fs_main(@location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {
         let texel = textureSampleLevel(u_brushTexture, u_brushTexture_sampler, fract(texUV + 0.5), 0.0);
         let texVal = texel.r;
         paper = texel.g;
-        if (params.u_textureBlendMode == 0) {
+        if (params.u_relief.x > 0.0) {
+            // The grain is in the paint's colour, not its thickness.
+        } else if (params.u_textureBlendMode == 0) {
             result = vec4<f32>(result.rgb * texVal, result.a * texVal);
         } else if (params.u_textureBlendMode == 1) {
             result = vec4<f32>(result.rgb * (1.0 - texVal), result.a * (1.0 - texVal));
@@ -156,6 +178,8 @@ fn fs_main(@location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {
         if (paper < 0.0 || params.u_dryLook.x > params.u_dryLook.y) { paper = latticeNoise((fragPos + params.u_layerOffset) / 2.3); }
         result *= stillMarks(fragPos, paper);
     }
+
+    if (params.u_relief.x > 0.0) { return vec4<f32>(0.5 * thickness(fragPos, result.a)); }
 
     if (params.u_streakiness > 0.0) { result *= mix(1.0, hairLoad(fragPos), params.u_streakiness); }
 
