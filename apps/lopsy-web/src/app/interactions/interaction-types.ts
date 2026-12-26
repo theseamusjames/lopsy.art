@@ -315,6 +315,10 @@ export interface InteractionContext {
   clientY: number;
   /** Click count (MouseEvent.detail); 2 for a double-click. */
   clickDetail?: number;
+  /** The pointer's position in document space, unrounded. */
+  exactPos?: Point;
+  /** Document pixels in one of the pointer's own; absent when its position is exact. */
+  pointerStep?: number;
   /** What the pen that made the event says of itself; null or absent without one. */
   pen?: PenReading | null;
   /** When the pointer was there, on `performance.now()`'s clock. */

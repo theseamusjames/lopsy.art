@@ -35,6 +35,31 @@ describe('DabStroke', () => {
     expect(Math.abs(many.length - few.length)).toBeLessThanOrEqual(1);
   });
 
+  it('rounds what is drawn in corners, and ends where the pointer did', () => {
+    const wave = Array.from({ length: 9 }, (_, i): Sample => [i * 40, 60 * Math.sin((i * Math.PI) / 4), null]);
+    const dabs = draw({}, wave);
+    const turns = dabs.slice(2).map((d, i) => {
+      const [a, b] = [dabs[i]!, dabs[i + 1]!];
+      return Math.abs(Math.atan2(d.y - b.y, d.x - b.x) - Math.atan2(b.y - a.y, b.x - a.x));
+    });
+    // Straight pieces would turn by a radian at once.
+    expect(Math.max(...turns)).toBeLessThan(0.25);
+    expect(Math.hypot(dabs[dabs.length - 1]!.x - 320, dabs[dabs.length - 1]!.y)).toBeLessThan(2.1);
+  });
+
+  it('draws a shallow line of whole pixels without steps by a mouse; a pen is exact', () => {
+    const line = (pen: PenReading | null): Dab[] => {
+      const stroke = new DabStroke(plain, chance(), 5);
+      const dabs = Array.from({ length: 201 }, (_, x) => stroke.add({ x, y: Math.round(x / 9) }, pen, x)).flat();
+      return [...dabs, ...stroke.finish()];
+    };
+    // How much the line climbs in its steepest four pixels: a step is one at once.
+    const steepest = (dabs: Dab[]): number => Math.max(...dabs.slice(2).map((d, i) => d.y - dabs[i]!.y));
+    expect(steepest(line(press(1)))).toBeGreaterThan(0.8);
+    expect(steepest(line(null))).toBeLessThan(0.75);
+    expect(line(null).slice(-1)[0]!.x).toBeGreaterThan(197);
+  });
+
   it('thins and pales evenly with pressure, and leaves a mouse at full', () => {
     const pen = brushPenSettings({ lightestSize: 10, lightestOpacity: 5 });
     const dabs = draw({ pen, spacing: 5 }, [[0, 0, press(0)], [200, 0, press(1)]]);

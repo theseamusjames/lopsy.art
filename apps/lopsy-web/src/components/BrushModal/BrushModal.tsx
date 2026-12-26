@@ -50,6 +50,7 @@ export function BrushModal() {
   const brushSpacing = useToolSettingsStore((s) => s.settings.brush.spacing);
   const brushScatter = useToolSettingsStore((s) => s.settings.brush.scatter);
   const brushAngle = useToolSettingsStore((s) => s.settings.brush.angle);
+  const isSmooth = useToolSettingsStore((s) => s.settings.brush.isSmooth);
   const isTurnedByStroke = useToolSettingsStore((s) => s.settings.brush.isTurnedByStroke);
   const brushTaper = useToolSettingsStore((s) => s.settings.brush.taper);
   const brushWetEdge = useToolSettingsStore((s) => s.settings.brush.wetEdge);
@@ -283,6 +284,21 @@ export function BrushModal() {
               <Slider label="Hardness" value={brushHardness} min={0} max={100} onChange={setBrushHardness} />
               <Slider label="Opacity" value={brushOpacity} min={1} max={100} onChange={setBrushOpacity} />
               <Slider label="Taper" value={brushTaper} min={0} max={taperMax} sliderMax={1000} onChange={setBrushTaper} suffix="px" />
+            </div>
+            <div className={styles.speedToggleRow}>
+              <span className={styles.speedToggleLabel}>Path</span>
+              <div className={styles.speedToggleGroup} role="group" aria-label="Path">
+                {[false, true].map((isCurve) => (
+                  <button
+                    key={String(isCurve)}
+                    className={`${styles.speedToggle}${isSmooth === isCurve ? ` ${styles.speedToggleActive}` : ''}`}
+                    aria-pressed={isSmooth === isCurve}
+                    onClick={() => setBrushSetting('isSmooth', isCurve)}
+                  >
+                    {isCurve ? 'Smooth' : 'As drawn'}
+                  </button>
+                ))}
+              </div>
             </div>
             <div className={styles.angleRow}>
               <AngleControl angle={brushAngle} onAngleChange={setBrushAngle} />
