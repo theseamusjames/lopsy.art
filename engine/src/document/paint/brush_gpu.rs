@@ -403,8 +403,8 @@ pub struct MarkStyle {
 impl MarkStyle {
     /// From what a host sends: its numbers in the order of the fields. Those it
     /// leaves out, or that make no sense, are off.
-    pub fn from_numbers(numbers: &[f32]) -> Self {
-        let share = |i: usize| numbers.get(i).copied().filter(|v| v.is_finite()).unwrap_or(0.0).clamp(0.0, 1.0);
+    pub fn from_numbers(numbers: &[f64]) -> Self {
+        let share = |i: usize| numbers.get(i).copied().filter(|v| v.is_finite()).unwrap_or(0.0).clamp(0.0, 1.0) as f32;
         MarkStyle { dry_look: share(0), is_fine: share(1) >= 0.5, is_grain_anywhere: share(2) >= 0.5, edge_variation: share(3), streakiness: share(4), has_own_heights: share(5) >= 0.5 }
     }
 }

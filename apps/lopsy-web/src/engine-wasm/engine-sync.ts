@@ -1015,7 +1015,7 @@ export function syncBrushMarks(engine: Engine, marks: BrushMarks, { isRanked, st
   const numbers = [dryLook / 100, Number(fineLines), Number(startsAnywhere), edgeVariation / 100, streakiness / 100, Number(!isRanked)];
   const key = numbers.join();
   if (tracked.brushMarks === key) return;
-  setBrushMarks(engine, new Float32Array(numbers));
+  setBrushMarks(engine, new Float64Array(numbers));
   tracked.brushMarks = key;
 }
 
