@@ -90,6 +90,19 @@ pub(super) fn note(engine: &mut EngineInner, layer_id: &str, size: f32, full_siz
     }
 }
 
+/// The largest dab so far of the stroke on `layer_id`, for a host that will take
+/// back what it draws next: a rim is as wide as the largest dab has it.
+pub fn largest_dab(engine: &EngineInner, layer_id: &str) -> f32 {
+    engine.brush.stroke_finish.get(layer_id).map_or(0.0, |finish| finish.largest)
+}
+
+/// Dabs after `largest_dab` said `largest` were taken back.
+pub fn take_back_largest(engine: &mut EngineInner, layer_id: &str, largest: f32) {
+    if let Some(finish) = engine.brush.stroke_finish.get_mut(layer_id) {
+        finish.largest = largest;
+    }
+}
+
 /// The stroke's own texture has changed in `rect` other than by a dab: a host
 /// took some of it back.
 pub fn touch(engine: &mut EngineInner, layer_id: &str, rect: Rect) {
