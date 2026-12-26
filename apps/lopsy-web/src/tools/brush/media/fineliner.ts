@@ -17,7 +17,7 @@ const fineliner: MediaBrush = {
   pooling: 45,
   pen: { lightestSize: 95, mousePressure: 60 },
   // The tip is a height, and the texture even: where ink gathers, more of the point marks.
-  texture: { picture: 'ink-even', blendMode: 'height', fill: 78, softness: 7, scale: 100 },
+  texture: { picture: 'ink-even', blendMode: 'height', fill: 78, softness: 4, scale: 100 },
 };
 
 export default fineliner;
