@@ -142,6 +142,8 @@ const SWELL = 0.15;
  * in this many of the brush's sizes, as the end itself may be a point.
  */
 const BEAD = 0.75;
+/** Of what is missing to full, how much a bead adds to a pale stroke. */
+const BEAD_ADDS = 0.35;
 const BEAD_LOOKS_BACK = 1.5;
 /** Thick paint is left in a lip over this share of the brush's size. */
 const LIP = 0.3;
@@ -198,17 +200,18 @@ class Walk {
 
 /**
  * For a brush with pointed ends: a pen's pressure is evened out over about so many
- * milliseconds, from this share of it where it is set down, under this much of it the mark closes to nothing, and a pen that
- * lifts on its way goes on for so many milliseconds, or these shares of the mark's
- * width, coming off. One slower than this, in document pixels a millisecond, stops.
+ * milliseconds, from this share of it where it is set down, under this much of it
+ * the mark closes to nothing, and a pen that lifts on its way comes off over this
+ * share of the size it had upright: less if it narrowed already, or leans. One slower
+ * than the first of these, in document pixels a millisecond, has stopped, and from the
+ * second on it comes off over all of that.
  */
 const EVENED_MS = 25;
 const LIGHTEST = 0.08;
 const SET_DOWN = 0.1;
-const LIFT_MS = 30;
-const LIFT_LEAST = 0.6;
-const LIFT_MOST = 1.6;
-const STOPPING = 0.12;
+const LIFT = 0.6;
+const STOPPING = 0.06;
+const GOING = 0.3;
 
 /** 0 for a pen held to write, 1 for one lying down. */
 function leaning(node: PenReading): number {
@@ -302,17 +305,31 @@ export class DabStroke {
     return mix(last.pressure, pressure, 1 - Math.exp(-Math.max(0, time - this.lastTime) / EVENED_MS));
   }
 
-  /** The pen is up, and was still on its way: the mark closes to a point ahead of `end`. */
+  /**
+   * The pen is up, and was still on its way: the mark closes to a point ahead of
+   * `end`, from the width it has there and as fast as it narrows there already.
+   */
   private liftOff(end: Node, dabs: Dab[]): void {
-    const before = [...this.path].reverse().find((n) => distance(n, end) > 1);
-    const pace = end.speed * FULL_SPEED;
-    if (!this.brush.pen.isPointed || !this.isPen || !before || pace < STOPPING) return;
-    const way = distance(before, end);
+    if (!this.brush.pen.isPointed || !this.isPen) return;
+    const lean = leaning(end);
     const width = this.pressedSize(end);
-    const reach = Math.max(width * LIFT_LEAST, Math.min(width * LIFT_MOST, pace * LIFT_MS));
-    const off: Node = { ...end, x: end.x + ((end.x - before.x) / way) * reach, y: end.y + ((end.y - before.y) / way) * reach, down: 0 };
-    const pieces = Math.ceil(reach / CHORD);
-    for (let i = 0; i < pieces; i++) this.walk(between(end, off, i / pieces), between(end, off, (i + 1) / pieces), dabs);
+    const upright = width / mix(1, this.brush.pen.flatSize / 100, lean);
+    const goes = Math.max(0, Math.min(1, (end.speed * FULL_SPEED - STOPPING) / (GOING - STOPPING)));
+    const longest = upright * LIFT * goes * (1 - lean);
+    const before = [...this.path].reverse().find((n) => distance(n, end) > Math.max(1, upright * 0.2));
+    if (!before || longest < 1) return;
+    const way = distance(before, end);
+    // Of its width, a pixel; never wider again.
+    const narrows = Math.max(0, (this.pressedSize(before) / width - 1) / way);
+    const reach = narrows > 0 ? Math.min(longest, 1 / narrows) : longest;
+    const at = (t: number): Node => ({
+      ...end,
+      x: end.x + ((end.x - before.x) / way) * reach * t,
+      y: end.y + ((end.y - before.y) / way) * reach * t,
+      down: 1 - narrows * reach * t - (1 - narrows * reach) * t * t,
+    });
+    const pieces = Math.max(4, Math.ceil(reach / CHORD));
+    for (let i = 0; i < pieces; i++) this.walk(at(i / pieces), at((i + 1) / pieces), dabs);
   }
 
   /** Draw all the way to the newest sample: the pointer is up, or a line is whole. */
@@ -346,7 +363,9 @@ export class DabStroke {
       const lip = pushed * Math.max(0, 1 - back / (this.brush.size * LIP)) * (1 - dab.dryness);
       const amount = by * near * near * (3 - 2 * near) * (1 - dab.dryness);
       const now = Math.max(gathered, this.gatheredBy(amount));
-      if (now > gathered || lip > 0) dabs.push({ ...dab, size: dab.size * (1 + SWELL * amount), opacity: (dab.opacity * now) / gathered, lip });
+      if (now <= gathered && lip <= 0) continue;
+      const opacity = (dab.opacity * now) / gathered;
+      dabs.push({ ...dab, size: dab.size * (1 + SWELL * amount), opacity: opacity + (1 - opacity) * BEAD_ADDS * amount, lip });
     }
     this.recent = [];
   }
@@ -575,9 +594,9 @@ export class DabStroke {
     const swell = 1 + SWELL * (this.brush.pooling / 100) * this.pooled;
     const size = this.brush.size * pressed * swell * mix(1, flatSize / 100, leaning(node));
     if (!isPointed) return size;
-    // Both leave the full width without a shoulder.
+    // It leaves the full width without a shoulder. A pen on its side has no point.
     const light = Math.min(1, node.pressure / LIGHTEST);
-    return size * light * (2 - light) * (1 - (1 - node.down) ** 2);
+    return size * mix(light * (2 - light), 1, leaning(node)) * node.down;
   }
 
   /** Place a dab, `gone` further along the path than the last. */
