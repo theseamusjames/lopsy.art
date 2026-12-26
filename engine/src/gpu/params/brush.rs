@@ -157,8 +157,8 @@ uniforms! {
         pub is_fine: i32,
         pub edge_variation: f32,
         pub streakiness: f32,
-        /// Whether heights count as the picture has them, and their mean.
-        pub grain: [f32; 2],
+        /// Whether heights count as the picture has them.
+        pub has_own_heights: i32,
         /// 1 for a dab's thickness instead of its colour, `MarkStyle::push`, and `BrushDab::lip`.
         pub relief: [f32; 3],
     }

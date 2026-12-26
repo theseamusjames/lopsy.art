@@ -635,7 +635,8 @@ fn a_streaked_stroke_varies_from_hair_to_hair_and_hardly_along_them() {
     assert!(unlike(&streaked, 0, 4) > 0.05 && unlike(&streaked, 0, 4) > unlike(&streaked, 4, 0) * 4.0, "{} {}", unlike(&streaked, 0, 4), unlike(&streaked, 4, 0));
     let alphas: Vec<f32> = (45..75).map(|y| alpha(&streaked, 100, y)).collect();
     let (least, most) = alphas.iter().fold((1.0_f32, 0.0_f32), |(a, b), v| (a.min(*v), b.max(*v)));
-    assert!(least > 0.8 * 0.4 - 0.001 && most > 0.65 && most <= 0.8, "{least} to {most}");
+    let mean = alphas.iter().sum::<f32>() / alphas.len() as f32;
+    assert!(least < 0.74 && most > 0.85 && (mean - 0.8).abs() < 0.1, "{least} to {most}, {mean}");
 }
 
 #[test]

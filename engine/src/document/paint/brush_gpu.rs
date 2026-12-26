@@ -331,7 +331,7 @@ fn draw_dabs_as(
         is_fine: i32::from(engine.brush.marks.is_fine),
         edge_variation: engine.brush.marks.edge_variation,
         streakiness: engine.brush.marks.streakiness,
-        grain: [f32::from(engine.brush.marks.has_own_heights), engine.brush.texture_mean],
+        has_own_heights: i32::from(engine.brush.marks.has_own_heights),
         relief: [f32::from(drawn == Drawn::Thickness), engine.brush.marks.push, first.lip],
     };
     let mut pass = engine.pass(shader, base);

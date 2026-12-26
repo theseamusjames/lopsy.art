@@ -34,7 +34,7 @@ struct Params {
     u_isFine: i32,
     u_edgeVariation: f32,
     u_streakiness: f32,
-    u_grain: vec2<f32>,
+    u_hasOwnHeights: i32,
     u_relief: vec3<f32>,
 }
 @group(0) @binding(0) var<uniform> params: Params;
@@ -94,6 +94,17 @@ fn sampleTipWithHardness(tipUV: vec2<f32>) -> f32 {
 // Below this size a fine tip is averaged over each pixel instead of read once.
 const FINE_TIP: f32 = 32.0;
 
+// The places in a pixel it is averaged over: 16, from its middle.
+fn tapPlace(i: i32) -> vec2<f32> {
+    return vec2<f32>(f32(i % 4), f32(i / 4)) * 0.25 - 0.375;
+}
+
+fn tipAt(fragPos: vec2<f32>, center: vec2<f32>, jSize: f32, jAngle: f32) -> f32 {
+    let tipUV = computeTipUV(fragPos, center, jSize, jAngle);
+    if (tipUVOutOfBounds(tipUV)) { return 0.0; }
+    return sampleTipWithHardness(tipUV);
+}
+
 // How much the tip marks at a texel. For a brush with fine lines, and while the
 // dab is small, it is the mean over the pixel, so that hairs and edges under a
 // pixel wide thin and pale; what a dab thinner than a pixel leaves of a line's
@@ -106,9 +117,7 @@ fn tipCoverage(fragPos: vec2<f32>, center: vec2<f32>, jSize: f32, jAngle: f32) -
     }
     var sum = 0.0;
     for (var i = 0; i < 16; i++) {
-        let place = vec2<f32>(f32(i % 4), f32(i / 4)) * 0.25 - 0.375;
-        let tipUV = computeTipUV(fragPos + place, center, jSize, jAngle);
-        if (!tipUVOutOfBounds(tipUV)) { sum += sampleTipWithHardness(tipUV); }
+        sum += tipAt(fragPos + tapPlace(i), center, jSize, jAngle);
     }
     return min(sum / 16.0 / clamp(jSize, 0.25, 1.0), 1.0);
 }
