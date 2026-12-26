@@ -20,6 +20,15 @@ fn metHeight(own: f32, other: f32, share: f32) -> f32 {
     return (sum - less * 0.5) / (1.0 - less);
 }
 
+// The same for heights as the picture has them, which are not spread evenly: a
+// mean of two places has less contrast than either, and gets it back about
+// `u_grain.y`, the picture's own mean.
+fn metGrain(own: f32, other: f32, share: f32) -> f32 {
+    if (share <= 0.0) { return own; }
+    let less = 1.0 - share;
+    return clamp(params.u_grain.y + (mix(own, other, share) - params.u_grain.y) / sqrt(share * share + less * less), 0.0, 1.0);
+}
+
 fn latticeNoise(at: vec2<f32>) -> f32 {
     let cell = floor(at);
     let within = at - cell;
@@ -121,15 +130,21 @@ fn fs_main(@location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {
             let coverage = clamp(result.a / max(params.u_strength, 0.001), 0.0, 1.0);
             let softness = params.u_height.y;
             let level = mix(1.0 + softness, -softness, coverage * params.u_height.x);
-            let elsewhere = textureSampleLevel(u_brushTexture, u_brushTexture_sampler, fract(texUV + params.u_strokePlace), 0.0).g;
-            let height = metHeight(texel.g, elsewhere, params.u_height.w * MOST_ELSEWHERE);
+            let elsewhere = textureSampleLevel(u_brushTexture, u_brushTexture_sampler, fract(texUV + params.u_strokePlace), 0.0);
+            var height = metHeight(texel.g, elsewhere.g, params.u_height.w * MOST_ELSEWHERE);
+            if (params.u_grain.x > 0.0) { height = metGrain(texVal, elsewhere.r, params.u_height.w * MOST_ELSEWHERE); }
             let grain = smoothstep(level - softness, level + softness, height);
             // Haze lies in the pits too, as dust does.
             let m = params.u_strength * mix(grain, 1.0, params.u_height.z * coverage);
             result = vec4<f32>(result.rgb * (m / max(result.a, 0.001)), m);
         } else {
-            var m = 1.0 - 2.0 * (1.0 - result.a) * (1.0 - texVal);
-            if (result.a < 0.5) { m = 2.0 * result.a * texVal; }
+            var grain = texVal;
+            if (params.u_height.w > 0.0) {
+                let elsewhere = textureSampleLevel(u_brushTexture, u_brushTexture_sampler, fract(texUV + params.u_strokePlace), 0.0).r;
+                grain = metGrain(texVal, elsewhere, params.u_height.w * MOST_ELSEWHERE);
+            }
+            var m = 1.0 - 2.0 * (1.0 - result.a) * (1.0 - grain);
+            if (result.a < 0.5) { m = 2.0 * result.a * grain; }
             result = vec4<f32>(result.rgb * (m / max(result.a, 0.001)), m);
         }
     }

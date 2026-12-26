@@ -295,6 +295,7 @@ fn draw_dabs(
         is_fine: i32::from(engine.brush.marks.is_fine),
         edge_variation: engine.brush.marks.edge_variation,
         streakiness: engine.brush.marks.streakiness,
+        grain: [f32::from(engine.brush.marks.has_own_heights), engine.brush.texture_mean],
     };
     let mut pass = engine.pass(shader, base);
     if let Some(mask) = live_texture(engine, engine.selection_mask_texture) {
@@ -351,7 +352,7 @@ pub struct HeightBlend {
     /// The share of the paint that lies in the pits too.
     pub haze: f32,
     /// How differently each stroke meets the paper: strokes over each other
-    /// then fill what one alone leaves bare.
+    /// then fill what one alone leaves bare. An overlaid texture has this too.
     pub build_up: f32,
 }
 
@@ -394,6 +395,9 @@ pub struct MarkStyle {
     /// How much less paint some hairs carry than others, 0 to 1, so that a stroke
     /// is streaked along its way. A dab has to say its heading.
     pub streakiness: f32,
+    /// For blend mode 3: a texture's heights are its brightness, not their rank,
+    /// so that one with a few pits in a flat field stays one.
+    pub has_own_heights: bool,
 }
 
 impl MarkStyle {
@@ -401,7 +405,7 @@ impl MarkStyle {
     /// leaves out, or that make no sense, are off.
     pub fn from_numbers(numbers: &[f32]) -> Self {
         let share = |i: usize| numbers.get(i).copied().filter(|v| v.is_finite()).unwrap_or(0.0).clamp(0.0, 1.0);
-        MarkStyle { dry_look: share(0), is_fine: share(1) >= 0.5, is_grain_anywhere: share(2) >= 0.5, edge_variation: share(3), streakiness: share(4) }
+        MarkStyle { dry_look: share(0), is_fine: share(1) >= 0.5, is_grain_anywhere: share(2) >= 0.5, edge_variation: share(3), streakiness: share(4), has_own_heights: share(5) >= 0.5 }
     }
 }
 

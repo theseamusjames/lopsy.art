@@ -387,6 +387,7 @@ pub fn upload_brush_texture(engine: &mut EngineInner, data: &[u8], width: u32, h
     engine.brush.texture = Some(tex);
     engine.brush.texture_width = width;
     engine.brush.texture_height = height;
+    engine.brush.texture_mean = data.iter().map(|v| f32::from(*v)).sum::<f32>() / 255.0 / data.len().max(1) as f32;
     Ok(())
 }
 

@@ -157,6 +157,8 @@ uniforms! {
         pub is_fine: i32,
         pub edge_variation: f32,
         pub streakiness: f32,
+        /// Whether heights count as the picture has them, and their mean.
+        pub grain: [f32; 2],
     }
 }
 
