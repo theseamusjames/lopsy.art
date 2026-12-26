@@ -201,7 +201,7 @@ const MARGIN = 0.03;
 //
 // The wasm's raw budget was raised by 44 KB (+0.7 %), the least that lets a
 // local release build of the brush work pass (6,313,391 B, +3.74 % over the old
-// budget; gzip, what a visitor downloads, is +0.9 % and keeps its budget): a
+// budget; gzip, what a visitor downloads, is +1.7 % and keeps its budget): a
 // stroke's passes as a whole (rim, light on thick paint, washes that merge), and
 // the dab shader's drying, streaks, build-up and fine lines. The dab shader is
 // embedded once for each of its three tips, some 14 KB each; one program for all
