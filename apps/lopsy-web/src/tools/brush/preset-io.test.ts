@@ -1,0 +1,39 @@
+import { describe, expect, it } from 'vitest';
+import { presetsFromJson, presetsToJson } from './preset-io';
+import type { BrushPreset, BrushTextureData } from '../../types/brush';
+
+const paper: BrushTextureData = { id: 'texture-paper', name: 'Paper', width: 2, height: 2, data: new Uint8ClampedArray([0, 90, 180, 255]) };
+const plain: BrushPreset = {
+  id: 'a', name: 'Plain', tip: null, size: 12, hardness: 80, spacing: 5, scatter: 0, angle: 0, opacity: 90, flow: 100, isCustom: true,
+};
+const grainy: BrushPreset = { ...plain, id: 'b', name: 'Grainy', texture: { data: paper, blendMode: 'overlay', scale: 150 } };
+
+describe('a preset with a texture in a brushes file', () => {
+  it('comes back with it, and one texture for brushes that share it', () => {
+    const back = presetsFromJson(presetsToJson([plain, grainy, { ...grainy, name: 'Too' }]));
+    expect(back[0]!.texture).toBeUndefined();
+    const texture = back[1]!.texture!;
+    expect(texture).toMatchObject({ blendMode: 'overlay', scale: 150, data: { name: 'Paper', width: 2, height: 2 } });
+    expect([...texture.data.data]).toEqual([0, 90, 180, 255]);
+    expect(texture.data.id).toMatch(/^texture-custom-/);
+    expect(back[2]!.texture!.data).toBe(texture.data);
+  });
+
+  it('takes the texture that is there already', () => {
+    expect(presetsFromJson(presetsToJson([grainy]), [paper])[0]!.texture!.data).toBe(paper);
+  });
+
+  it('is kept without a texture that makes no sense', () => {
+    const file = JSON.parse(presetsToJson([grainy, grainy])) as { presets: Array<{ texture: Record<string, unknown> }> };
+    file.presets[0]!.texture.width = 3;
+    Object.assign(file.presets[1]!.texture, { blendMode: 'dissolve', scale: 9000 });
+    const [short, odd] = presetsFromJson(JSON.stringify(file));
+    expect(short!.texture).toBeUndefined();
+    expect(odd!.texture).toMatchObject({ blendMode: 'multiply', scale: 300 });
+  });
+
+  it('reads a file from before presets had one', () => {
+    const { texture: _none, ...old } = JSON.parse(presetsToJson([grainy])).presets[0];
+    expect(presetsFromJson(JSON.stringify({ version: 1, presets: [old] }))[0]).toMatchObject({ name: 'Grainy', size: 12, isCustom: true });
+  });
+});
