@@ -119,6 +119,10 @@ export interface BrushMarks {
   readonly isWash: boolean;
 }
 
+/** What a built-in brush imitates. */
+export type BrushMedium =
+  | 'pencil' | 'charcoal' | 'chalk' | 'pastel' | 'pen' | 'marker' | 'watercolor' | 'gouache' | 'acrylic' | 'oil';
+
 /** A saved brush preset with tip shape and stroke parameters. */
 export interface BrushPreset extends Partial<BrushMarks> {
   readonly id: string;
@@ -147,6 +151,8 @@ export interface BrushPreset extends Partial<BrushMarks> {
   readonly flow: number;
   /** true for user-created or imported presets; false for built-in. */
   readonly isCustom: boolean;
+  /** Only a built-in has one. */
+  readonly medium?: BrushMedium;
   // Dynamics (optional for backwards compat with existing presets)
   readonly sizeJitter?: number;
   readonly hardnessJitter?: number;

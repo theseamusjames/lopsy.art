@@ -1,9 +1,9 @@
-import type { BrushPreset, BrushPresetTexture, BrushTextureBlendMode, BrushTextureData, BrushTipData, SubBrush } from '../../types/brush';
+import type { BrushMedium, BrushPreset, BrushPresetTexture, BrushTextureBlendMode, BrushTextureData, BrushTipData, SubBrush } from '../../types/brush';
 
 /** In the order the preset grid has them. */
 export const MEDIA_FAMILIES = [
   'pencil', 'charcoal', 'chalk', 'pastel', 'pen', 'marker', 'watercolor', 'gouache', 'acrylic', 'oil',
-] as const;
+] as const satisfies readonly BrushMedium[];
 
 type SubBrushOfFile = Omit<SubBrush, 'tip' | 'tipPresetId'> & { readonly tip: string | null };
 
@@ -11,7 +11,7 @@ type SubBrushOfFile = Omit<SubBrush, 'tip' | 'tipPresetId'> & { readonly tip: st
  * A built-in brush that imitates a medium: a preset whose pictures are named
  * instead of held. One file each in `media/`; the file's name is its id.
  */
-export interface MediaBrush extends Omit<BrushPreset, 'id' | 'isCustom' | 'flow' | 'tip' | 'texture' | 'subBrushes'> {
+export interface MediaBrush extends Omit<BrushPreset, 'id' | 'isCustom' | 'medium' | 'flow' | 'tip' | 'texture' | 'subBrushes'> {
   readonly family: (typeof MEDIA_FAMILIES)[number];
   /** Its place in the family. */
   readonly order: number;
@@ -70,7 +70,7 @@ export function picturesOf(brush: MediaBrush): { tips: string[]; textures: strin
 }
 
 export function mediaPreset(id: string, brush: MediaBrush, pictures: MediaPictures): BrushPreset {
-  const { family: _family, order: _order, tip, texture, subBrushes, ...settings } = brush;
+  const { family, order: _order, tip, texture, subBrushes, ...settings } = brush;
   const pictureOf = (name: string | null) => (name === null ? null : pictures.tip(name));
   return {
     ...settings,
@@ -78,6 +78,7 @@ export function mediaPreset(id: string, brush: MediaBrush, pictures: MediaPictur
     tip: pictureOf(tip),
     flow: 100,
     isCustom: false,
+    medium: family,
     subBrushes: subBrushes?.map((s) => ({ ...s, tip: pictureOf(s.tip) })),
     texture: texture && mediaTexture(texture, pictures),
   };

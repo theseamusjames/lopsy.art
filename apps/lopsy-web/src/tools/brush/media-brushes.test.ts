@@ -69,7 +69,7 @@ describe('built-in media brushes', () => {
       texture: { picture: 'paper', blendMode: 'overlay', scale: 50 }, subBrushes: [sub, { ...sub, tip: 'a' }],
     }, { tip: () => picture, texture: () => paper });
     expect(preset).toEqual({
-      id: 'builtin-x', name: 'X', tip: picture, size: 9, hardness: 80, spacing: 5, scatter: 0, angle: 0, opacity: 70, flow: 100, isCustom: false,
+      id: 'builtin-x', name: 'X', tip: picture, size: 9, hardness: 80, spacing: 5, scatter: 0, angle: 0, opacity: 70, flow: 100, isCustom: false, medium: 'oil',
       texture: { data: paper, blendMode: 'overlay', scale: 50, isPaper: false }, subBrushes: [sub, { ...sub, tip: picture }],
     });
   });
