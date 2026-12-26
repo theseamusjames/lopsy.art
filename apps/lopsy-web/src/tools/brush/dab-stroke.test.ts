@@ -6,7 +6,7 @@ import { DEFAULT_BRUSH_SPEED_SETTINGS } from './brush-speed-settings';
 import type { PenReading } from './pen-reading';
 
 const plain: DabStrokeBrush = {
-  size: 20, hardness: 100, opacity: 100, spacing: 10, scatter: 0, angle: 0, isTurnedByStroke: false, fade: 0, taper: 0, dryOut: 0, pooling: 0, sizeJitter: 0, hardnessJitter: 0,
+  size: 20, hardness: 100, opacity: 100, spacing: 10, scatter: 0, angle: 0, isTurnedByStroke: false, fade: 0, taper: 0, dryOut: 0, pooling: 0, streakiness: 0, fineLines: false, sizeJitter: 0, hardnessJitter: 0,
   speed: DEFAULT_BRUSH_SPEED_SETTINGS, pen: brushPenSettings(undefined),
 };
 const press = (pressure: number, altitude = 90, azimuth = 0): PenReading => {

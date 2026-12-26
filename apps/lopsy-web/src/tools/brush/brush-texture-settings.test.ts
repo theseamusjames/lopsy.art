@@ -17,6 +17,8 @@ describe('brush-texture-settings clamps and defaults (#453)', () => {
       softness: 12,
       haze: 0,
       buildUp: 0,
+      isRanked: true,
+      startsAnywhere: false,
     } satisfies BrushTextureSettings);
   });
 

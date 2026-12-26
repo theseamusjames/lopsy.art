@@ -19,6 +19,20 @@ describe('a texture that is a height, in a brushes file', () => {
   });
 });
 
+describe('how a brush marks and what its texture does, in a brushes file', () => {
+  it('comes back where it is on, and is not said where it is not', () => {
+    const marked: BrushPreset = {
+      ...grainy, dryLook: 70, streakiness: 400, edgeVariation: 0, fineLines: true, texture: { ...grainy.texture!, buildUp: 40, isRanked: false, startsAnywhere: true },
+    };
+    const text = presetsToJson([marked, { ...grainy, dryLook: 0, texture: { ...grainy.texture!, buildUp: 0, isRanked: true, startsAnywhere: false } }]);
+    const [on, off] = presetsFromJson(text);
+    expect(on).toMatchObject({ dryLook: 70, streakiness: 100, fineLines: true, texture: { buildUp: 40, isRanked: false, startsAnywhere: true } });
+    expect(on).not.toHaveProperty('edgeVariation');
+    for (const key of ['dryLook', 'streakiness', 'fineLines']) expect(off).not.toHaveProperty(key);
+    for (const key of ['buildUp', 'isRanked', 'startsAnywhere']) expect(off!.texture).not.toHaveProperty(key);
+  });
+});
+
 describe('what a pen does, in a brushes file', () => {
   it('comes back, filled up and in range, and is absent where there was none', () => {
     const [none, some] = presetsFromJson(presetsToJson([plain, { ...plain, pen: { lightestSize: 12, flatSize: 900 } }]));

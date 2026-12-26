@@ -56,8 +56,12 @@ one that is in `engine/brushes/` is taken.
   about 40 a light touch is paler as well as sparser, which graphite and pastel
   want; `haze` (0 to 100) lays that share of the paint in the pits too;
   `buildUp` (0 to 100) lets strokes over each other fill what one leaves bare.
+  `buildUp` works with `overlay` too: pits then fill as layers build.
+  `isRanked: false` has the heights as bright as the picture is, for one with few pits.
   Look at light shading at 300 %: with the default softness a speck is all or
   nothing.
+- **`startsAnywhere: true`**, for a texture that is not the paper's: each stroke begins
+  at a place of its own in it, not at the picture's middle.
 - **`isSmooth: true`** draws a curve through the pointer's exact positions. A pen's
   strokes have that anyway if the brush has a `pen`; this gives it to a mouse.
   Every media brush wants it.
@@ -80,6 +84,16 @@ one that is in `engine/brushes/` is taken.
   The hairs lie along the stroke; with
   `isTurnedByStroke` the tip's do too.
   Do not fake it with a texture that starts with the stroke.
+- **`dryLook`** (0 to 100) is how the last of `dryOut` looks: 0 is ink, whose tracks stay
+  whole and strong; 100 thick paint, a field of fine scratches that the paper breaks
+  up and that pale. 50 to 100 for gouache, acrylic, oil and a knife.
+- **`streakiness`** (0 to 100) gives some hairs less paint than others: tone that changes
+  hair by hair along the stroke, where `fade`, `opacityJitter` and a wide texture change
+  all of it at once. 20 to 40 is much. It takes off paint, so it pales the stroke a little.
+- **`edgeVariation`** (0 to 100) draws a picture tip's hairs in at both ends of the
+  stroke, differently for each, so that not every stroke lifts with the same edge.
+- **`fineLines: true`** lets a line under two pixels thin and pale; without it a line is
+  never under 1.6 px. For every pen and pencil, and any brush that comes to a point.
 - **`pooling`** (0 to 100) gathers ink where a stroke starts and the hand rests.
 - **A mouse** presses fully unless the brush's `pen` says otherwise, and most people
   draw with one. `mousePressure` (1 to 100) is what it is taken to press with: the
