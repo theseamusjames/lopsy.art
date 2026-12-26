@@ -11,11 +11,9 @@ const gouache: MediaBrush = {
   scatter: 0,
   angle: 0,
   opacity: 100,
-  sizeJitter: 14,
-  angleJitter: 3,
   isTurnedByStroke: true,
-  pen: { lightestSize: 30, lightestOpacity: 92 },
-  texture: { picture: 'paint-load', blendMode: 'overlay', scale: 300 },
+  pen: { lightestSize: 28, lightestOpacity: 85 },
+  texture: { picture: 'paper-cold-press', blendMode: 'overlay', scale: 100, isPaper: true },
 };
 
 export default gouache;

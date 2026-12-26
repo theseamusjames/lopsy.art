@@ -1,16 +1,19 @@
-import { lanes } from '../../bristles.mjs';
-import { drawn, mix, noise, smoothstep } from '../../picture.mjs';
+import { hairs } from '../../bristles.mjs';
+import { clamp, drawn, mix } from '../../picture.mjs';
 
-/** A soft round brush full of gouache: an even middle with the faintest hairs in it, and a soft, definite rim. */
+/**
+ * A soft round brush full of gouache: a crisp, uneven rim where hairs end at
+ * different lengths, and a body that is nearly even, with fine streaks in it.
+ */
 export default function gouacheRound() {
-  const side = 112;
-  const hairs = lanes(831, 34, (random) => 0.6 + 0.4 * random() ** 0.5);
-  const values = drawn(side, side, (px, py) => {
-    const [x, y] = [px * 2 - 1, py * 2 - 1];
-    const turn = Math.atan2(y, x) / (2 * Math.PI) + 0.5;
-    const reach = Math.hypot(x, y) / (0.93 + 0.09 * (noise(turn, 0.5, 9, 1, 832) - 0.5) + 0.05 * (noise(turn, 0.5, 23, 1, 833) - 0.5));
-    const hair = hairs(py);
-    return (1 - smoothstep(0.86, 1.04, reach)) * mix(0.76, 1, hair.load * (0.7 + 0.3 * smoothstep(0, 0.6, hair.middle)));
+  const [width, height] = [88, 96];
+  const values = drawn(width, height, (x, y) => {
+    const v = y * 2 - 1;
+    const round = Math.sqrt(Math.max(0, 1 - Math.abs(v) ** 2.1));
+    const [long, short] = [hairs(y, 15, 833), hairs(y, 19, 836)];
+    const [from, to] = [0.5 - (0.36 + 0.12 * long) * round, 0.5 + (0.36 + 0.12 * short) * round];
+    const load = mix(0.76, 0.98, hairs(y, 18, 831) * 0.6 + hairs(y, 7, 838) * 0.4);
+    return load * clamp((x - from) * width / 2.4) * clamp((to - x) * width / 2.4) * clamp(((1 - Math.abs(v)) * height) / 2 / 2);
   });
-  return { width: side, values };
+  return { width, height, values };
 }
