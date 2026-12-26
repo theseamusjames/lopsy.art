@@ -166,7 +166,7 @@ describe('DabStroke', () => {
   });
 
   it('tapers a mouse in and out, all but a click', () => {
-    const brush = { size: 10, pen: brushPenSettings({ lightestSize: 10, curve: 100, mouseTaper: 100 }) };
+    const brush = { size: 10, pen: brushPenSettings({ lightestSize: 10, curve: 100, mouseTaper: 100, mouseTaperLength: 250 }) };
     const stroke = new DabStroke({ ...plain, ...brush }, chance());
     const held = [0, 50, 100, 150, 200].flatMap((x) => stroke.add({ x, y: 0 }, null, x));
     // The end waits, as nobody knows yet that it is one.

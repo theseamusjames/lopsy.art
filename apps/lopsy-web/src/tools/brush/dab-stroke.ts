@@ -91,12 +91,11 @@ const STEADY_PACE = 0.25;
 /** A mouse's pressure follows its speed in about so many milliseconds. */
 const PRESS_MS = 120;
 /**
- * A mouse's stroke that tapers is pressed in and lifted off over this many of the
- * brush's sizes, within these pixels. The end is held back by as much, as only
+ * A mouse's stroke that tapers is pressed in and lifted off over a length the brush
+ * says, within these pixels. The end is held back by as much, as only
  * the button's release tells where it is.
  */
-const TAPER_SIZES = 2.5;
-const TAPER_LEAST = 10;
+const TAPER_LEAST = 4;
 const TAPER_MOST = 60;
 /** Dabs of a tip whose edge is under a pixel thick leave pixels bare between them when they are a pixel apart. */
 const LEAST_STEP = 0.5;
@@ -379,7 +378,7 @@ export class DabStroke {
   private letGo(dabs: Dab[], isEnd: boolean): void {
     const end = this.trail[this.trail.length - 1];
     if (!this.isTapering || !end) return;
-    const reach = Math.max(TAPER_LEAST, Math.min(TAPER_MOST, this.brush.size * TAPER_SIZES));
+    const reach = Math.max(TAPER_LEAST, Math.min(TAPER_MOST, (this.brush.size * this.brush.pen.mouseTaperLength) / 100));
     // A click is a whole mark.
     const isClick = isEnd && end.at === 0;
     const pressed = ({ node, at }: { node: Node; at: number }): Node => {

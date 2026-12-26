@@ -8,7 +8,7 @@ describe('brush pen settings', () => {
   });
 
   it('fill up what is left out and stay in range', () => {
-    expect(brushPenSettings({ lightestSize: -4, flatSize: 900 })).toEqual({ lightestSize: 0, lightestOpacity: 100, flatSize: 500, isTurnedByPen: false, curve: 60, mousePressure: 100, mouseSpeed: 0, mouseTaper: 0 });
+    expect(brushPenSettings({ lightestSize: -4, flatSize: 900 })).toEqual({ lightestSize: 0, lightestOpacity: 100, flatSize: 500, isTurnedByPen: false, curve: 60, mousePressure: 100, mouseSpeed: 0, mouseTaper: 0, mouseTaperLength: 150 });
     expect(clampBrushPenSetting('lightestOpacity', Number.NaN)).toBe(100);
     expect(clampBrushPenSetting('flatSize', 20)).toBe(100);
   });

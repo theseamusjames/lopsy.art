@@ -412,6 +412,7 @@ export function BrushModal() {
             <Slider label="Mouse Pressure" value={pen.mousePressure} min={1} max={100} onChange={(v) => setBrushPenSetting('mousePressure', v)} />
             <Slider label="Mouse Speed" value={pen.mouseSpeed} min={0} max={100} onChange={(v) => setBrushPenSetting('mouseSpeed', v)} />
             <Slider label="Mouse Taper" value={pen.mouseTaper} min={0} max={100} onChange={(v) => setBrushPenSetting('mouseTaper', v)} />
+            <Slider label="Taper Length" value={pen.mouseTaperLength} min={20} max={400} onChange={(v) => setBrushPenSetting('mouseTaperLength', v)} />
           </div>
         );
       case 'texture':

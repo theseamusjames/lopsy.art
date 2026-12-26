@@ -85,7 +85,8 @@ one that is in `engine/brushes/` is taken.
   draw with one. `mousePressure` (1 to 100) is what it is taken to press with: the
   level at which the brush looks most like itself. `mouseSpeed` (0 to 100) presses
   harder when slow and lighter when fast. `mouseTaper` (0 to 100) presses the stroke
-  in and lifts it off, over 2.5 sizes at each end. Look at them with `--mouse`.
+  in and lifts it off, over `mouseTaperLength` (20 to 400 % of its size, 150 if
+  left out) at each end; the mark trails the pointer by that, so keep it short. Look at them with `--mouse`.
 - **`pen.curve`** (20 to 300, 60 if left out) is how pressure is felt: over 100, the
   ends of a stroke are pointed.
 - **`wetEdge`** (0 to 100) darkens a stroke's rim. A tip whose own rim is soft
