@@ -370,7 +370,7 @@ fn a_drying_brush_leaves_gaps_along_its_way_not_a_paler_mark() {
 
 #[test]
 fn the_last_of_thick_paint_is_paler_finer_and_broken() {
-    let paint = MarkStyle { dry_look: 1.0 };
+    let paint = MarkStyle { dry_look: 1.0, ..MarkStyle::default() };
     let Some(ink) = dry_stroke(0.6, 0.0) else { return };
     let scratched = dry_stroke_of(paint, 0.6, 0.0).unwrap();
     let inside: Vec<(i32, i32)> = (45..75).flat_map(|y| (60..140).map(move |x| (x, y))).collect();
@@ -382,6 +382,40 @@ fn the_last_of_thick_paint_is_paler_finer_and_broken() {
     // Nothing of it shows before the paint runs out.
     assert_eq!(dry_stroke(0.0, 0.0), dry_stroke_of(paint, 0.0, 0.0));
     assert_eq!(MarkStyle::from_numbers(&[f32::NAN]), MarkStyle::default());
+}
+
+#[test]
+fn a_fine_line_is_as_much_paint_as_it_is_wide() {
+    // A shallow climb, whose steps would show.
+    let line = |marks: MarkStyle, size: f64, has_tip: bool| {
+        let mut e = engine(0)?;
+        if has_tip {
+            paint::upload_brush_tip(&mut e, &[255; 64 * 64], 64, 64).unwrap();
+            paint::set_brush_tip_state(&mut e, true, 0.0, false);
+        }
+        paint::set_brush_marks(&mut e, marks);
+        paint::begin_stroke(&mut e, LAYER).unwrap();
+        let dabs: Vec<f64> = (0..240).flat_map(|i| numbers([40.0 + f64::from(i) * 0.5, 50.3 + f64::from(i) * 0.04, size, 1.0, 1.0], 0.0, 0.0)).collect();
+        paint::apply_brush_dab_run(&mut e, LAYER, &dabs, [0.0, 0.0, 0.0, 1.0], 0.0, 0.0, 0.0);
+        paint::end_stroke(&mut e, LAYER);
+        let pixels = layer_pixels(&e);
+        // The paint in each column.
+        Some((60..140).map(|x| (30..80).map(|y| alpha(&pixels, x, y)).sum::<f32>()).collect::<Vec<f32>>())
+    };
+    let fine = MarkStyle { is_fine: true, ..MarkStyle::default() };
+    for has_tip in [false, true] {
+        for size in [0.5, 1.0, 1.5, 2.5] {
+            let Some(columns) = line(fine, size, has_tip) else { return };
+            let mean = columns.iter().sum::<f32>() / columns.len() as f32;
+            assert!((mean / size as f32 - 1.0).abs() < 0.3, "{mean} for {size}, tip {has_tip}");
+            let uneven = columns.iter().map(|c| (c - mean).abs()).fold(0.0, f32::max) / mean;
+            assert!(uneven < 0.3, "{uneven} for {size}, tip {has_tip}");
+        }
+        // Large ones are the same to the bit.
+        assert_eq!(line(fine, 40.0, has_tip), line(MarkStyle::default(), 40.0, has_tip));
+    }
+    let (half, one) = (line(MarkStyle::default(), 0.5, false).unwrap(), line(MarkStyle::default(), 1.5, false).unwrap());
+    assert_eq!(half, one, "without it no line is thinner than a pixel and a half");
 }
 
 #[test]

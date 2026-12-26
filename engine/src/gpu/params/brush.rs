@@ -154,6 +154,7 @@ uniforms! {
         pub tip_warp: [f32; 4],
         /// `MarkStyle::dry_look`, and 1 where the texture is the paper's.
         pub dry_look: [f32; 2],
+        pub is_fine: i32,
     }
 }
 
