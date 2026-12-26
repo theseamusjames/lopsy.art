@@ -9,14 +9,10 @@ const paletteKnife: MediaBrush = {
   hardness: 100,
   spacing: 2,
   scatter: 0,
-  angle: 0,
+  angle: 329,
   opacity: 100,
-  isTurnedByStroke: true,
-  pen: { lightestSize: 92, lightestOpacity: 50 },
-  texture: { picture: 'knife-skips', blendMode: 'height', fill: 100, softness: 5, buildUp: 60, scale: 240 },
-  subBrushes: [
-    { tip: 'knife-slab', sizeRatio: 1, hardness: 100, opacityRatio: 0.86, angleOffset: 0, sizeJitter: 0, angleJitter: 0, opacityJitter: 0 },
-  ],
+  pen: { lightestSize: 95, lightestOpacity: 40, isTurnedByPen: true },
+  texture: { picture: 'knife-skips', blendMode: 'height', fill: 100, softness: 10, buildUp: 0, scale: 120 },
 };
 
 export default paletteKnife;
