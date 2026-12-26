@@ -411,6 +411,37 @@ fn a_strokes_own_texture_starts_at_its_middle_unless_it_may_start_anywhere() {
 }
 
 #[test]
+fn each_strokes_ends_are_uneven_in_their_own_way_if_they_are_to_be() {
+    // Where each row of eight strokes begins and where it ends.
+    let ends = |edge_variation: f32| {
+        let mut e = engine(0)?;
+        paint::upload_brush_tip(&mut e, &[255; 64 * 64], 64, 64).unwrap();
+        paint::set_brush_tip_state(&mut e, true, 0.0, false);
+        paint::set_brush_marks(&mut e, MarkStyle { edge_variation, ..MarkStyle::default() });
+        Some((0..8).map(|_| {
+            paint::begin_stroke(&mut e, LAYER).unwrap();
+            dabs(&mut e, 60, 140);
+            let stroke = block_on(e.gpu().read_rgba_f32(e.brush.stroke_textures[LAYER], 0, 0, W, H)).expect("pixels");
+            paint::end_stroke(&mut e, LAYER);
+            (42..78).map(|y| {
+                let painted = |x: &i32| alpha(&stroke, *x, y) > 0.2;
+                ((0..W as i32).find(painted).unwrap(), (0..W as i32).rev().find(painted).unwrap())
+            }).collect::<Vec<_>>()
+        }).collect::<Vec<_>>())
+    };
+    let Some(even) = ends(0.0) else { return };
+    assert!(even.iter().flatten().all(|end| *end == even[0][0]), "{:?}", even[0]);
+    let uneven = ends(1.0).unwrap();
+    for (i, stroke) in uneven.iter().enumerate() {
+        assert!(uneven[..i].iter().all(|other| other != stroke), "stroke {i} is like another");
+        for of in [|end: &(i32, i32)| end.0, |end: &(i32, i32)| 200 - end.1] {
+            let (least, most) = stroke.iter().map(of).fold((999, 0), |(a, b), v| (a.min(v), b.max(v)));
+            assert!(most - least >= 3 && least >= of(&even[0][0]) && most < of(&even[0][0]) + 12, "{least} to {most}");
+        }
+    }
+}
+
+#[test]
 fn a_fine_line_is_as_much_paint_as_it_is_wide() {
     // A shallow climb, whose steps would show.
     let line = |marks: MarkStyle, size: f64, has_tip: bool| {
