@@ -58,13 +58,12 @@
     ]
   ],
   "width": 30,
-  "side": 1.8,
   "colors": [
     "#0b0b0d",
     "#b3261e"
   ],
   "sizes": {
-    "handwriting": 0.32,
+    "handwriting": 0.34,
     "still-life": 0.24,
     "sphere": 0.24,
     "hatching": 0.36,
