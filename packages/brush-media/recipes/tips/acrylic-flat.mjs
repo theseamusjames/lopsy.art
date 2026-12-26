@@ -13,8 +13,8 @@ export default function acrylicFlat() {
     const corner = Math.min(y, 1 - y) * height;
     // Paint is pushed out to both sides.
     const load = Math.max(mix(0.66, 1, hairs(y, 21, 811)), 0.98 * (1 - smoothstep(2.5, 5, corner)));
-    const down = 0.3 + 0.1 * (noise(y, 0.5, 4, 1, 815) - 0.5) + 0.07 * (hairs(y, 13, 816) - 0.5);
-    const up = 0.58 + 0.14 * noise(y, 0.5, 5, 1, 818) + 0.16 * hairs(y, 23, 819);
+    const down = 0.3 + 0.1 * (noise(y, 0.5, 4, 1, 815) - 0.5) + 0.05 * (hairs(y, 9, 816) - 0.5);
+    const up = 0.56 + 0.16 * noise(y, 0.5, 5, 1, 818) + 0.24 * hairs(y, 9, 819) ** 3 + 0.04 * hairs(y, 23, 820);
     return load * clamp((x - down) * width / 1.8) * clamp((up - x) * width / 1.8) * clamp(corner / 1.8);
   });
   return { width, height, values };
