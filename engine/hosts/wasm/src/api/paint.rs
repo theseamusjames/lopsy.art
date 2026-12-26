@@ -223,7 +223,7 @@ pub fn set_brush_tip_variation(engine: &mut Engine, variation: f32) {
 
 /// The numbers are `MarkStyle`'s fields in their order, each 0 to 1.
 #[wasm_bindgen(js_name = "setBrushMarks")]
-pub fn set_brush_marks(engine: &mut Engine, numbers: &[f32]) {
+pub fn set_brush_marks(engine: &mut Engine, numbers: &[f64]) {
     let marks = lopsy_engine::document::paint::brush_gpu::MarkStyle::from_numbers(numbers);
     lopsy_engine::commands::paint::set_brush_marks(&mut engine.inner, marks)
 }

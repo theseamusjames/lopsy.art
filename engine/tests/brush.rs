@@ -411,7 +411,7 @@ fn the_last_of_thick_paint_is_paler_finer_and_broken() {
     assert!(starts(&scratched) > starts(&ink) * 2, "{} {}", starts(&ink), starts(&scratched));
     // Nothing of it shows before the paint runs out.
     assert_eq!(dry_stroke(0.0, 0.0), dry_stroke_of(paint, 0.0, 0.0));
-    assert_eq!(MarkStyle::from_numbers(&[f32::NAN]), MarkStyle::default());
+    assert_eq!(MarkStyle::from_numbers(&[f64::NAN]), MarkStyle::default());
 }
 
 #[test]
