@@ -334,7 +334,7 @@ fn a_brush_that_asks_for_neither_paints_what_it_did() {
 
 /// A dab as a run has it: place, size, hardness and opacity, then the rest.
 fn numbers([x, y, size, hardness, opacity]: [f64; 5], angle: f64, dryness: f64) -> [f64; paint::DAB_NUMBERS] {
-    [x, y, size, hardness, opacity, angle, dryness, x, 0.0, 40.0, 0.0]
+    [x, y, size, hardness, opacity, angle, dryness, x, 0.0, 40.0, 0.0, 0.0]
 }
 
 #[test]
@@ -549,6 +549,26 @@ fn a_drying_brush_leaves_gaps_along_its_way_not_a_paler_mark() {
         };
         assert!(unlike(0, 4) > unlike(4, 0) * 2.0, "across {} along {}", unlike(0, 4), unlike(4, 0));
     }
+}
+
+#[test]
+fn a_dry_stroke_ends_in_the_shape_of_the_tip_where_the_brush_lifts() {
+    // How far beyond the last dab, at 170, each hair's track goes.
+    let ends = |lifts: f64| -> Option<Vec<i32>> {
+        let mut e = engine(0)?;
+        paint::begin_stroke(&mut e, LAYER).unwrap();
+        let mut dabs: Vec<f64> = (30..=170).flat_map(|x| numbers([f64::from(x), 60.0, 40.0, 1.0, 0.8], 0.0, 0.3)).collect();
+        *dabs.last_mut().unwrap() = lifts;
+        paint::apply_brush_dab_run(&mut e, LAYER, &dabs, [0.2, 0.4, 0.8, 1.0], 0.0, 0.0, 0.0);
+        paint::end_stroke(&mut e, LAYER);
+        let pixels = layer_pixels(&e);
+        Some((41..79).filter(|y| alpha(&pixels, 165, *y) > 0.6).map(|y| (165..195).rev().find(|x| alpha(&pixels, *x, y) > 0.4).unwrap() - 170).collect())
+    };
+    let Some(cut) = ends(0.0) else { return };
+    assert!(cut.iter().all(|x| (0..=3).contains(x)), "on its way they end on one line: {cut:?}");
+    let lifted = ends(1.0).unwrap();
+    let (nearest, furthest) = (lifted.iter().min().unwrap(), lifted.iter().max().unwrap());
+    assert!(*furthest > 15 && furthest - nearest > 5, "the tip is round: {lifted:?}");
 }
 
 #[test]

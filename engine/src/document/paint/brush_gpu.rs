@@ -166,6 +166,9 @@ pub struct BrushDab {
     /// For a brush whose paint is thick: how much of a lip it leaves here, 0 to 1,
     /// or how sharply it turns, 0 to -1.
     pub lip: f32,
+    /// 1 where the brush lifts, else 0. One that runs dry ends its tracks there in the
+    /// shape of its tip.
+    pub lifts: f32,
 }
 
 impl BrushDab {
@@ -327,6 +330,7 @@ fn draw_dabs_as(
         strength: engine.brush.strength,
         dry: first.dry(),
         full_size: first.full_size.max(1.0),
+        lifts: 0.0,
         tip_warp: tip_warp(engine.brush.tip_variation, engine.brush.stroke_number),
         dry_look: [engine.brush.marks.dry_look, f32::from(use_brush_texture && engine.brush.is_texture_of_paper)],
         is_fine: i32::from(engine.brush.marks.is_fine),
@@ -367,6 +371,7 @@ fn draw_dabs_as(
             angle: if use_brush_tip { dab.angle } else { 0.0 },
             dry: dab.dry(),
             full_size: dab.full_size.max(1.0),
+            lifts: dab.lifts,
             relief: [base.relief[0], base.relief[1], dab.lip],
             ..base
         });

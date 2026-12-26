@@ -84,7 +84,7 @@ pub fn apply_brush_dab_batch(
 }
 
 /// How many numbers [`apply_brush_dab_run`] has for a dab.
-pub const DAB_NUMBERS: usize = 11;
+pub const DAB_NUMBERS: usize = 12;
 
 /// Paint dabs that each have a size, hardness, opacity and angle of their own,
 /// for a stroke whose pen changes them on the way. `dabs` has
@@ -96,7 +96,7 @@ pub fn apply_brush_dab_run(
     let ink = brush_gpu::DabInk { color, flow: 1.0, size_jitter, angle_jitter, opacity_jitter };
     let dabs = dabs.chunks_exact(DAB_NUMBERS).filter(|d| d.iter().all(|v| v.is_finite())).map(|d| brush_gpu::BrushDab {
         x: d[0] as f32, y: d[1] as f32, size: d[2] as f32, hardness: d[3] as f32, opacity: d[4] as f32, angle: d[5] as f32,
-        dryness: d[6] as f32, travelled: d[7] as f32, heading: d[8] as f32, full_size: d[9] as f32, lip: d[10] as f32,
+        dryness: d[6] as f32, travelled: d[7] as f32, heading: d[8] as f32, full_size: d[9] as f32, lip: d[10] as f32, lifts: d[11] as f32,
     });
     brush_gpu::paint_dabs(engine, layer_id, &ink, dabs);
 }

@@ -29,6 +29,7 @@ struct Params {
     u_strength: f32,
     u_dry: vec4<f32>,
     u_fullSize: f32,
+    u_lifts: f32,
     u_tipWarp: vec4<f32>,
     u_dryLook: vec2<f32>,
     u_isFine: i32,

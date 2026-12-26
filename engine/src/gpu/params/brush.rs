@@ -150,6 +150,8 @@ uniforms! {
         /// `BrushDab`'s dryness, how far it has come, and its way.
         pub dry: [f32; 4],
         pub full_size: f32,
+        /// `BrushDab::lifts`.
+        pub lifts: f32,
         /// `tip_warp`: which side is up (0 for the tip as it is), and how its hairs move.
         pub tip_warp: [f32; 4],
         /// `MarkStyle::dry_look`, and 1 where the texture is the paper's.
