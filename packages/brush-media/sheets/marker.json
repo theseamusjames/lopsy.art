@@ -1,10 +1,60 @@
 {
   "layout": [
-    [380, ["strokes", 1.2], ["passes", 1]],
-    [430, ["wash", 1.1], ["painted", 1.1]],
-    [370, ["handwriting", 1], ["hatching", 0.8], ["wash", 0.7, "toned"]]
+    [
+      380,
+      [
+        "strokes",
+        1.2
+      ],
+      [
+        "passes",
+        1
+      ]
+    ],
+    [
+      400,
+      [
+        "wash",
+        1
+      ],
+      [
+        "area",
+        1
+      ],
+      [
+        "painted",
+        1
+      ]
+    ],
+    [
+      400,
+      [
+        "speeds",
+        1
+      ],
+      [
+        "sizes",
+        0.9
+      ],
+      [
+        "handwriting",
+        1.1
+      ],
+      [
+        "wash",
+        0.95,
+        "toned"
+      ]
+    ]
   ],
-  "width": 38,
-  "colors": ["#e2622b", "#2f7fa6"],
-  "sizes": { "handwriting": 0.26, "hatching": 0.45 }
+  "width": 40,
+  "colors": [
+    "#e2622b",
+    "#2f7fa6"
+  ],
+  "sizes": {
+    "handwriting": 0.24,
+    "sizes": 0.6,
+    "speeds": 0.9
+  }
 }
