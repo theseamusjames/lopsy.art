@@ -68,6 +68,7 @@ export interface GestureResult {
  */
 export const documentEnvironment: GestureEnvironment = {
   toCanvas: (x, y) => ({ x: Math.round(x), y: Math.round(y) }),
+  toExact: (x, y) => ({ x, y }),
   toPixel: (x, y) => ({ x: Math.floor(x), y: Math.floor(y) }),
 };
 

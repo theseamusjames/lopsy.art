@@ -70,6 +70,22 @@ pub fn apply_brush_dab_batch(
     lopsy_engine::commands::paint::apply_brush_dab_batch(&mut engine.inner, layer_id, points, stamp_size, hardness, r, g, b, a, opacity, flow, size_jitter, angle_jitter, opacity_jitter)
 }
 
+#[wasm_bindgen(js_name = "applyBrushDabRun")]
+pub fn apply_brush_dab_run(
+    engine: &mut Engine,
+    layer_id: &str,
+    dabs: &[f64],
+    r: f32,
+    g: f32,
+    b: f32,
+    a: f32,
+    size_jitter: f32,
+    angle_jitter: f32,
+    opacity_jitter: f32,
+) {
+    lopsy_engine::commands::paint::apply_brush_dab_run(&mut engine.inner, layer_id, dabs, [r, g, b, a], size_jitter, angle_jitter, opacity_jitter)
+}
+
 #[wasm_bindgen(js_name = "applyEraserDab")]
 pub fn apply_eraser_dab(
     engine: &mut Engine,
@@ -192,6 +208,39 @@ pub fn clear_brush_texture(engine: &mut Engine) {
 #[wasm_bindgen(js_name = "setBrushTextureState")]
 pub fn set_brush_texture_state(engine: &mut Engine, has_texture: bool, scale: f32, blend_mode: u32) {
     lopsy_engine::commands::paint::set_brush_texture_state(&mut engine.inner, has_texture, scale, blend_mode)
+}
+
+#[wasm_bindgen(js_name = "setBrushHeightBlend")]
+pub fn set_brush_height_blend(engine: &mut Engine, fill: f32, softness: f32, haze: f32, build_up: f32) {
+    let blend = lopsy_engine::document::paint::brush_gpu::HeightBlend { fill, softness, haze, build_up };
+    lopsy_engine::commands::paint::set_brush_height_blend(&mut engine.inner, blend)
+}
+
+#[wasm_bindgen(js_name = "setBrushTipVariation")]
+pub fn set_brush_tip_variation(engine: &mut Engine, variation: f32) {
+    lopsy_engine::commands::paint::set_brush_tip_variation(&mut engine.inner, variation)
+}
+
+#[wasm_bindgen(js_name = "setWashClock")]
+pub fn set_wash_clock(engine: &mut Engine, key: u32, now: f64) {
+    lopsy_engine::commands::paint::set_wash_clock(&mut engine.inner, key, now)
+}
+
+/// The numbers are `MarkStyle`'s fields in their order, each 0 to 1.
+#[wasm_bindgen(js_name = "setBrushMarks")]
+pub fn set_brush_marks(engine: &mut Engine, numbers: &[f64]) {
+    let marks = lopsy_engine::document::paint::brush_gpu::MarkStyle::from_numbers(numbers);
+    lopsy_engine::commands::paint::set_brush_marks(&mut engine.inner, marks)
+}
+
+#[wasm_bindgen(js_name = "setBrushStrength")]
+pub fn set_brush_strength(engine: &mut Engine, strength: f32) {
+    lopsy_engine::commands::paint::set_brush_strength(&mut engine.inner, strength)
+}
+
+#[wasm_bindgen(js_name = "setBrushPaperState")]
+pub fn set_brush_paper_state(engine: &mut Engine, is_texture_of_paper: bool, wet_edge: f32) {
+    lopsy_engine::commands::paint::set_brush_paper_state(&mut engine.inner, is_texture_of_paper, wet_edge)
 }
 
 #[wasm_bindgen(js_name = "getBuiltinBrushTip")]

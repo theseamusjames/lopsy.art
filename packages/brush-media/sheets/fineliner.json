@@ -1,0 +1,54 @@
+{
+  "layout": [
+    [
+      400,
+      [
+        "strokes",
+        1
+      ],
+      [
+        "handwriting",
+        1
+      ]
+    ],
+    [
+      400,
+      [
+        "speeds",
+        1
+      ],
+      [
+        "sizes",
+        0.9
+      ],
+      [
+        "hatching",
+        1
+      ]
+    ],
+    [
+      400,
+      [
+        "still-life",
+        1.1
+      ],
+      [
+        "wash",
+        0.95
+      ],
+      [
+        "ramp",
+        0.8
+      ],
+      [
+        "sphere",
+        0.8
+      ]
+    ]
+  ],
+  "width": 7,
+  "colors": [
+    "#0b0b0d",
+    "#1f4fa8"
+  ]
+}

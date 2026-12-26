@@ -83,6 +83,24 @@ pub fn apply_brush_dab_batch(
     brush_gpu::apply_dab_batch(&mut *engine, layer_id, points, stamp_size, hardness, r, g, b, a, opacity, flow, size_jitter, angle_jitter, opacity_jitter);
 }
 
+/// How many numbers [`apply_brush_dab_run`] has for a dab.
+pub const DAB_NUMBERS: usize = 12;
+
+/// Paint dabs that each have a size, hardness, opacity and angle of their own,
+/// for a stroke whose pen changes them on the way. `dabs` has
+/// [`DAB_NUMBERS`] for each, in `BrushDab`'s order. A symmetry copy is drawn
+/// through `set_brush_dab_transform`, as a batch's is.
+pub fn apply_brush_dab_run(
+    engine: &mut EngineInner, layer_id: &str, dabs: &[f64], color: [f32; 4], size_jitter: f32, angle_jitter: f32, opacity_jitter: f32,
+) {
+    let ink = brush_gpu::DabInk { color, flow: 1.0, size_jitter, angle_jitter, opacity_jitter };
+    let dabs = dabs.chunks_exact(DAB_NUMBERS).filter(|d| d.iter().all(|v| v.is_finite())).map(|d| brush_gpu::BrushDab {
+        x: d[0] as f32, y: d[1] as f32, size: d[2] as f32, hardness: d[3] as f32, opacity: d[4] as f32, angle: d[5] as f32,
+        dryness: d[6] as f32, travelled: d[7] as f32, heading: d[8] as f32, full_size: d[9] as f32, lip: d[10] as f32, lifts: d[11] as f32,
+    });
+    brush_gpu::paint_dabs(engine, layer_id, &ink, dabs);
+}
+
 pub fn apply_eraser_dab(
     engine: &mut EngineInner, layer_id: &str,
     cx: f64, cy: f64, stamp_size: f32, hardness: f32, opacity: f32,
@@ -350,9 +368,13 @@ pub fn upload_brush_texture(engine: &mut EngineInner, data: &[u8], width: u32, h
     for i in 0..pixel_count {
         let v = if i < data.len() { data[i] } else { 0 };
         rgba[i * 4] = v;
-        rgba[i * 4 + 1] = v;
         rgba[i * 4 + 2] = v;
         rgba[i * 4 + 3] = 255;
+    }
+    // Green is what the height blend reads.
+    let ranks = lopsy_core::brush::height_ranks(&data[..pixel_count.min(data.len())]);
+    for (texel, rank) in rgba.chunks_exact_mut(4).zip(ranks) {
+        texel[1] = rank;
     }
     if let Some(old) = engine.brush.texture.take() {
         engine.texture_pool.release(old);
@@ -381,6 +403,43 @@ pub fn set_brush_texture_state(engine: &mut EngineInner, has_texture: bool, scal
     engine.brush.has_texture = has_texture;
     engine.brush.texture_scale = scale;
     engine.brush.texture_blend_mode = blend_mode;
+}
+
+/// How a texture that is a height (blend mode 3) takes paint.
+pub fn set_brush_height_blend(engine: &mut EngineInner, blend: brush_gpu::HeightBlend) {
+    engine.brush.height_blend = blend;
+}
+
+/// How differently each stroke has the brush's tip, 0 (as it is) to 1.
+pub fn set_brush_tip_variation(engine: &mut EngineInner, variation: f32) {
+    engine.brush.tip_variation = if variation.is_finite() { variation.clamp(0.0, 1.0) } else { 0.0 };
+}
+
+/// For a brush that lays washes, before a stroke of it begins and before it ends:
+/// `key` says what brush and colour it is, as strokes merge only with their own, and
+/// `now` the time in milliseconds. It counts for the next of the two alone.
+pub fn set_wash_clock(engine: &mut EngineInner, key: u32, now: f64) {
+    engine.brush.wash_clock = Some(crate::document::paint::wash_gpu::WashClock { key, now });
+}
+
+/// How the brush marks, for the dabs from now on.
+pub fn set_brush_marks(engine: &mut EngineInner, marks: brush_gpu::MarkStyle) {
+    engine.brush.marks = marks;
+}
+
+/// The opacity the brush is set to, 0 to 1, for the dabs from now on. A dab's
+/// own is less by what a light touch or a fade takes off, and a texture that
+/// is a height makes less coverage of that, not a paler mark.
+pub fn set_brush_strength(engine: &mut EngineInner, strength: f32) {
+    engine.brush.strength = if strength.is_finite() { strength.clamp(0.0, 1.0) } else { 1.0 };
+}
+
+/// What a stroke does with its paper, for strokes that begin from now on:
+/// whether the brush's texture lies still under all of them, and how much
+/// darker their rims dry, 0 (as painted) to 1.
+pub fn set_brush_paper_state(engine: &mut EngineInner, is_texture_of_paper: bool, wet_edge: f32) {
+    engine.brush.is_texture_of_paper = is_texture_of_paper;
+    engine.brush.wet_edge = if wet_edge.is_finite() { wet_edge.clamp(0.0, 1.0) } else { 0.0 };
 }
 
 // Built-in brush tip bitmaps — auto-generated from engine/brushes/*.png

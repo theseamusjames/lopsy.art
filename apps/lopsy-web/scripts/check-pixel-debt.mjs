@@ -48,7 +48,7 @@ const LOPSY_ALLOWLIST = {
   // ──────────────────────────────────────────────────────────────────────
   'src/app/editor-store.test.ts': 5,
   'src/app/store/document-slice.test.ts': 1,              // #1545 selection-mask fixture
-  'src/app/tool-settings-store.test.ts': 5,
+  'src/app/tool-settings-store.test.ts': 6,                // +1: a preset's texture fixture
   'src/app/interactions/interaction-types.test.ts': 1,
   'src/app/interactions/move-handlers.test.ts': 1,
   'src/app/interactions/quick-mask-move.test.ts': 2,
@@ -103,6 +103,8 @@ const LOPSY_ALLOWLIST = {
   'src/test/canvas-mock.ts': 3,
   'src/tools/brush/brush-from-selection.test.ts': 3,
   'src/tools/brush/brush-texture-settings.test.ts': 1,
+  'src/tools/brush/media-brushes.test.ts': 1,              // 1x1 tip fixture
+  'src/tools/brush/preset-io.test.ts': 1,                  // 2x2 texture fixture
   'src/tools/crop/perspective-crop-interaction.test.ts': 1,
   'src/tools/crop/perspective-crop.test.ts': 3,             // see #441 (delete with prod file)
   'src/tools/fill/fill-interaction.test.ts': 4,              // +1: #780 no-re-upload fixture

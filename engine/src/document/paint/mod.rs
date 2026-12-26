@@ -12,3 +12,5 @@ pub mod clone_stamp_gpu;
 pub mod healing_brush_gpu;
 pub mod gradient_gpu;
 pub mod shape_gpu;
+pub mod stroke_finish_gpu;
+pub mod wash_gpu;

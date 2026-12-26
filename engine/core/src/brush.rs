@@ -1,3 +1,21 @@
+/// For each value, how many of them it is above, as a share of 255: values
+/// that are bunched together spread out evenly, in the order they were. A
+/// texture is covered by height through these, so that a brush that reaches a
+/// third of the way down covers a third of the paper, whatever paper it is.
+pub fn height_ranks(values: &[u8]) -> Vec<u8> {
+    let mut counts = [0_u64; 256];
+    for v in values {
+        counts[usize::from(*v)] += 1;
+    }
+    let mut below = 0;
+    let ranks = counts.map(|count| {
+        let middle = below as f64 + count as f64 / 2.0;
+        below += count;
+        (middle / values.len().max(1) as f64 * 255.0).round() as u8
+    });
+    values.iter().map(|v| ranks[usize::from(*v)]).collect()
+}
+
 /// Compute an edge distance field from a grayscale alpha mask.
 /// For each pixel with alpha > threshold, stores the distance to the nearest
 /// edge pixel (adjacent to a transparent pixel), normalized to [0, 255].
@@ -286,6 +304,14 @@ mod tests {
         let fx = px as f32 + 0.5 - cx;
         let fy = py as f32 + 0.5 - cy;
         (fx * fx + fy * fy).sqrt() <= size * 0.5
+    }
+
+    #[test]
+    fn heights_are_ranked_evenly_and_in_order() {
+        let ranks = height_ranks(&[200, 210, 220, 230]);
+        assert_eq!(ranks, [32, 96, 159, 223]);
+        assert_eq!(height_ranks(&[9, 9, 9]), [128, 128, 128]);
+        assert!(height_ranks(&[]).is_empty());
     }
 
     #[test]

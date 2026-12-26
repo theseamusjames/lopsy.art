@@ -6,6 +6,8 @@ import type { LayerHistoryBefore } from '../store/layer-gpu-capture';
 import type { TextFrame } from '../../tools/text/text-transform';
 import type { MoveAlignmentContext } from './move-alignment';
 import type { LayerAlphaContent } from './layer-alpha-selection';
+import type { DabStroke } from '../../tools/brush/dab-stroke';
+import type { PenReading } from '../../tools/brush/pen-reading';
 
 /**
  * Discriminated union describing which canvas gesture is active.
@@ -229,6 +231,8 @@ export interface InteractionState {
   spacingRemainder?: number;
   symmetryCenter?: Point;
   strokePoints?: Array<{ x: number; y: number }>;
+  /** The Brush's stroke when its dabs differ from each other (`dab-stroke.ts`). */
+  dabStroke?: DabStroke;
   strokeColor?: { r: number; g: number; b: number; a: number };
   lastPointTime?: number;
   smoothedSpeed?: number;
@@ -311,6 +315,14 @@ export interface InteractionContext {
   clientY: number;
   /** Click count (MouseEvent.detail); 2 for a double-click. */
   clickDetail?: number;
+  /** The pointer's position in document space, unrounded. */
+  exactPos?: Point;
+  /** Document pixels in one of the pointer's own; absent when its position is exact. */
+  pointerStep?: number;
+  /** What the pen that made the event says of itself; null or absent without one. */
+  pen?: PenReading | null;
+  /** When the pointer was there, on `performance.now()`'s clock; absent for a path nobody drew, which has no speed. */
+  time?: number;
   stateRef: MutableRefObject<InteractionState>;
   floatingSelectionRef: MutableRefObject<FloatingSelection | null>;
   persistentTransformRef: MutableRefObject<PersistentTransform | null>;

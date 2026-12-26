@@ -95,6 +95,11 @@ import {
   uploadBrushTexture,
   clearBrushTexture,
   setBrushTextureState,
+  setBrushHeightBlend,
+  setBrushTipVariation,
+  setBrushMarks,
+  setWashClock,
+  setBrushPaperState,
   setTextLayerContent,
   renderTextLayer,
   renderTextLayerToTexture,
@@ -107,7 +112,8 @@ import {
 } from './wasm-bridge';
 import type { PathAnchor, TextEditingState, ChannelVisibility } from '../app/ui-store';
 import type { SelectionData } from '../app/store/types';
-import type { BrushTipData, BrushTextureData, BrushTextureBlendMode, SubBrush } from '../types/brush';
+import type { BrushMarks, BrushTipData, BrushTextureData, BrushTextureBlendMode, SubBrush } from '../types/brush';
+import type { BrushTextureSettings, HeightSettings } from '../tools/brush/brush-texture-settings';
 import type { Color } from '../types';
 import { colorSpansProp } from '../tools/text/text-color-spans';
 import type { TextLayer } from '../types/layers';
@@ -945,6 +951,7 @@ const BLEND_MODE_MAP: Record<BrushTextureBlendMode, number> = {
   multiply: 0,
   subtract: 1,
   overlay: 2,
+  height: 3,
 };
 
 export function syncBrushTexture(
@@ -952,6 +959,7 @@ export function syncBrushTexture(
   textureData: BrushTextureData | null,
   scale: number,
   blendMode: BrushTextureBlendMode,
+  height: HeightSettings,
 ): void {
   const tracked = getTracked(engine);
   const hasTexture = textureData !== null;
@@ -982,6 +990,50 @@ export function syncBrushTexture(
     tracked.brushTextureScale = normalizedScale;
     tracked.brushTextureBlendMode = blendMode;
   }
+  const { fill, softness, haze, buildUp } = height;
+  const heightKey = [fill, softness, haze, buildUp].join();
+  if (tracked.brushHeightBlend !== heightKey) {
+    setBrushHeightBlend(engine, fill / 100, softness / 100, haze / 100, buildUp / 100);
+    tracked.brushHeightBlend = heightKey;
+  }
+}
+
+/** How differently strokes that begin from now on have the brush's tip. */
+export function syncBrushTipVariation(engine: Engine, percent: number): void {
+  const tracked = getTracked(engine);
+  if (tracked.brushTipVariation === percent) return;
+  setBrushTipVariation(engine, percent / 100);
+  tracked.brushTipVariation = percent;
+}
+
+/**
+ * How the brush marks: `lopsy_engine::document::paint::brush_gpu::MarkStyle`, whose
+ * order the numbers have. What a texture says counts for whatever dabs with it.
+ */
+export function syncBrushMarks(engine: Engine, marks: BrushMarks, { isRanked, startsAnywhere }: Pick<BrushTextureSettings, 'isRanked' | 'startsAnywhere'>): void {
+  const tracked = getTracked(engine);
+  const { dryLook, fineLines, edgeVariation, streakiness, body, push, isWash } = marks;
+  const numbers = [dryLook / 100, Number(fineLines), Number(startsAnywhere), edgeVariation / 100, streakiness / 100, Number(!isRanked), body / 100, push / 100, Number(isWash)];
+  const key = numbers.join();
+  if (tracked.brushMarks === key) return;
+  setBrushMarks(engine, new Float64Array(numbers));
+  tracked.brushMarks = key;
+}
+
+/** For a brush that lays washes, before its stroke begins and before it ends: strokes with the same `brush` and colour may merge. */
+export function sayWashTime(engine: Engine, brush: string, now: number): void {
+  let key = 0;
+  for (let i = 0; i < brush.length; i++) key = (Math.imul(key, 31) + brush.charCodeAt(i)) >>> 0;
+  setWashClock(engine, key, now);
+}
+
+/** What strokes that begin from now on do with their paper; `wetEdge` in percent. */
+export function syncBrushPaper(engine: Engine, isTextureOfPaper: boolean, wetEdge: number): void {
+  const tracked = getTracked(engine);
+  if (tracked.brushTextureIsPaper === isTextureOfPaper && tracked.brushWetEdge === wetEdge) return;
+  setBrushPaperState(engine, isTextureOfPaper, wetEdge / 100);
+  tracked.brushTextureIsPaper = isTextureOfPaper;
+  tracked.brushWetEdge = wetEdge;
 }
 
 export function renderEngine(engine: Engine): void {

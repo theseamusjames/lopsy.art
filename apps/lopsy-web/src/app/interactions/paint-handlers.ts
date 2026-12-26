@@ -21,12 +21,14 @@ import {
   paintMaskDab as gpuMaskDab,
   paintMaskDabBatch as gpuMaskDabBatch,
   drawMaskPencilLine as gpuMaskPencilLine,
+  setBrushStrength,
 } from '../../engine-wasm/wasm-bridge';
 import { uploadLayerMaskIfChanged } from '../../engine-wasm/engine-sync';
 import type { SymmetryConfig } from '../../tools/symmetry';
 import { getMirroredPoints, mirrorBatchPoints, isSymmetryActive } from '../../tools/symmetry';
 import { handleBrushStroke } from '../../tools/brush/brush-stroke';
 import { brushDabBatchSymmetric, brushDabSymmetric } from './symmetric-dabs';
+import { dabStrokeFor, drawDabs, exactLayerPos, startDabs } from './dab-stroke-drawing';
 import { handlePencilStroke } from '../../tools/pencil/pencil-stroke';
 import { handleEraserStroke } from '../../tools/eraser/eraser-stroke';
 import { getQuickMaskPaintMode } from './quick-mask-paint';
@@ -43,11 +45,13 @@ function emitSubBrushDabs(
   subBrushes: readonly SubBrush[],
   sym: SymmetryConfig,
 ): void {
+  const strength = useToolSettingsStore.getState().settings.brush.opacity / 100;
   for (let i = 0; i < subBrushes.length; i++) {
     const sub = subBrushes[i]!;
     swapBrushTip(engine, i, sub.tip, sub.angleOffset);
     const subSize = baseSize * sub.sizeRatio;
     const subOpacity = opacity * sub.opacityRatio;
+    setBrushStrength(engine, strength * sub.opacityRatio);
     const subHardness = sub.hardness / 100;
     const sJ = sub.sizeJitter / 100;
     const subAJ = sub.angleJitter / 100;
@@ -57,6 +61,7 @@ function emitSubBrushDabs(
       flow: 1, sizeJitter: sJ, angleJitter: subAJ, opacityJitter: subOJ,
     });
   }
+  setBrushStrength(engine, strength);
   restorePrimaryBrushTip(engine);
 }
 
@@ -345,8 +350,18 @@ export function handlePaintDown(
     const g = color.g / 255;
     const b = color.b / 255;
     const spacing = Math.max(1, baseSize * brushSpacing / 100);
+    const pen = ctx.pen ?? null;
+    const dabStroke = dabStrokeFor(ctx);
+    setBrushStrength(engine, opacity);
 
-    if (shiftLine) {
+    if (dabStroke) {
+      state.dabStroke = dabStroke;
+      // A line that is snapped to an angle ends where it is snapped to.
+      const at = shiftLine && metaKey ? layerPos : exactLayerPos(ctx);
+      state.lastPoint = at;
+      const dabs = startDabs(dabStroke, shiftLine ? lineFrom : null, at, pen, ctx.time ?? 0);
+      drawDabs(engine, activeLayerId, dabs, color, sym);
+    } else if (shiftLine) {
       if (needsPerDab || brushScatter > 0) {
         // Walk the line with dynamic spacing. Taper shrinks dabs AND spacing
         // so density increases as the brush tapers — matching drag behaviour.
@@ -659,7 +674,7 @@ export function handlePaintMove(
   switch (state.tool) {
     case 'brush':
       handleBrushStroke({
-        engine, state, layerLocalPos, sym,
+        engine, state, layerLocalPos: state.dabStroke ? exactLayerPos(ctx) : layerLocalPos, sym, pen: ctx.pen ?? null, time: ctx.time ?? 0,
         interpolateWithSpacing, emitFlatDabsWithFade, emitDabsWithFade,
         advanceJitterWalk, getActiveSubBrushes, emitSubBrushDabs,
       });
