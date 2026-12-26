@@ -199,15 +199,15 @@ const MARGIN = 0.03;
 // and one colorimetry module back to +4.61 %. The glue shrank (-1.99 %
 // raw) and keeps its budget.
 //
-// The wasm's raw budget was raised by 44 KB (+0.7 %), the least that lets a
-// local release build of the brush work pass (6,313,391 B, +3.74 % over the old
+// The wasm's raw budget was raised by 45 KB (+0.7 %), the least that lets a
+// local release build of the brush work pass (6,314,075 B, +3.75 % over the old
 // budget; gzip, what a visitor downloads, is +1.7 % and keeps its budget): a
 // stroke's passes as a whole (rim, light on thick paint, washes that merge), and
 // the dab shader's drying, streaks, build-up and fine lines. The dab shader is
 // embedded once for each of its three tips, some 14 KB each; one program for all
 // three would save about two of them, not enough to stay inside the old budget.
 const BUDGET = {
-  'lopsy_wasm_bg.wasm': { raw: 6_130_000, gzip: 2_502_551 },
+  'lopsy_wasm_bg.wasm': { raw: 6_131_000, gzip: 2_502_551 },
   'lopsy_wasm.js': { raw: 338_573, gzip: 45_294 },
 };
 
