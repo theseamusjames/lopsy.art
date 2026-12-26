@@ -12,7 +12,9 @@ import { clamp } from '../picture.mjs';
 
 /**
  * Lines `gap` apart at `angle`, drawn wherever `tone` (0 to 1, how dark a
- * place should be; 0 outside the thing) is over `over`. Pressure follows it.
+ * place should be; 0 outside the thing) is over `over`. Pressure follows it:
+ * `press` is told the tone and how far it is over, 0 to 1, so a layer of
+ * strokes can start from nothing.
  */
 function shade(hand, box, { tone, angle, gap, over = 0, press = (t) => t, ...options }) {
   const [cos, sin] = [Math.cos(angle), Math.sin(angle)];
@@ -34,7 +36,7 @@ function shade(hand, box, { tone, angle, gap, over = 0, press = (t) => t, ...opt
       if (length < gap * 0.8) continue;
       const pressure = (u) => {
         const t = tone(from[0] + (to[0] - from[0]) * u, from[1] + (to[1] - from[1]) * u);
-        return steady(clamp(press(t), 0.04, 1), 0.08, 0.2)(u);
+        return steady(clamp(press(t, clamp((t - over) / (1 - over))), 0.03, 1), 0.08, 0.2)(u);
       };
       hand.line(from, to, { pressure, speed: 1100, wobble: 0.5, ...options });
     }
@@ -120,7 +122,7 @@ function tonalRamp(hand, { x, y, w, h }, mark) {
     const box = { x: x + 10, y: top, w: w - 20, h: tall };
     const fall = (px, py) => (py > box.y && py < box.y + box.h && px > box.x && px < box.x + box.w ? 1 - (px - box.x) / box.w : 0);
     [[0.02, 1.35], [0.3, 1.5], [0.52, 1.35], [0.72, 1.5]].forEach(([over, turn], layer) => {
-      shade(hand, box, { tone: fall, angle: turn, gap: gap * (layer === 0 ? 1 : 0.92), over, press: (t) => 0.08 + 0.85 * t ** 1.3, speed: 1300, ...options });
+      shade(hand, box, { tone: fall, angle: turn, gap: gap * (layer === 0 ? 1 : 0.92), over, press: (t, more) => 0.05 + 0.85 * more ** 1.15, speed: 1300, ...options });
     });
   };
   half(y + 6, h * 0.46, Math.max(3.2, mark.width * 0.85), {});
@@ -157,9 +159,9 @@ function sphere(hand, { x, y, w, h }, mark) {
   }
   const broad = isWide ? {} : { isOnSide: true };
   const gap = isWide ? mark.width * 0.7 : mark.side * 0.62;
-  shade(hand, all, { tone: dark, angle: 0.82, gap, over: 0.1, press: (t) => 0.1 + t * 0.55, ...broad });
-  shade(hand, all, { tone: dark, angle: 0.55, gap, over: 0.36, press: (t) => t * 0.8, ...broad });
-  shade(hand, all, { tone: dark, angle: 1.1, gap: Math.max(3.4, mark.width * 0.95), over: 0.58, press: (t) => t });
+  shade(hand, all, { tone: dark, angle: 0.82, gap, over: 0.06, press: (t, more) => 0.03 + more * 0.62, ...broad });
+  shade(hand, all, { tone: dark, angle: 0.55, gap, over: 0.3, press: (t, more) => 0.05 + more * 0.8, ...broad });
+  shade(hand, all, { tone: dark, angle: 1.1, gap: Math.max(3.4, mark.width * 0.95), over: 0.52, press: (t, more) => 0.12 + more });
   shade(hand, all, { tone: cast, angle: 0.06, gap: Math.max(3.2, mark.width * 0.85), over: 0.05, press: (t) => t * 0.95 });
 }
 
@@ -259,10 +261,10 @@ function stillLifeDrawn(hand, box, mark) {
   const well = inEllipse(mx, mug.top + 2, (mug.right - mug.left) * 0.42, mug.dip * 0.74);
   const under = (cx, cy, rx, ry) => (px, py) => (inEllipse(cx, cy, rx, ry)(px, py) && !onApple(px, py) && !onMug(px, py) ? 0.75 : 0);
   const [gap, wide] = [Math.max(4, mark.width * 1.1), Math.max(5, mark.side * 0.62)];
-  shade(hand, box, { tone: appleTone, angle: 0.9, gap: wide, over: 0.22, press: (t) => t * 0.75, isOnSide: true });
-  shade(hand, box, { tone: appleTone, angle: 0.5, gap, over: 0.55, press: (t) => t * 0.95 });
-  shade(hand, box, { tone: mugTone, angle: 1.45, gap: wide, over: 0.2, press: (t) => t * 0.75, isOnSide: true });
-  shade(hand, box, { tone: mugTone, angle: 1.1, gap, over: 0.5, press: (t) => t * 0.9 });
+  shade(hand, box, { tone: appleTone, angle: 0.9, gap: wide, over: 0.14, press: (t, more) => 0.04 + more * 0.75, isOnSide: true });
+  shade(hand, box, { tone: appleTone, angle: 0.5, gap, over: 0.5, press: (t, more) => 0.15 + more });
+  shade(hand, box, { tone: mugTone, angle: 1.45, gap: wide, over: 0.12, press: (t, more) => 0.04 + more * 0.75, isOnSide: true });
+  shade(hand, box, { tone: mugTone, angle: 1.1, gap, over: 0.45, press: (t, more) => 0.15 + more });
   shade(hand, box, { tone: (px, py) => (well(px, py) ? 0.6 : 0), angle: 0.2, gap, press: (t) => t });
   shade(hand, box, { tone: under(ax + 0.5 * u, ay + 0.96 * u, 1.3 * u, 0.2 * u), angle: 0.05, gap, press: (t) => t });
   shade(hand, box, { tone: under(mx + 0.6 * u, mug.bottom - 0.06 * u, 1.45 * u, 0.22 * u), angle: 0.05, gap, press: (t) => t });
