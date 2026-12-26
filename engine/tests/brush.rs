@@ -3,7 +3,7 @@
 //!
 //! A texture that is the paper's lies still under every stroke
 //! (`brush_gpu::grain_place`), and wet edges move a stroke's paint to its rim
-//! (`paint/wet_edge_gpu.rs`). Both are off until a host asks for them, and
+//! (`paint/stroke_finish_gpu.rs`). Both are off until a host asks for them, and
 //! what a stroke is then is checked to the bit.
 //!
 //! A machine with no GPU adapter skips them (`support/gpu.rs`).
@@ -164,6 +164,27 @@ fn a_wet_stroke_looks_the_same_before_and_after_it_ends_and_leaves_no_texture_be
     assert!(worst < 0.004, "it changes by {worst} when it ends");
     assert_eq!(textures_in_use(&e), before);
     assert_eq!(e.texture_pool.misuse_count(), 0);
+}
+
+#[test]
+fn a_wet_stroke_shown_piece_by_piece_is_the_one_shown_at_once() {
+    let drawn = |is_shown: bool| {
+        let mut e = engine(0)?;
+        paint::set_brush_paper_state(&mut e, false, 1.0);
+        paint::begin_stroke(&mut e, LAYER).unwrap();
+        // It widens, too, and with it the rim.
+        for (i, x) in (30..=170).step_by(4).enumerate() {
+            let dab = numbers([f64::from(x), 60.0, 20.0 + i as f64, 1.0, 0.5], 0.0, 0.0);
+            paint::apply_brush_dab_run(&mut e, LAYER, &dab, [0.2, 0.4, 0.8, 1.0], 0.0, 0.0, 0.0);
+            if is_shown {
+                picture(&mut e);
+            }
+        }
+        paint::end_stroke(&mut e, LAYER);
+        Some(layer_pixels(&e))
+    };
+    let Some(at_once) = drawn(false) else { return };
+    assert!(at_once == drawn(true).unwrap());
 }
 
 #[test]

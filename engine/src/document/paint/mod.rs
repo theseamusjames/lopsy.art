@@ -12,4 +12,4 @@ pub mod clone_stamp_gpu;
 pub mod healing_brush_gpu;
 pub mod gradient_gpu;
 pub mod shape_gpu;
-pub mod wet_edge_gpu;
+pub mod stroke_finish_gpu;

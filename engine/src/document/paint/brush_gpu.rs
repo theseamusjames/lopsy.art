@@ -1,7 +1,7 @@
 use lopsy_core::dab_rect::{dab_rect, DirtyRect};
 use lopsy_core::geometry::Rect;
 use crate::document::paint::coverage_stroke_gpu::{self as coverage, CoverageTool};
-use crate::document::paint::wet_edge_gpu as wet_edge;
+use crate::document::paint::stroke_finish_gpu as finish;
 use crate::engine::EngineInner;
 use crate::gpu::pass::{Blend, Target};
 use crate::gpu::texture_pool::TextureHandle;
@@ -49,7 +49,7 @@ pub fn begin_stroke(engine: &mut EngineInner, layer_id: &str) -> Result<(), Stri
     let seed = stroke_seed(layer_id, engine.brush.stroke_number);
     engine.brush.stroke_texture_rotation = (seed as f32 / u32::MAX as f32) * std::f32::consts::TAU;
     engine.brush.stroke_texture_origin_set = false;
-    wet_edge::begin(engine, layer_id);
+    finish::begin(engine, layer_id);
 
     // Create a stroke texture matching the layer size
     if let Some(&layer_tex) = engine.layer_textures.get(layer_id) {
@@ -337,7 +337,7 @@ fn draw_dabs(
     }
     pass.end();
     if let Some(rect) = painted.get() {
-        wet_edge::note(engine, layer_id, largest, rect);
+        finish::note(engine, layer_id, largest, rect);
     }
 }
 
@@ -469,8 +469,8 @@ pub fn draw_pencil_line(
     }
     // Pencil strokes never use the brush texture during compositing.
     engine.brush.stroke_use_brush_texture.insert(layer_id.to_string(), false);
-    // Nor do they have the brush's wet edges.
-    wet_edge::forget(engine, layer_id);
+    // Nor is anything done to them as a whole.
+    finish::forget(engine, layer_id);
 
     let Some(&stroke_tex) = engine.brush.stroke_textures.get(layer_id) else { return };
     let (w, h) = engine.texture_pool.get_size(stroke_tex).unwrap_or((1, 1));
@@ -645,19 +645,18 @@ pub fn end_stroke(engine: &mut EngineInner, layer_id: &str) {
     let _stroke_opacity = engine.brush.stroke_opacity.remove(layer_id).unwrap_or(1.0);
 
     engine.brush.stroke_use_brush_texture.remove(layer_id);
-    let shown = wet_edge::shown_stroke(engine, layer_id);
+    let shown = finish::shown_stroke(engine, layer_id);
     let Some(stroke_tex) = engine.brush.stroke_textures.remove(layer_id) else {
-        wet_edge::forget(engine, layer_id);
+        finish::forget(engine, layer_id);
         engine.mark_layer_dirty(layer_id);
         return;
     };
-    merge_stroke_texture(engine, layer_id, shown.unwrap_or(stroke_tex));
-    // Merging released the one that was shown.
-    if shown.is_some_and(|shown| shown != stroke_tex) {
-        engine.brush.stroke_wet.remove(layer_id);
+    let shown = shown.unwrap_or(stroke_tex);
+    // Merging releases the one that was shown.
+    merge_stroke_texture(engine, layer_id, shown);
+    finish::release(engine, layer_id, Some(shown));
+    if shown != stroke_tex {
         engine.texture_pool.release(stroke_tex);
-    } else {
-        wet_edge::forget(engine, layer_id);
     }
 }
 
