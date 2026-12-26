@@ -31,7 +31,7 @@ The toolbar exposes Size, Opacity, Hardness, Fade, and the symmetry toggle. Ever
 - **Tip direction**, beside the angle dial: `Fixed` (the default), or `Turns with the stroke`: the tip turns to the way the stroke goes, plus the Angle, so that at 0° the right side of its picture leads. A flat tip then keeps its edge across the stroke and bristles leave streaks that follow a curve. The direction is that of a point towed 15 % of the Size behind (at least 3 px), so a tremor does not shake the tip and it sweeps round corners. A click paints its dab, pointing right, when the button is released. Such a stroke is placed dab by dab, by a mouse too, as a pen's is (**Pen**, below), and the pen's lean does not turn the tip. A preset, Save Current and Export carry it (`isTurnedByStroke`).
 
 - **Path**, above the angle dial: `As drawn` (the default) joins the pointer's positions, rounded to whole pixels, with straight lines. `Smooth` draws a curve through its exact positions, so that a fine line does not climb in steps and a fast stroke has no corners. A mouse reports whole screen pixels, so its positions are averaged over 5 screen pixels of travel first. The curve runs half a sample behind the pointer and reaches it when the button is released. A preset, Save Current and Export carry it (`isSmooth`).
-- A stroke that is placed dab by dab (a pen on a brush with Pen settings, or a tip that turns with the stroke) always has the smooth path.
+- A stroke that is placed dab by dab (a pen on a brush with Pen settings, or a tip that turns with the stroke) always has the smooth path, and its dabs may be half a pixel apart where others are at least one.
 
 **Dynamics** (Brushes modal → Dynamics tab). Scatter also lives on this tab.
 

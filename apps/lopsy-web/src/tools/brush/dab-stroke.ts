@@ -83,6 +83,8 @@ const LEAN_FROM = 0.643;
 const LEAN_TO = 0.94;
 /** The curve is walked in chords of about this length. */
 const CHORD = 3;
+/** Dabs of a tip whose edge is under a pixel thick leave pixels bare between them when they are a pixel apart. */
+const LEAST_STEP = 0.5;
 /** The widest spacing, in percent, at which dabs make one line. */
 const CLOSE = 25;
 /**
@@ -378,7 +380,7 @@ export class DabStroke {
       const dirX = (to.x - from.x) / length;
       const dirY = (to.y - from.y) / length;
       while (!this.isOver) {
-        const step = Math.max(1, this.lastDabSize * this.brush.spacing / 100);
+        const step = Math.max(LEAST_STEP, this.lastDabSize * this.brush.spacing / 100);
         const next = done + Math.max(0, step - this.sinceDab);
         if (next > length) break;
         const gone = this.sinceDab + next - done;
