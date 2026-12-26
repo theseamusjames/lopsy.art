@@ -1,17 +1,19 @@
 import { drawn, noise, smoothstep } from '../../picture.mjs';
 
-/** A cut felt tip, worn round: soft all round, and here and there a fibre that gives a little less. */
+/**
+ * A cut felt tip: a straight slab with worn corners. It gives most along its
+ * middle, so that where it rests the dye blooms and has no border; and its
+ * fibres, which lie across its length, give a little more or less.
+ */
 export default function markerChisel() {
-  const side = 80;
-  const [long, thick, round] = [37, 18, 15];
+  const side = 112;
+  const [long, thick, round] = [53, 25, 11];
   const values = drawn(side, side, (px, py) => {
-    const x = (px - 0.5) * side;
-    const y = (py - 0.5) * side;
-    // One end is worn more than the other.
-    const dx = Math.abs(x + 0.6) - (long - round);
-    const dy = Math.abs(y + x * 0.05) - (thick + (x > 0 ? -1.5 : 0) - round);
+    const [x, y] = [Math.abs(px - 0.5) * side, Math.abs(py - 0.5) * side];
+    const [dx, dy] = [x - (long - round), y - (thick - round)];
     const outside = Math.hypot(Math.max(0, dx), Math.max(0, dy)) + Math.min(0, Math.max(dx, dy)) - round;
-    return (1 - smoothstep(-4.5, 0.5, outside)) * (0.9 + 0.1 * noise(px, py, 23, 23, 41));
+    const middle = 1 - 0.13 * smoothstep(0.15, 1, y / thick) - 0.06 * smoothstep(0.55, 1, x / long);
+    return (1 - smoothstep(-3.2, 0.4, outside)) * middle * (0.95 + 0.05 * noise(px, 0.5, 29, 1, 41));
   });
   return { width: side, values };
 }
