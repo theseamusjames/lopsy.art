@@ -321,7 +321,7 @@ export interface InteractionContext {
   pointerStep?: number;
   /** What the pen that made the event says of itself; null or absent without one. */
   pen?: PenReading | null;
-  /** When the pointer was there, on `performance.now()`'s clock. */
+  /** When the pointer was there, on `performance.now()`'s clock; absent for a path nobody drew, which has no speed. */
   time?: number;
   stateRef: MutableRefObject<InteractionState>;
   floatingSelectionRef: MutableRefObject<FloatingSelection | null>;

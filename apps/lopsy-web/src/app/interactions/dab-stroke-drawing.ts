@@ -5,7 +5,7 @@ import type { Point } from '../../types';
 import { swapBrushTip, restorePrimaryBrushTip } from '../../engine-wasm/engine-sync';
 import { DabStroke } from '../../tools/brush/dab-stroke';
 import type { Dab } from '../../tools/brush/dab-stroke';
-import { isChangedByPen } from '../../tools/brush/brush-pen-settings';
+import { isChangedByPen, isMousePressing } from '../../tools/brush/brush-pen-settings';
 import type { PenReading } from '../../tools/brush/pen-reading';
 import type { InteractionContext, InteractionState } from './interaction-types';
 import { useToolSettingsStore } from '../tool-settings-store';
@@ -23,7 +23,7 @@ export function exactLayerPos({ exactPos, canvasPos, layerPos }: InteractionCont
 /** A stroke of dabs that differ, or null where the brush, in this hand, has none: `brush-stroke.ts` draws it then. */
 export function dabStrokeFor({ pen, pointerStep }: Pick<InteractionContext, 'pen' | 'pointerStep'>): DabStroke | null {
   const { brush, brushJitter, brushSpeed, brushPen } = useToolSettingsStore.getState().settings;
-  const hasOwnDabs = brush.isTurnedByStroke || brush.isSmooth || brush.dryOut > 0 || brush.pooling > 0;
+  const hasOwnDabs = brush.isTurnedByStroke || brush.isSmooth || brush.dryOut > 0 || brush.pooling > 0 || (!pen && isMousePressing(brushPen));
   if (!hasOwnDabs && !(pen && isChangedByPen(brushPen))) return null;
   return new DabStroke({
     ...brush,
@@ -51,7 +51,7 @@ export function drawDabs(engine: Engine, layerId: string, dabs: readonly Dab[], 
     // Turned as the brush's own tip is, but from an angle of its own.
     const turn = (sub.angleOffset - settings.brush.angle) * toRadians;
     const own = dabs.map((d) => ({
-      ...d, size: d.size * sub.sizeRatio, hardness: sub.hardness / 100, opacity: d.opacity * sub.opacityRatio, angle: d.angle + turn,
+      ...d, size: d.size * sub.sizeRatio, fullSize: d.fullSize * sub.sizeRatio, hardness: sub.hardness / 100, opacity: d.opacity * sub.opacityRatio, angle: d.angle + turn,
     }));
     brushDabRunSymmetric(engine, layerId, own, sym, {
       ...ink, sizeJitter: sub.sizeJitter / 100, angleJitter: sub.angleJitter / 100, opacityJitter: sub.opacityJitter / 100,

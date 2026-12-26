@@ -47,6 +47,8 @@ export interface Dab {
   readonly travelled: number;
   /** Which way it goes, in radians clockwise from the right; 0 for a brush that does not ask. */
   readonly heading: number;
+  /** The size of the brush, whatever this dab's is. */
+  readonly fullSize: number;
 }
 
 /** The brush as its settings have it: percent, degrees and pixels. */
@@ -83,6 +85,19 @@ const LEAN_FROM = 0.643;
 const LEAN_TO = 0.94;
 /** The curve is walked in chords of about this length. */
 const CHORD = 3;
+/** A mouse that goes so many document pixels a millisecond is flicked; at this share of it its pressure is the usual. */
+const FLICK = 2;
+const STEADY_PACE = 0.25;
+/** A mouse's pressure follows its speed in about so many milliseconds. */
+const PRESS_MS = 120;
+/**
+ * A mouse's stroke that tapers is pressed in and lifted off over this many of the
+ * brush's sizes, within these pixels. The end is held back by as much, as only
+ * the button's release tells where it is.
+ */
+const TAPER_SIZES = 2.5;
+const TAPER_LEAST = 10;
+const TAPER_MOST = 60;
 /** Dabs of a tip whose edge is under a pixel thick leave pixels bare between them when they are a pixel apart. */
 const LEAST_STEP = 0.5;
 /** The widest spacing, in percent, at which dabs make one line. */
@@ -96,8 +111,13 @@ const TURN_SHARE = 0.15;
 const TURN_LEAST = 3;
 /** Document pixels a millisecond that count as full speed. */
 const FULL_SPEED = 5;
-/** Of that, what dries a brush soonest. */
-const HASTE = 0.4;
+/**
+ * Up to this speed, in document pixels a millisecond, a brush dries as it does
+ * when it is slow: writing is not haste. For a large brush it is this share of
+ * its size. At three times that it dries soonest.
+ */
+const CALM = 1;
+const CALM_SHARE = 0.02;
 /** Slower than this, in document pixels a millisecond, a hand rests. */
 const STILL = 0.05;
 /** Ink has gathered after about so many milliseconds, and is drawn out again over this share of the brush's size. */
@@ -107,7 +127,7 @@ const DRAWN_OUT = 0.9;
 const THIN = 0.7;
 const SWELL = 0.15;
 /** A brush smaller than this holds as much paint for its way as one this size: a word written small does not run out. */
-const LEAST_LOAD = 24;
+const LEAST_LOAD = 64;
 /** The share of its way a loaded brush paints without a gap. */
 const LOADED = 1 / 3;
 /** The share of the way to the size its speed asks for that a stroke goes in `EASE_MS`. */
@@ -177,10 +197,15 @@ export class DabStroke {
   private gathered = { x: 0, y: 0, count: 0 };
   /** Where the mouse is, if the path has not come to it. */
   private ahead: { point: Point; time: number } | null = null;
-  /** The share of its paint a brush that runs dry has used. */
+  /** The share of its paint a brush that runs dry has used, and how well it was loaded for this stroke. */
   private used = 0;
+  private readonly load: number;
   /** How much ink has gathered under the pen, 0 to 1. */
   private pooled = 1;
+  /** Points of a mouse's tapering path that are held back, and how far along it they are. */
+  private trail: Array<{ node: Node; at: number }> = [];
+  private isTapering = false;
+  private mousePressed: number | null = null;
   private sinceDab = 0;
   private travelled = 0;
   private lastDabSize = 0;
@@ -198,11 +223,14 @@ export class DabStroke {
     private readonly brush: DabStrokeBrush,
     private readonly random: () => number = Math.random,
     private readonly steady = 0,
-  ) {}
+  ) {
+    this.load = brush.dryOut > 0 ? 0.8 + 0.4 * random() : 1;
+  }
 
   /** The pointer is at `point`, at `time` in milliseconds: the dabs due. */
   add(point: Point, pen: PenReading | null, time: number): Dab[] {
     const last = this.newest();
+    if (!last) this.isTapering = !pen && this.brush.pen.mouseTaper > 0;
     if (!pen && last && this.steady > 0) {
       const { x, y, count } = this.gathered;
       this.gathered = { x: x + point.x, y: y + point.y, count: count + 1 };
@@ -221,7 +249,8 @@ export class DabStroke {
 
   private addSample(point: Point, pen: PenReading | null, time: number): Dab[] {
     const last = this.newest();
-    const node: Node = { x: point.x, y: point.y, ...(pen ?? NO_PEN), speed: last ? this.speedTo(last, point, time) : 0, rest: last ? this.restAt(last, point, time) : 0 };
+    const speed = last ? this.speedTo(last, point, time) : 0;
+    const node: Node = { x: point.x, y: point.y, ...(pen ?? { ...NO_PEN, pressure: this.mousePress(speed, time) }), speed, rest: last ? this.restAt(last, point, time) : 0 };
     this.lastTime = time;
     return this.addNode(node);
   }
@@ -237,9 +266,10 @@ export class DabStroke {
     dabs.push(...this.startWaiting());
     const newest = this.path[this.path.length - 1];
     if (this.settled && newest && this.settled !== newest) {
-      this.walk(this.settled, newest, dabs);
+      this.follow(this.settled, newest, dabs);
       this.settled = newest;
     }
+    this.letGo(dabs, true);
     return dabs;
   }
 
@@ -318,7 +348,8 @@ export class DabStroke {
       this.curve(this.settled, last, middle, dabs);
       this.settled = middle;
     } else {
-      this.place(node, 0, 1, 0, dabs);
+      if (this.isTapering) this.trail = [{ node, at: 0 }];
+      else this.place(node, 0, 1, 0, dabs);
       this.settled = node;
     }
     return dabs;
@@ -331,9 +362,38 @@ export class DabStroke {
     for (let i = 1; i <= chords; i++) {
       const t = i / chords;
       const end = between(between(from, control, t), between(control, to, t), t);
-      this.walk(start, end, dabs);
+      this.follow(start, end, dabs);
       start = end;
     }
+    this.letGo(dabs, false);
+  }
+
+  /** Go on to `to`, or hold it back. */
+  private follow(from: Node, to: Node, dabs: Dab[]): void {
+    const last = this.trail[this.trail.length - 1];
+    if (!this.isTapering || !last) this.walk(from, to, dabs);
+    else this.trail.push({ node: to, at: last.at + distance(from, to) });
+  }
+
+  /** Draw what a tapering path holds back but for the last of it, or that too, lifting off. */
+  private letGo(dabs: Dab[], isEnd: boolean): void {
+    const end = this.trail[this.trail.length - 1];
+    if (!this.isTapering || !end) return;
+    const reach = Math.max(TAPER_LEAST, Math.min(TAPER_MOST, this.brush.size * TAPER_SIZES));
+    // A click is a whole mark.
+    const isClick = isEnd && end.at === 0;
+    const pressed = ({ node, at }: { node: Node; at: number }): Node => {
+      const share = Math.min(1, at / reach, isEnd ? (end.at - at) / reach : 1);
+      return isClick ? node : { ...node, pressure: node.pressure * (1 - (this.brush.pen.mouseTaper / 100) * (1 - share)) };
+    };
+    while (this.trail.length > 1 && (isEnd || end.at - this.trail[1]!.at >= reach)) {
+      const from = this.trail.shift()!;
+      if (from.at === 0) this.place(pressed(from), 0, 1, 0, dabs);
+      this.walk(pressed(from), pressed(this.trail[0]!), dabs);
+    }
+    if (isClick) this.place(end.node, 0, 1, 0, dabs);
+    // The line is whole: what comes after it goes on from its end.
+    if (isEnd) this.isTapering = false;
   }
 
   /** What `speed` makes of the size: times this. */
@@ -354,6 +414,23 @@ export class DabStroke {
     return mix(last.speed, mean, 1 - (1 - EASE) ** (ms / EASE_MS));
   }
 
+  /**
+   * What a mouse is taken to press with: what the brush says, more of it from a
+   * slow hand and less from a fast one, and slow to change.
+   */
+  private mousePress(speed: number, time: number): number {
+    const { mousePressure, mouseSpeed } = this.brush.pen;
+    const usual = mousePressure / 100;
+    if (mouseSpeed <= 0) return usual;
+    const by = mouseSpeed / 100;
+    const pace = Math.min(1, (speed * FULL_SPEED) / FLICK);
+    const wanted = pace < STEADY_PACE
+      ? mix(mix(usual, 1, by), usual, pace / STEADY_PACE)
+      : mix(usual, usual * (1 - by), (pace - STEADY_PACE) / (1 - STEADY_PACE));
+    this.mousePressed = mix(this.mousePressed ?? usual, wanted, this.path.length + this.waiting.length > 0 ? 1 - Math.exp(-Math.max(0, time - this.lastTime) / PRESS_MS) : 0);
+    return this.mousePressed;
+  }
+
   /** How long the hand has rested since the last sample, if it does. */
   private restAt(last: Node, point: Point, time: number): number {
     const ms = time - this.lastTime;
@@ -362,14 +439,17 @@ export class DabStroke {
 
   /**
    * Use the paint of `gone` with a dab of `size`, and say how dry the brush is
-   * then: a thinner line lasts longer, and a fast one breaks up sooner.
+   * then: a thinner line lasts longer, and a fast one spends more. It never
+   * comes back.
    */
   private dry(gone: number, size: number, speed: number): number {
     const { dryOut, size: full } = this.brush;
     if (dryOut <= 0) return 0;
-    this.used += (gone / (dryOut * Math.max(full, LEAST_LOAD))) * Math.max(0.25, Math.min(1, size / full));
-    const felt = this.used * (1 + 1.5 * Math.min(1, speed / HASTE));
-    return Math.max(0, Math.min(1, (felt - LOADED) / (1 - LOADED)));
+    const calm = Math.max(CALM, full * CALM_SHARE);
+    const haste = Math.max(0, Math.min(1, (speed * FULL_SPEED - calm) / (2 * calm)));
+    const spent = Math.max(0.25, Math.min(1, size / full)) * (1 + 1.5 * haste);
+    this.used += (gone / (dryOut * Math.max(full, LEAST_LOAD) * this.load)) * spent;
+    return Math.max(0, Math.min(1, (this.used - LOADED) / (1 - LOADED)));
   }
 
   /** Place the dabs due between two points of the path. */
@@ -448,6 +528,7 @@ export class DabStroke {
       dryness,
       travelled: this.travelled,
       heading,
+      fullSize: brush.size,
     });
     this.lastDabSize = size;
     this.lastPressed = pressed;

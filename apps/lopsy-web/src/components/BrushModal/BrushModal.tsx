@@ -383,7 +383,7 @@ export function BrushModal() {
       case 'pen':
         return (
           <div className={styles.sliderSection}>
-            <p className={styles.penNote}>What is left when a pen presses lightly. A mouse draws at full size and opacity.</p>
+            <p className={styles.penNote}>What is left when a pen presses lightly.</p>
             <Slider label="Lightest Size" value={pen.lightestSize} min={0} max={100} onChange={(v) => setBrushPenSetting('lightestSize', v)} />
             <Slider label="Lightest Opacity" value={pen.lightestOpacity} min={0} max={100} onChange={(v) => setBrushPenSetting('lightestOpacity', v)} />
             <Slider label="Pressure Curve" value={pen.curve} min={20} max={300} onChange={(v) => setBrushPenSetting('curve', v)} />
@@ -403,6 +403,10 @@ export function BrushModal() {
                 ))}
               </div>
             </div>
+            <p className={styles.penNote}>What a mouse is taken to press with, as it cannot say.</p>
+            <Slider label="Mouse Pressure" value={pen.mousePressure} min={1} max={100} onChange={(v) => setBrushPenSetting('mousePressure', v)} />
+            <Slider label="Mouse Speed" value={pen.mouseSpeed} min={0} max={100} onChange={(v) => setBrushPenSetting('mouseSpeed', v)} />
+            <Slider label="Mouse Taper" value={pen.mouseTaper} min={0} max={100} onChange={(v) => setBrushPenSetting('mouseTaper', v)} />
           </div>
         );
       case 'texture':

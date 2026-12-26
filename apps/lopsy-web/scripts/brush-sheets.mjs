@@ -4,10 +4,12 @@
  *
  *   node apps/lopsy-web/scripts/brush-sheets.mjs graphite-pencil
  *   node apps/lopsy-web/scripts/brush-sheets.mjs all --out some/folder
+ *   node apps/lopsy-web/scripts/brush-sheets.mjs graphite-pencil --mouse
  *
  * A hand's strokes (`packages/brush-media/sheet`) go to the canvas as pointer
  * events, so the editor's own stroke code draws them: a pen's, with its
- * pressure and lean, for a brush a pen changes. The clock the editor
+ * pressure and lean, for a brush a pen changes, or with --mouse a mouse's, whose
+ * sheets go to the folder's mouse/. The clock the editor
  * reads is the strokes' own and chance is seeded: speed counts as it would,
  * nothing waits, and a sheet is the same picture every time.
  *
@@ -25,8 +27,11 @@ import { brushes, compose, sheetOf } from '../../../packages/brush-media/sheet/s
 const app = fileURLToPath(new URL('..', import.meta.url));
 const port = Number(process.env.BRUSH_SHEETS_PORT ?? 5183);
 const args = process.argv.slice(2);
+const mouseAt = args.indexOf('--mouse');
+const isMouse = mouseAt >= 0 && args.splice(mouseAt, 1).length > 0;
 const outAt = args.indexOf('--out');
-const out = resolve(outAt >= 0 ? args.splice(outAt, 2)[1] : join(app, 'test-results/brush-sheets'));
+const folder = resolve(outAt >= 0 ? args.splice(outAt, 2)[1] : join(app, 'test-results/brush-sheets'));
+const out = isMouse ? join(folder, 'mouse') : folder;
 const chosen = args.includes('all') ? brushes() : args;
 if (chosen.length === 0) {
   console.error(`Say which brush, or "all": ${brushes().join(', ')}`);
@@ -57,7 +62,7 @@ function takeTheClock() {
 }
 
 /** In the page: draw `strokes`, the first of which is number `first`. */
-function drawStrokes({ strokes, first, side }) {
+function drawStrokes({ strokes, first, side, isMouse }) {
   const canvas = document.querySelector('[data-testid="canvas-container"]');
   const rect = canvas.getBoundingClientRect();
   const { document: doc, viewport } = window.__editorStore.getState();
@@ -67,8 +72,8 @@ function drawStrokes({ strokes, first, side }) {
     clientX: rect.left + rect.width / 2 + (x - doc.width / 2) * viewport.zoom + viewport.panX,
     clientY: rect.top + rect.height / 2 + (y - doc.height / 2) * viewport.zoom + viewport.panY,
   });
-  const isPen = own.pen !== undefined;
-  const hasSide = (own.pen?.flatSize ?? 100) > 100;
+  const isPen = own.pen !== undefined && !isMouse;
+  const hasSide = isPen && (own.pen?.flatSize ?? 100) > 100;
   const send = (type, point, buttons) => {
     const [, , , pressure, altitudeAngle, azimuthAngle] = point;
     const event = new PointerEvent(type, {
@@ -140,7 +145,7 @@ async function draw(browser, brush) {
   await page.waitForTimeout(500);
   const BATCH = 12;
   for (let first = 0; first < sheet.strokes.length; first += BATCH) {
-    await page.evaluate(drawStrokes, { strokes: sheet.strokes.slice(first, first + BATCH), first, side: sheet.side });
+    await page.evaluate(drawStrokes, { strokes: sheet.strokes.slice(first, first + BATCH), first, side: sheet.side, isMouse });
     // A frame, in which the editor puts the texture and tip it is told of on the GPU.
     await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
   }

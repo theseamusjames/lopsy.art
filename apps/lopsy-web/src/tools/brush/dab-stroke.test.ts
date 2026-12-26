@@ -20,8 +20,8 @@ function chance(): () => number {
 }
 
 type Sample = [x: number, y: number, pen: PenReading | null, time?: number];
-function draw(brush: Partial<DabStrokeBrush>, samples: Sample[]): Dab[] {
-  const stroke = new DabStroke({ ...plain, ...brush }, chance());
+function draw(brush: Partial<DabStrokeBrush>, samples: Sample[], random = chance()): Dab[] {
+  const stroke = new DabStroke({ ...plain, ...brush }, random);
   const dabs = samples.flatMap(([x, y, pen, time]) => stroke.add({ x, y }, pen, time ?? 0));
   return [...dabs, ...stroke.finish()];
 }
@@ -124,21 +124,31 @@ describe('DabStroke', () => {
   });
 
   it('runs dry over its own sizes, without paling, and sooner if it is fast', () => {
-    // Thirty sizes of 40: 1200 pixels, the first 400 of them wet.
-    const brush = { size: 40, dryOut: 30 };
-    const slow = draw(brush, [[0, 0, null], [2000, 0, null]]);
+    // Fifteen sizes of 80: 1200 pixels, the first 400 of them wet.
+    const brush = { size: 80, dryOut: 15 };
+    // As well loaded as it is on the whole.
+    const usual = (): number => 0.5;
+    const slow = draw(brush, [[0, 0, null], [2000, 0, null]], usual);
     const dryAt = (dabs: Dab[], x: number): number => dabs.find((d) => d.x >= x)!.dryness;
     expect(slow.filter((d) => d.x < 390 && d.dryness > 0)).toEqual([]);
-    for (const d of slow) expect(d).toMatchObject({ size: 40, opacity: 1, heading: 0 });
+    for (const d of slow) expect(d).toMatchObject({ size: 80, opacity: 1, heading: 0 });
     expect(dryAt(slow, 800)).toBeCloseTo(0.5, 1);
     expect(slow.slice(-1)[0]!.x).toBeGreaterThan(1190);
     expect(slow.slice(-1)[0]!.x).toBeLessThan(1201);
-    const fast = draw(brush, Array.from({ length: 25 }, (_, i): Sample => [i * 20, 0, null, i * 8]));
-    expect(dryAt(fast, 300)).toBeGreaterThan(0.2);
+    const fast = draw(brush, Array.from({ length: 25 }, (_, i): Sample => [i * 40, 0, null, i * 8]), usual);
+    expect(dryAt(fast, 300)).toBeGreaterThan(0.1);
     expect(dryAt(slow, 300)).toBe(0);
-    // A small one lasts as long as one of 24, and a light line longer.
-    expect(draw({ ...brush, size: 6 }, [[0, 0, null], [2000, 0, null]]).slice(-1)[0]!.x).toBeGreaterThan(700);
-    const light = draw({ ...brush, pen: brushPenSettings({ lightestSize: 50 }) }, [[0, 0, press(0)], [4000, 0, press(0)]]);
+    // Slowing down brings no paint back.
+    const braked = draw(brush, Array.from({ length: 60 }, (_, i): Sample => [i < 16 ? i * 40 : 600 + (i - 15) * 4, 0, null, i * 8]), usual);
+    braked.slice(1).forEach((d, i) => expect(d.dryness).toBeGreaterThanOrEqual(braked[i]!.dryness));
+    // Writing is not haste, and a small brush lasts as long as one of 64. A light line lasts longer.
+    const writing = draw({ ...brush, size: 6 }, Array.from({ length: 301 }, (_, i): Sample => [i * 8, 0, null, i * 8]), usual);
+    expect(dryAt(writing, 310)).toBe(0);
+    expect(writing.slice(-1)[0]!.x).toBeGreaterThan(950);
+    const light = draw({ ...brush, pen: brushPenSettings({ lightestSize: 50 }) }, [[0, 0, press(0)], [4000, 0, press(0)]], usual);
+    // Each stroke is loaded a little differently.
+    const ends = [0, 1].map((r) => draw(brush, [[0, 0, null], [2000, 0, null]], () => r).slice(-1)[0]!.x);
+    expect(ends[1]! / ends[0]!).toBeCloseTo(1.5, 1);
     expect(light.slice(-1)[0]!.x).toBeGreaterThan(2380);
   });
 
@@ -153,6 +163,38 @@ describe('DabStroke', () => {
     expect(blot.x).toBe(240);
     expect(blot.size).toBeGreaterThan(22);
     expect(blot.opacity).toBeGreaterThan(0.9);
+  });
+
+  it('tapers a mouse in and out, all but a click', () => {
+    const brush = { size: 10, pen: brushPenSettings({ lightestSize: 10, curve: 100, mouseTaper: 100 }) };
+    const stroke = new DabStroke({ ...plain, ...brush }, chance());
+    const held = [0, 50, 100, 150, 200].flatMap((x) => stroke.add({ x, y: 0 }, null, x));
+    // The end waits, as nobody knows yet that it is one.
+    expect(held.slice(-1)[0]!.x).toBeLessThan(176);
+    const dabs = [...held, ...stroke.finish()];
+    const sizeAt = (x: number): number => dabs.find((d) => d.x >= x)!.size;
+    expect(dabs[0]!.size).toBeCloseTo(1);
+    expect(sizeAt(12.5)).toBeCloseTo(5.5, 0);
+    expect(sizeAt(100)).toBe(10);
+    expect(sizeAt(187.5)).toBeCloseTo(5.5, 0);
+    expect(dabs.slice(-1)[0]!.x).toBeGreaterThan(198);
+    expect(dabs.slice(-1)[0]!.size).toBeLessThan(1.5);
+    expect(draw(brush, [[7, 7, null]])).toMatchObject([{ x: 7, y: 7, size: 10 }]);
+    // A pen presses for itself.
+    expect(draw(brush, [[0, 0, press(1)], [100, 0, press(1)]])[0]!.size).toBe(10);
+  });
+
+  it('has a mouse press as the brush says, harder when slow and lighter when flicked', () => {
+    const pen = brushPenSettings({ lightestOpacity: 0, curve: 100, mousePressure: 40, mouseSpeed: 50 });
+    const at = (speed: number): Dab[] => draw({ pen }, Array.from({ length: 101 }, (_, i): Sample => [i * 8 * speed, 0, null, i * 8]));
+    const settled = (speed: number): number => at(speed).slice(-1)[0]!.opacity;
+    expect(at(1)[0]!.opacity).toBeCloseTo(0.4);
+    expect(settled(0.02)).toBeCloseTo(0.7, 1);
+    expect(settled(0.5)).toBeCloseTo(0.4, 1);
+    expect(settled(4)).toBeCloseTo(0.2, 1);
+    // It does not flicker.
+    for (const run of [at(0.3), at(4)]) run.slice(1).forEach((d, i) => expect(Math.abs(d.opacity - run[i]!.opacity)).toBeLessThan(0.03));
+    expect(draw({ pen }, [[0, 0, press(1)], [50, 0, press(1)]]).every((d) => d.opacity === 1)).toBe(true);
   });
 
   it('feels pressure by the curve of the brush', () => {
