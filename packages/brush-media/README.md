@@ -45,6 +45,11 @@ one that is in `engine/brushes/` is taken.
 - **`isPaper: true`** in a brush's texture fixes it to the canvas. Dry media
   and washes want it: without it each stroke starts on the same part of the
   texture, and strokes side by side show bands.
+- **`pen`** says what a pen does, in percent: `lightestSize` and `lightestOpacity`
+  (0 to 100) are what is left at no pressure, `flatSize` (100 to 500) the size
+  with the pen lying down, and `isTurnedByPen` turns the tip to its lean. Half
+  pressure is about two thirds of full. A mouse draws at full size and
+  opacity, always. A sheet of a brush with a `pen` is drawn by one.
 - **`wetEdge`** (0 to 100) darkens a stroke's rim. A tip whose own rim is soft
   hides it: let the coverage fall within the outer tenth.
 
@@ -62,7 +67,7 @@ by being there; no list names it. Tips and textures are named by file.
 |---|---|
 | `layout` | `fine` (pencils, pens), `dry` (charcoal, chalk, pastel), `wet` (paints), or rows of its own: `[[height, [context, share, paper], ...], ...]`, with a paper of `white`, `toned` or `dark` |
 | `width` | How wide the brush marks at its own size, in pixels: what gaps between strokes are measured by |
-| `side` | How many times wider it is with the pen lying down (1 if left out). Lopsy knows no lean: its harness takes a brush that much larger there, and fainter by the root of it |
+| `side` | How many times wider it is with the pen lying down (1 if left out): the brush's `pen.flatSize` by 100. For a brush without that the harness takes one that much larger there, and fainter by the root of it |
 | `colors` | Two, `#rrggbb` |
 | `sizes` | By context, the share of the brush's size a person would take for it |
 | `onToned` | `{ "colors": [...] }` for the papers that are not white |

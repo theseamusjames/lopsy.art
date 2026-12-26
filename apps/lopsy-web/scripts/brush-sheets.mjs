@@ -6,7 +6,8 @@
  *   node apps/lopsy-web/scripts/brush-sheets.mjs all --out some/folder
  *
  * A hand's strokes (`packages/brush-media/sheet`) go to the canvas as pointer
- * events, so the editor's own stroke code draws them. The clock the editor
+ * events, so the editor's own stroke code draws them: a pen's, with its
+ * pressure and lean, for a brush a pen changes. The clock the editor
  * reads is the strokes' own and chance is seeded: speed counts as it would,
  * nothing waits, and a sheet is the same picture every time.
  *
@@ -66,18 +67,27 @@ function drawStrokes({ strokes, first, side }) {
     clientX: rect.left + rect.width / 2 + (x - doc.width / 2) * viewport.zoom + viewport.panX,
     clientY: rect.top + rect.height / 2 + (y - doc.height / 2) * viewport.zoom + viewport.panY,
   });
-  const send = (type, point, buttons) => canvas.dispatchEvent(new PointerEvent(type, {
-    ...place(point), bubbles: true, cancelable: true, pointerId: 1, pointerType: 'mouse', isPrimary: true,
-    button: type === 'pointermove' ? -1 : 0, buttons,
-  }));
+  const isPen = own.pen !== undefined;
+  const hasSide = (own.pen?.flatSize ?? 100) > 100;
+  const send = (type, point, buttons) => {
+    const [, , , pressure, altitudeAngle, azimuthAngle] = point;
+    const event = new PointerEvent(type, {
+      ...place(point), bubbles: true, cancelable: true, pointerId: 1, isPrimary: true,
+      button: type === 'pointermove' ? -1 : 0, buttons,
+      ...(isPen ? { pointerType: 'pen', pressure, altitudeAngle, azimuthAngle } : { pointerType: 'mouse' }),
+    });
+    Object.defineProperty(event, 'timeStamp', { value: performance.now() });
+    canvas.dispatchEvent(event);
+  };
   strokes.forEach((stroke, i) => {
     const { color, points } = stroke;
     const [r, g, b] = color;
     store.getState().setForegroundColor({ r, g, b, a: 1 });
-    // There is no lean here: who wants the side of a pencil takes a larger one,
-    // and fainter, as the same graphite over a wider mark is.
-    store.getState().setBrushSetting('size', Math.max(1, own.size * stroke.size * (stroke.isOnSide ? side : 1)));
-    store.getState().setBrushSetting('opacity', own.opacity / (stroke.isOnSide ? Math.sqrt(side) : 1));
+    // For a brush that a lean does not widen: who wants the side of a pencil
+    // takes a larger one, and fainter, as the same graphite over a wider mark is.
+    const wider = stroke.isOnSide && !hasSide ? side : 1;
+    store.getState().setBrushSetting('size', Math.max(1, own.size * stroke.size * wider));
+    store.getState().setBrushSetting('opacity', own.opacity / Math.sqrt(wider));
     const start = 1e7 + (first + i) * 1e4;
     window.__sheetClock.seed(first + i + 1);
     window.__sheetClock.hold(start);
