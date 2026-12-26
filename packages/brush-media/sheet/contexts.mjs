@@ -478,7 +478,8 @@ function edgedPen(hand, { x, y, w, h }, mark) {
   const first = x + w * 0.5 + r + nib * 0.6;
   stroke(ring(first, -Math.PI * 0.75, -Math.PI * 1.76));
   stroke(ring(first, -Math.PI * 0.75, Math.PI * 0.26));
-  stroke(ring(first + r * 2 + nib * 1.4, -0.6, Math.PI * 2 - 0.5));
+  // Its end lies on its start: a hand that strays would leave a notch.
+  stroke(ring(first + r * 2 + nib * 1.4, -0.75, Math.PI * 2 - 0.6), { wobble: 0 });
   // Across, down and both slopes.
   const right = first + r * 3 + nib * 2.4;
   const room = x + w - 16 - nib / 2 - right;
@@ -486,7 +487,9 @@ function edgedPen(hand, { x, y, w, h }, mark) {
     stroke([[right, top], [right + room, top]]);
     stroke([[right + room / 2, top + nib * 0.6], [right + room / 2, bottom - r * 0.9]]);
     stroke([[right, bottom - r * 0.7], [right + room, bottom]]);
-    stroke([[right, bottom], [right + room, bottom - r * 0.7]]);
+    // Along the nib's own edge, held at forty degrees: a hairline.
+    const far = Math.min(room, (r * 1.1) / Math.tan(0.698));
+    stroke([[right + (room - far) / 2, bottom], [right + (room + far) / 2, bottom - far * Math.tan(0.698)]], { wobble: 0 });
   }
 }
 
