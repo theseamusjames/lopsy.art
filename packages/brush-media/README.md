@@ -103,6 +103,9 @@ one that is in `engine/brushes/` is taken.
   left out) at each end; the mark trails the pointer by that, so keep it short. Look at them with `--mouse`.
 - **`pen.curve`** (20 to 300, 60 if left out) is how pressure is felt: over 100, the
   ends of a stroke are pointed.
+- **`pen.isPointed: true`** closes a pen's strokes to a point at both ends: pressure is
+  evened out, its last 8 % leaves no width whatever `lightestSize` says, and a pen lifted
+  on its way comes off along it. For every brush that comes to a point; with `fineLines`.
 - **`wetEdge`** (0 to 100) darkens a stroke's rim. A tip whose own rim is soft
   hides it: let the coverage fall within the outer tenth.
 

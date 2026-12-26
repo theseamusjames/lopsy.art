@@ -197,6 +197,28 @@ describe('DabStroke', () => {
     expect(draw({ pen }, [[0, 0, press(1)], [50, 0, press(1)]]).every((d) => d.opacity === 1)).toBe(true);
   });
 
+  it('closes to a point where a pen lifts on its way, and only if the brush is to', () => {
+    // Pressed to a corner in the pressure, and off at a third of it.
+    const samples = Array.from({ length: 41 }, (_, i): Sample => [i * 5, 0, press(i < 20 ? 0.3 + i * 0.03 : 0.9 - (i - 20) * 0.03), i * 8]);
+    const pointed = brushPenSettings({ lightestSize: 40, curve: 100, isPointed: true });
+    const dabs = draw({ pen: pointed, spacing: 3 }, samples);
+    const last = dabs[dabs.length - 1]!;
+    expect(dabs[0]!.size).toBeLessThan(6);
+    expect(last.size).toBeLessThan(2);
+    expect(last.x).toBeGreaterThan(206);
+    expect(last.x).toBeLessThan(225);
+    // Neither a step nor a shoulder once it has opened: what the width changes by changes little.
+    const widths = Array.from({ length: 180 }, (_, x) => x + 20).map((x) => dabs.find((d) => d.x >= x)!.size);
+    const bends = widths.slice(2).map((w, i) => Math.abs(w - 2 * widths[i + 1]! + widths[i]!));
+    expect(Math.max(...bends)).toBeLessThan(0.2);
+    const blunt = draw({ pen: { ...pointed, isPointed: false }, spacing: 3 }, samples);
+    expect(blunt[blunt.length - 1]).toMatchObject({ size: expect.closeTo(20 * (0.4 + 0.6 * 0.3), 0) as number });
+    expect(blunt[blunt.length - 1]!.x).toBeLessThanOrEqual(200);
+    // A pen that stops first is lifted where it is.
+    const stopped = draw({ pen: pointed }, [...samples, ...Array.from({ length: 60 }, (_, i): Sample => [200, 0, press(0.3), 328 + i * 8])]);
+    expect(Math.max(...stopped.map((d) => d.x))).toBeLessThanOrEqual(200);
+  });
+
   it('feels pressure by the curve of the brush', () => {
     const size = (curve: number): number => draw({ pen: brushPenSettings({ lightestSize: 0, curve }) }, [[0, 0, press(0.5)]])[0]!.size;
     expect(size(100)).toBeCloseTo(10);

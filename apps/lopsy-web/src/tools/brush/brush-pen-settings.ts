@@ -17,6 +17,8 @@ export interface BrushPenSettings {
   isTurnedByPen: boolean;
   /** How pressure is felt: the pressure to the power of a hundredth of this. Under 100 a light touch already marks well; over it ends are thin. */
   curve: number;
+  /** Ends close to a point: pressure is evened out, the last of it leaves no width, and a pen lifted on its way comes off along it. */
+  isPointed: boolean;
   /** Percent of full pressure that what measures none, a mouse or a finger, is taken to press with. */
   mousePressure: number;
   /** Percent: how much harder than that a slow hand presses, and how much lighter a fast one. */
@@ -33,6 +35,7 @@ export const DEFAULT_BRUSH_PEN_SETTINGS: BrushPenSettings = {
   flatSize: 100,
   isTurnedByPen: false,
   curve: 60,
+  isPointed: false,
   mousePressure: 100,
   mouseSpeed: 0,
   mouseTaper: 0,
@@ -51,7 +54,7 @@ const RANGES = {
 } as const;
 
 export function clampBrushPenSetting<K extends keyof BrushPenSettings>(key: K, value: BrushPenSettings[K]): BrushPenSettings[K] {
-  if (key === 'isTurnedByPen') return (value === true) as BrushPenSettings[K];
+  if (key === 'isTurnedByPen' || key === 'isPointed') return (value === true) as BrushPenSettings[K];
   const [min, max] = RANGES[key as keyof typeof RANGES];
   const n = value as number;
   return (Number.isFinite(n) ? Math.max(min, Math.min(max, n)) : DEFAULT_BRUSH_PEN_SETTINGS[key]) as BrushPenSettings[K];
@@ -66,6 +69,7 @@ export function brushPenSettings(said: Partial<BrushPenSettings> | undefined): B
     flatSize: clampBrushPenSetting('flatSize', all.flatSize),
     isTurnedByPen: clampBrushPenSetting('isTurnedByPen', all.isTurnedByPen),
     curve: clampBrushPenSetting('curve', all.curve),
+    isPointed: clampBrushPenSetting('isPointed', all.isPointed),
     mousePressure: clampBrushPenSetting('mousePressure', all.mousePressure),
     mouseSpeed: clampBrushPenSetting('mouseSpeed', all.mouseSpeed),
     mouseTaper: clampBrushPenSetting('mouseTaper', all.mouseTaper),
@@ -75,7 +79,7 @@ export function brushPenSettings(said: Partial<BrushPenSettings> | undefined): B
 
 /** Whether a pen changes anything; a curve alone does not. */
 export function isChangedByPen(pen: BrushPenSettings): boolean {
-  return pen.lightestSize < 100 || pen.lightestOpacity < 100 || pen.flatSize > 100 || pen.isTurnedByPen;
+  return pen.lightestSize < 100 || pen.lightestOpacity < 100 || pen.flatSize > 100 || pen.isTurnedByPen || pen.isPointed;
 }
 
 /** Whether a mouse presses otherwise than fully all along. */
