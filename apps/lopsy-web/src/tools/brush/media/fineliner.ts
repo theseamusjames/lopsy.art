@@ -4,15 +4,17 @@ const fineliner: MediaBrush = {
   family: 'pen',
   order: 1,
   name: 'Fineliner',
-  tip: null,
-  size: 3.2,
-  hardness: 50,
-  spacing: 10,
+  tip: 'ink-point',
+  size: 9,
+  hardness: 100,
+  spacing: 5,
   scatter: 0,
   angle: 0,
   opacity: 100,
-  sizeJitter: 7,
-  pen: { lightestSize: 92 },
+  sizeJitter: 6,
+  pen: { lightestSize: 95 },
+  // The tip is a height, and the texture even but where a stroke starts: a dot.
+  texture: { picture: 'ink-rest', blendMode: 'height', fill: 78, scale: 180 },
 };
 
 export default fineliner;
