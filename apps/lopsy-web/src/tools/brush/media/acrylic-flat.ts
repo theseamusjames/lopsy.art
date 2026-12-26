@@ -13,6 +13,8 @@ const acrylicFlat: MediaBrush = {
   opacity: 100,
   isSmooth: true,
   isTurnedByStroke: true,
+  body: 30,
+  push: 15,
   tipVariation: 100,
   edgeVariation: 60,
   streakiness: 7,
