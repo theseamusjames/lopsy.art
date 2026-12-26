@@ -47,7 +47,7 @@ along the way:
   **Emboss**
 - the **Darken**, **Soft Light**, **Multiply** and **Overlay** blend modes
 - a selection made from a layer's thumbnail, with **Grow** and **Feather**
-- the **Brush** with the **Chalk** preset, the **Lasso**, **Drop Shadow**
+- the **Brush** with the **Spray** preset, the **Lasso**, **Drop Shadow**
   and **Duplicate Layer**
 
 The palette is cream and raspberry on dark green, with a paper label:
@@ -379,10 +379,11 @@ Collapse the *Bouquet* group and drag the title's row above it in the
 Layers panel. The title now sits outside the clouds and gets its own wear.
 
 Add a layer above the title called *Title Wear* and set it to **Darken**.
-Pick the **Brush** and open the brush presets. Choose **Chalk**, then set
-**Size** to **70** and **Opacity** to **45%**. With the foreground still
+Pick the **Brush** and open the brush presets. Choose **Spray**, then set
+**Size** to **70**, **Opacity** to **45%** and **Spacing** to **1** on the
+**Shape** tab, and **Scatter** to **20** on the **Dynamics** tab. With the foreground still
 card green `#1C2620`, brush a few quick strokes across parts of the
-letters. The Chalk tip's speckle makes the ink look like it skipped. Since
+letters. The Spray tip's speckle makes the ink look like it skipped. Since
 it's on Darken, the strokes can't lighten the card around the letters.
 Then lower the layer to about **65%** so the title stays the brightest
 thing on the card.

@@ -31,7 +31,7 @@ the alligator and letter the invitation in marker. The card is
 Along the way you'll use:
 
 - **Add Noise** and **Fibers** to make a raw-canvas ground
-- the **Brush** with the **Grain** texture, plus the **Chalk** preset, the
+- the **Brush** with the **Grain** texture, plus the **Spray** preset, the
   **Taper** setting and **Scatter** for flicks
 - the **Smudge** and **Eraser** tools
 - guides, a **Rectangular Marquee** snapped to a guide, the **Lasso**,
@@ -70,10 +70,11 @@ The palette:
 > the brush-tip thumbnail at the left of the Brush options bar), pick
 > **Hard Round** on the **Presets** tab, then on the **Texture** tab choose
 > **Grain** with **Multiply** and **Scale** `250`. The **chalk brush** is
-> just the **Chalk** preset. Choosing a preset resets the size, the
-> texture and the taper, so pick the preset first, then set **Size** and
-> **Hardness** in the options bar, and set the texture again each time you
-> come back to the textured brush.
+> the **Spray** preset with **Spacing** `1` on the **Shape** tab, **Scatter**
+> `20` on the **Dynamics** tab, and **Opacity** `80` unless a step gives
+> another. Choosing a preset resets the size, the texture and the taper, so
+> pick the preset first, then set **Size** and **Hardness** in the options
+> bar, and make these settings again each time you come back to either brush.
 
 > **Tip:** Text always follows the same routine: choose the **Text** tool,
 > set the font, size and colour, click in empty space, type, and press

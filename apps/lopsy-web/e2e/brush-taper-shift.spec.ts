@@ -1,5 +1,5 @@
 import { test, expect, type Page } from './fixtures';
-import { setToolOption, setBrushModalOption, openBrushModal, closeBrushModal, gestureSettled, settled } from './helpers';
+import { setToolOption, setBrushModalOption, openBrushModal, closeBrushModal, gestureSettled, settled, waitForCondition } from './helpers';
 
 async function waitForStore(page: Page) {
   await page.waitForFunction(() => !!(window as unknown as Record<string, unknown>).__editorStore);
@@ -164,25 +164,38 @@ test('shift-click taper density matches drag with custom bitmap tip', async ({ p
   await page.waitForSelector('[data-testid="canvas-container"]');
   await settled(page);
 
-  // Select the Star bitmap preset (loaded async after WASM init)
+  // The Star preset's tip is a picture in the engine: it is decoded and added
+  // after the engine starts, so it may not be there yet.
   await page.keyboard.press('b');
   await settled(page);
+  await waitForCondition(page, 'the Star preset to load', () => {
+    const st = (window as unknown as {
+      __toolSettingsStore: { getState: () => { presets: Array<{ name: string }> } };
+    }).__toolSettingsStore.getState();
+    return st.presets.some((p) => p.name === 'Star');
+  });
   await page.evaluate(() => {
     const ts = (window as unknown as Record<string, unknown>).__toolSettingsStore as {
       getState: () => {
         presets: Array<{ id: string; name: string }>;
         setActivePreset: (id: string) => void;
         setBrushSetting: (key: string, value: number) => void;
+        setBrushJitterSetting: (key: string, value: number) => void;
         setForegroundColor: (c: { r: number; g: number; b: number; a: number }) => void;
       };
     };
     const s = ts.getState();
     const star = s.presets.find((p) => p.name === 'Star');
-    if (star) s.setActivePreset(star.id);
+    if (!star) throw new Error('There is no Star preset');
+    s.setActivePreset(star.id);
     s.setBrushSetting('size', 30);
     s.setBrushSetting('taper', 400);
-    // Star preset has scatter=0, but test with scatter to cover that path
+    // The two strokes are compared: close dabs, some scatter to cover that
+    // path, and none of the preset's jitter, which differs between them.
+    s.setBrushSetting('spacing', 1);
     s.setBrushSetting('scatter', 20);
+    s.setBrushJitterSetting('size', 0);
+    s.setBrushJitterSetting('angle', 0);
     s.setForegroundColor({ r: 0, g: 0, b: 0, a: 1 });
   });
   await settled(page);

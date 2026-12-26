@@ -42,7 +42,7 @@ Along the way you'll use:
 - **Show Grid** with snapping, **Copy**, **Paste**, Move drags and **Merge Down**
 - dropping in a photo, scaling it with [[Cmd]] held, the **Clone Stamp** and **Healing Brush**
 - **Desaturate** and a **Gradient Map** adjustment on a group, **Select → Inverse**
-- **layer masks** painted with the **Chalk** brush and filled with a gradient
+- **layer masks** painted with the **Spray** brush preset and filled with a gradient
 - the **Drop Shadow** effect
 - text in **Space Grotesk**, **IBM Plex Mono** and **Reenie Beanie**, including right-aligned multi-line text
 
@@ -434,14 +434,14 @@ The logo is the hero drawing's own silhouette, so the brand and the page match.
 
 ## Add shadows and brushed print edges
 
-![The photo layer's mask being painted with a rough Chalk brush, the blue overlay showing ragged edges](33-brushed-edges.webp)
+![The photo layer's mask being painted with a rough brush, the blue overlay showing ragged edges](33-brushed-edges.webp)
 
 Cyanotypes are hand-coated, so their edges are ragged brush marks, not clean cuts. A layer mask does that without touching the photo.
 
 1. Click `Cards` and open its drawer. Tick **Drop Shadow** and set **Offset X** `0`, **Offset Y** `14`, **Blur** `26`, **Opacity** `55` and colour `#020B16`. Close the drawer.
 2. Click `Photo` and give it a **Drop Shadow** of `0`, `12`, blur `22`, `50%` in the same colour. Run **Filter → Add Noise…** at `10`, **Mono**, **Gaussian** for a little print grain.
 3. Click **Add Mask**, then click the mask thumbnail (**Edit mask for Photo**) so you paint on the mask.
-4. Set the colour to black. Pick the **Brush**, open the **Brushes** panel from the brush tip and pick **Chalk** on its **Presets** tab. Set **Size** to `26` and keep its other settings. Drag along each edge of the photo with a slightly wobbly hand, half on and half off the print.
+4. Set the colour to black. Pick the **Brush**, open the **Brushes** panel from the brush tip and pick **Spray** on its **Presets** tab. On the **Shape** tab set **Size** to `26`, **Spacing** to `1` and **Opacity** to `80`, and on the **Dynamics** tab set **Scatter** to `20`. Drag along each edge of the photo with a slightly wobbly hand, half on and half off the print.
 5. Click the mask thumbnail again to go back to the photo.
 
 ## Fade the hatching in
