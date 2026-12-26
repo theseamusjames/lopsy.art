@@ -4,6 +4,7 @@
  * of `contexts.mjs` do. Where a dark and a light of their own are wanted they
  * are the third and fourth of a sheet's `colors`.
  */
+import { CONTEXTS } from './contexts.mjs';
 import { curve, flick, steady } from './hand.mjs';
 
 const [DARK, LIGHT] = [2, 3];
@@ -33,18 +34,47 @@ function startTurnEnd(hand, { x, y, w, h }, mark) {
   hand.draw(curve(path), { pressure: steady(0.7, 0.05, 0.1), speed: 520 });
 }
 
-/** One stroke, back and forth without lifting, for longer than a brush holds paint. */
+/** Two long strokes, there and back, for longer than a brush holds paint: an even one, and a fast one below. */
 function untilEmpty(hand, { x, y, w, h }, mark) {
   const inset = 16 + mark.width * 0.5;
-  const rows = Math.max(2, Math.floor((h - mark.width) / (mark.width * 1.25)) + 1);
-  const path = [];
-  for (let i = 0; i < rows; i++) {
-    const row = y + mark.width * 0.6 + ((h - mark.width * 1.2) * i) / (rows - 1);
-    const ends = [[x + inset, row], [x + w * 0.5, row - 4], [x + w - inset, row]];
-    path.push(...(i % 2 === 0 ? ends : ends.reverse()));
-  }
-  hand.draw(curve(path), { pressure: () => 0.65, speed: 900 });
+  [520, 2200].forEach((speed, i) => {
+    const [top, low] = [y + h * (0.13 + 0.5 * i), y + h * (0.37 + 0.5 * i)];
+    const path = [[x + inset, top], [x + w * 0.5, top - 4], [x + w - inset - 12, top + 2], [x + w - inset, (top + low) / 2], [x + w - inset - 12, low - 2], [x + w * 0.5, low + 3], [x + inset, low]];
+    hand.draw(curve(path), { pressure: () => 0.65, speed });
+  });
 }
+
+/**
+ * Another context, painted by someone who takes paint again: a stroke that
+ * goes back and forth without lifting becomes strokes of one way each.
+ */
+const takingPaint = (name) => (hand, box, mark) => {
+  CONTEXTS[name].draw(hand, box, mark);
+  hand.strokes = hand.strokes.flatMap((stroke) => {
+    const wide = mark.width * stroke.size;
+    const pieces = [];
+    let [from, way] = [0, 0];
+    const { points } = stroke;
+    for (let i = 1; i < points.length; i++) {
+      way += Math.hypot(points[i][0] - points[i - 1][0], points[i][1] - points[i - 1][1]);
+      const [a, b, c] = [points[Math.max(from, i - 8)], points[i], points[Math.min(points.length - 1, i + 8)]];
+      const isTurn = (b[0] - a[0]) * (c[0] - b[0]) + (b[1] - a[1]) * (c[1] - b[1]) < 0;
+      if ((way > wide * 2 && isTurn) || way > wide * 12) {
+        pieces.push(points.slice(from, i + 1));
+        [from, way] = [i, 0];
+      }
+    }
+    pieces.push(points.slice(from));
+    if (pieces.length === 1) return [stroke];
+    return pieces.filter((piece) => piece.length > 6).map((piece) => ({
+      ...stroke,
+      points: piece.map(([px, py, time, pressure, ...lean], i) => {
+        const u = i / (piece.length - 1);
+        return [px, py, time - piece[0][2], pressure * Math.min(1, 0.6 + u * 6) * Math.min(1, 0.5 + (1 - u) * 6), ...lean];
+      }),
+    }));
+  });
+};
 
 /** Put down full and hardly moved: once lightly, once hard, and pushed. */
 function thickDabs(hand, { x, y, w, h }, mark) {
@@ -80,9 +110,10 @@ function workedTogether(hand, { x, y, w, h }, mark) {
       hand.line([color === 0 ? x + inset : x + w * 0.52, row], [color === 0 ? x + w * 0.5 : x + w - inset, row], { pressure: 0.75, speed: 480, color });
     }
   }
-  const zigzag = [];
-  for (let i = 0; i < 9; i++) zigzag.push([x + w * (i % 2 === 0 ? 0.3 : 0.72), y + h * (0.24 + 0.065 * i)]);
-  hand.draw(curve(zigzag), { pressure: 0.6, speed: 700, color: 0 });
+  for (let i = 0; i < 6; i++) {
+    const [from, to] = i % 2 === 0 ? [0.3, 0.74] : [0.72, 0.28];
+    hand.line([x + w * from, y + h * (0.24 + 0.1 * i)], [x + w * to, y + h * (0.28 + 0.1 * i)], { pressure: 0.6, speed: 700, color: i % 2 });
+  }
 }
 
 /** A knife: slabs pressed and lifted off, a scrape, and lines with the edge of the blade. */
@@ -120,7 +151,9 @@ function bellyToPoint(hand, { x, y, w, h }, mark) {
 export const PAINT_CONTEXTS = {
   'ten-alike': { label: 'the same stroke ten times', draw: tenAlike },
   'start-turn-end': { label: 'start, turn, end: actual size', draw: startTurnEnd },
-  'until-empty': { label: 'one stroke until the brush is empty', draw: untilEmpty },
+  'until-empty': { label: 'until the brush is empty, even and fast', draw: untilEmpty },
+  'wash-in-strokes': { label: 'filled block and second color', draw: takingPaint('wash') },
+  'painted-in-strokes': { label: 'still life painted', draw: takingPaint('painted') },
   dabs: { label: 'loaded dabs', draw: thickDabs },
   'light-over-dark': { label: 'light over dark, thin and thick', draw: lightOverDark },
   'worked-together': { label: 'two colors worked together', draw: workedTogether },
