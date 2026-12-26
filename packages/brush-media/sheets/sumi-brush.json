@@ -12,55 +12,66 @@
       ]
     ],
     [
-      400,
+      250,
       [
-        "handwriting",
-        1.3
+        "until-empty",
+        1.5
       ],
       [
-        "speeds",
-        0.9
-      ],
-      [
-        "sizes",
-        0.8
+        "ten-alike",
+        1
       ]
     ],
     [
-      400,
+      270,
+      [
+        "dipped-letters",
+        1.1
+      ],
+      [
+        "speeds",
+        1
+      ],
+      [
+        "sizes",
+        0.9
+      ]
+    ],
+    [
+      262,
       [
         "still-life",
-        1.1
+        1
       ],
       [
         "hatching",
         0.9
       ],
       [
-        "wash",
-        0.95
+        "wash-in-strokes",
+        1.1
       ],
       [
         "sphere",
-        0.8,
+        0.7,
         "toned"
       ]
     ]
   ],
   "width": 52,
-  "side": 1.7,
   "colors": [
     "#0b0b0d",
     "#b3261e"
   ],
   "sizes": {
-    "handwriting": 0.22,
-    "still-life": 0.22,
-    "sphere": 0.26,
-    "hatching": 0.42,
-    "wash": 0.75,
+    "dipped-letters": 0.24,
+    "still-life": 0.18,
+    "sphere": 0.2,
+    "hatching": 0.36,
+    "wash-in-strokes": 0.6,
     "leaves": 0.55,
-    "sizes": 0.45,
-    "speeds": 0.8
+    "sizes": 0.35,
+    "speeds": 0.55,
+    "ten-alike": 0.7
   }
 }
