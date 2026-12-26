@@ -18,10 +18,13 @@ const chalkStick: MediaBrush = {
   speedSize: 8,
   speedSensitivity: 'low',
   pen: {
-    lightestSize: 75, lightestOpacity: 18, flatSize: 240,
-    mousePressure: 36, mouseSpeed: 60, mouseTaper: 65,
+    lightestSize: 75, lightestOpacity: 42, flatSize: 240,
+    mousePressure: 30, mouseSpeed: 60, mouseTaper: 65,
   },
-  texture: { picture: 'chalk-crumble', blendMode: 'overlay', scale: 100, isPaper: true },
+  texture: {
+    picture: 'chalk-crumble', blendMode: 'height', scale: 100, isPaper: true,
+    fill: 90, softness: 40, buildUp: 35,
+  },
 };
 
 export default chalkStick;
