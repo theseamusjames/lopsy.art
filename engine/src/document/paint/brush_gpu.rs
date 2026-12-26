@@ -158,6 +158,8 @@ pub struct BrushDab {
     pub heading: f32,
     /// And the size of the brush, whatever this dab's is, in texels.
     pub full_size: f32,
+    /// For a brush whose paint is thick: how much of a lip it leaves here, 0 to 1.
+    pub lip: f32,
 }
 
 impl BrushDab {
@@ -195,7 +197,16 @@ pub fn paint_dabs(engine: &mut EngineInner, layer_id: &str, ink: &DabInk, dabs: 
     // create phantom colors (e.g. blue + orange → pink).
     let is_color_tip = engine.brush.has_tip && engine.brush.tip_is_color;
     let blend = if is_color_tip { Blend::PremulOver } else { Blend::Max };
-    draw_dabs(engine, layer_id, tex_handle, ink, blend, is_color_tip, dabs);
+    let Some(height) = finish::height_plane(engine, layer_id) else {
+        draw_dabs(engine, layer_id, tex_handle, ink, blend, is_color_tip, dabs);
+        engine.mark_layer_dirty(layer_id);
+        return;
+    };
+    let dabs: Vec<BrushDab> = dabs.into_iter().collect();
+    draw_dabs(engine, layer_id, tex_handle, ink, blend, is_color_tip, dabs.iter().copied());
+    // The same tip, whole, for how thick the paint lies.
+    let whole = DabInk { flow: 1.0, opacity_jitter: 0.0, ..*ink };
+    draw_dabs_as(engine, layer_id, height, &whole, Blend::Max, is_color_tip, Drawn::Thickness, dabs.into_iter().map(|d| BrushDab { opacity: 1.0, ..d }));
     engine.mark_layer_dirty(layer_id);
 }
 
@@ -216,6 +227,13 @@ pub fn dab_scissor(dab: &BrushDab, w: u32, h: u32) -> Option<Rect> {
     (x1 > x0 && y1 > y0).then(|| Rect::new(x0, y0, (x1 - x0) as u32, (y1 - y0) as u32))
 }
 
+/// What of a dab is drawn.
+#[derive(Clone, Copy, PartialEq)]
+enum Drawn {
+    Paint,
+    Thickness,
+}
+
 /// Draw `dabs` with the brush's tip and texture into `target`, a texture
 /// the size of the layer's.
 fn draw_dabs(
@@ -225,6 +243,19 @@ fn draw_dabs(
     ink: &DabInk,
     blend: Blend,
     is_color_tip: bool,
+    dabs: impl IntoIterator<Item = BrushDab>,
+) {
+    draw_dabs_as(engine, layer_id, target, ink, blend, is_color_tip, Drawn::Paint, dabs);
+}
+
+fn draw_dabs_as(
+    engine: &mut EngineInner,
+    layer_id: &str,
+    target: TextureHandle,
+    ink: &DabInk,
+    blend: Blend,
+    is_color_tip: bool,
+    drawn: Drawn,
     dabs: impl IntoIterator<Item = BrushDab>,
 ) {
     let mut dabs = dabs.into_iter().peekable();
@@ -296,6 +327,7 @@ fn draw_dabs(
         edge_variation: engine.brush.marks.edge_variation,
         streakiness: engine.brush.marks.streakiness,
         grain: [f32::from(engine.brush.marks.has_own_heights), engine.brush.texture_mean],
+        relief: [f32::from(drawn == Drawn::Thickness), engine.brush.marks.push, first.lip],
     };
     let mut pass = engine.pass(shader, base);
     if let Some(mask) = live_texture(engine, engine.selection_mask_texture) {
@@ -318,7 +350,7 @@ fn draw_dabs(
     // runs the FS on the full stroke texture (e.g. 2550x3300 for a letter
     // canvas) and discards >99.98% of invocations for a typical brush size.
     let Some(mut pass) = pass.blend(blend).begin(Target::Texture(target)) else { return };
-    let (mut painted, mut largest) = (DirtyRect::default(), 0.0_f32);
+    let (mut painted, mut largest, mut full_size) = (DirtyRect::default(), 0.0_f32, 0.0_f32);
     for dab in dabs {
         let Some(rect) = dab_scissor(&dab, w, h) else { continue };
         pass.set(&BrushDabParams {
@@ -329,15 +361,17 @@ fn draw_dabs(
             angle: if use_brush_tip { dab.angle } else { 0.0 },
             dry: dab.dry(),
             full_size: dab.full_size.max(1.0),
+            relief: [base.relief[0], base.relief[1], dab.lip],
             ..base
         });
         pass.draw_in(rect);
         painted.add(Some(rect));
         largest = largest.max(dab.size);
+        full_size = full_size.max(dab.full_size);
     }
     pass.end();
     if let Some(rect) = painted.get() {
-        finish::note(engine, layer_id, largest, rect);
+        finish::note(engine, layer_id, largest, full_size, rect);
     }
 }
 
@@ -398,6 +432,12 @@ pub struct MarkStyle {
     /// For blend mode 3: a texture's heights are its brightness, not their rank,
     /// so that one with a few pits in a flat field stays one.
     pub has_own_heights: bool,
+    /// How thick the paint lies, 0 (flat) to 1: light falls on it from the upper
+    /// left. For strokes that begin from now on, whose dabs say their heading.
+    pub body: f32,
+    /// How much the tool pushes the paint aside, 0 for a brush's furrows to 1 for a
+    /// knife: a smooth middle between two ridges.
+    pub push: f32,
 }
 
 impl MarkStyle {
@@ -405,7 +445,7 @@ impl MarkStyle {
     /// leaves out, or that make no sense, are off.
     pub fn from_numbers(numbers: &[f64]) -> Self {
         let share = |i: usize| numbers.get(i).copied().filter(|v| v.is_finite()).unwrap_or(0.0).clamp(0.0, 1.0) as f32;
-        MarkStyle { dry_look: share(0), is_fine: share(1) >= 0.5, is_grain_anywhere: share(2) >= 0.5, edge_variation: share(3), streakiness: share(4), has_own_heights: share(5) >= 0.5 }
+        MarkStyle { dry_look: share(0), is_fine: share(1) >= 0.5, is_grain_anywhere: share(2) >= 0.5, edge_variation: share(3), streakiness: share(4), has_own_heights: share(5) >= 0.5, body: share(6), push: share(7) }
     }
 }
 

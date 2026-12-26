@@ -132,6 +132,7 @@ const BRUSH_DAB_COLOR_FRAG: &str = translated!("brush/brush_dab_color");
 pub const ERASER_DAB_FRAG: &str = translated!("brush/eraser_dab");
 pub const ERASER_APPLY_FRAG: &str = translated!("brush/eraser_apply");
 pub const WET_EDGE_FRAG: &str = translated!("brush/wet_edge");
+pub const STROKE_LIGHT_FRAG: &str = translated!("brush/stroke_light");
 pub const PENCIL_DAB_FRAG: &str = translated!("brush/pencil_dab");
 pub const QUICK_MASK_DAB_FRAG: &str = translated!("brush/quick_mask_dab");
 pub const CONTENT_BOUNDS_REDUCE_FRAG: &str = translated!("content_bounds_reduce");
@@ -323,6 +324,7 @@ typed_shaders! {
     ERASER_DAB: params::brush::EraserDabParams = ERASER_DAB_FRAG;
     ERASER_APPLY: params::brush::CoverageApplyParams = ERASER_APPLY_FRAG;
     WET_EDGE: params::brush::WetEdgeParams = WET_EDGE_FRAG;
+    STROKE_LIGHT: params::brush::StrokeLightParams = STROKE_LIGHT_FRAG;
     PENCIL_DAB: params::brush::PencilDabParams = PENCIL_DAB_FRAG;
     QUICK_MASK_DAB: params::brush::QuickMaskDabParams = QUICK_MASK_DAB_FRAG;
     DODGE_BURN: params::brush::CoverageApplyParams = DODGE_BURN_FRAG;
@@ -477,6 +479,7 @@ pub struct ShaderPrograms {
     pub eraser_dab: ShaderProgram<params::brush::EraserDabParams>,
     pub eraser_apply: ShaderProgram<params::brush::CoverageApplyParams>,
     pub wet_edge: ShaderProgram<params::brush::WetEdgeParams>,
+    pub stroke_light: ShaderProgram<params::brush::StrokeLightParams>,
     pub pencil_dab: ShaderProgram<params::brush::PencilDabParams>,
     pub quick_mask_dab: ShaderProgram<params::brush::QuickMaskDabParams>,
     pub content_bounds_reduce: ShaderProgram<params::core::ContentBoundsReduceParams>,
@@ -834,6 +837,7 @@ impl ShaderPrograms {
             eraser_dab: compile(linker, &ERASER_DAB)?,
             eraser_apply: compile(linker, &ERASER_APPLY)?,
             wet_edge: compile(linker, &WET_EDGE)?,
+            stroke_light: compile(linker, &STROKE_LIGHT)?,
             pencil_dab: compile(linker, &PENCIL_DAB)?,
             quick_mask_dab: compile(linker, &QUICK_MASK_DAB)?,
             content_bounds_reduce: compile(linker, &CONTENT_BOUNDS_REDUCE)?,

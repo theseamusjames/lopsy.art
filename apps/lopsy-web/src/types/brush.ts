@@ -111,6 +111,10 @@ export interface BrushMarks {
   readonly dryLook: number;
   /** How dark a bead the brush leaves where it lifts. */
   readonly liftPooling: number;
+  /** How thick its paint lies: light falls on it from the upper left, on the furrows of the brush's hairs. */
+  readonly body: number;
+  /** For thick paint: how much the tool pushes it aside. Little is a brush; 100 a knife, smooth between two ridges, with a lip where it lifts. */
+  readonly push: number;
 }
 
 /** A saved brush preset with tip shape and stroke parameters. */

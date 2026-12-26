@@ -159,6 +159,17 @@ uniforms! {
         pub streakiness: f32,
         /// Whether heights count as the picture has them, and their mean.
         pub grain: [f32; 2],
+        /// 1 for a dab's thickness instead of its colour, `MarkStyle::push`, and `BrushDab::lip`.
+        pub relief: [f32; 3],
+    }
+}
+
+uniforms! {
+    /// `brush/stroke_light.wgsl`
+    pub struct StrokeLightParams {
+        pub tex_size: [f32; 2],
+        pub relief: f32,
+        pub step: f32,
     }
 }
 
