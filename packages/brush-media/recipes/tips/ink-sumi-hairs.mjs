@@ -1,34 +1,29 @@
-import { clamp, drawn, noise, randomFrom, smoothstep } from '../../picture.mjs';
+import { clamp, drawn, randomFrom, smoothstep } from '../../picture.mjs';
 
 /**
- * A big ink brush pressed down: hair in clumps that carry much ink or little.
- * A stroke keeps the strongest of what passes over a place, so the clumps
- * leave streaks, and between them is where the paper shows first.
+ * A big ink brush pressed down, as a height: hairs in clumps that carry much
+ * ink or little. A stroke keeps the strongest of what passes over a place, so
+ * each clump is a lane along it; blended by height with a texture that falls,
+ * the lanes run dry one after the other, the poorest first.
  */
 export default function inkSumiHairs() {
-  const side = 96;
+  const side = 112;
   const random = randomFrom(4711);
-  const clumps = [];
   // As a sunflower's seeds lie: from every side they hide each other least, so
-  // whichever way a stroke goes its streaks are spread across it.
-  const count = 26;
-  for (let i = 0; i < count; i++) {
-    const reach = 0.93 * Math.sqrt((i + 0.6) / count);
-    const turn = i * Math.PI * (3 - Math.sqrt(5)) + (random() - 0.5) * 0.25;
-    clumps.push({ cx: Math.cos(turn) * reach, cy: Math.sin(turn) * reach, wide: 0.014 + random() ** 2 * 0.05, load: 0.9 + random() * 0.1 });
-  }
+  // whichever way a stroke goes its lanes are spread across it.
+  const count = 46;
+  const clumps = Array.from({ length: count }, (_, i) => {
+    const reach = 0.9 * Math.sqrt((i + 0.6) / count);
+    const turn = i * Math.PI * (3 - Math.sqrt(5)) + (random() - 0.5) * 0.3;
+    return { cx: Math.cos(turn) * reach, cy: Math.sin(turn) * reach, wide: 0.016 + random() ** 2 * 0.05, load: 0.4 + 0.6 * random() ** 1.3 };
+  });
   const values = drawn(side, side, (px, py) => {
     const [x, y] = [px * 2 - 1, py * 2 - 1];
-    const turn = Math.atan2(y, x) / (2 * Math.PI) + 0.5;
-    const reach = Math.hypot(x, y) / (0.93 + 0.05 * (noise(turn, 0.5, 11, 1, 5) * 2 - 1));
-    const body = 1 - smoothstep(0.9, 1, reach);
-    let hairs = 0;
-    for (const c of clumps) {
-      const d = Math.hypot(x - c.cx, y - c.cy);
-      hairs = Math.max(hairs, c.load * (1 - smoothstep(c.wide * 0.6, c.wide * 1.4 + 0.015, d)));
-    }
-    // Just enough that where the paper takes ink, all of it is black.
-    return clamp(Math.max(hairs, body * 0.505));
+    const turn = Math.atan2(y, x);
+    const reach = Math.hypot(x, y) / (0.95 + 0.02 * Math.sin(turn * 5 + 1) + 0.012 * Math.sin(turn * 11));
+    let height = 0.38;
+    for (const c of clumps) height = Math.max(height, c.load * (1 - smoothstep(c.wide * 0.7, c.wide * 1.3 + 0.012, Math.hypot(x - c.cx, y - c.cy))));
+    return height * clamp(((1 - reach) * side) / 2 / 2.5);
   });
   return { width: side, values };
 }
