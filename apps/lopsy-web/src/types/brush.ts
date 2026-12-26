@@ -77,6 +77,11 @@ export interface BrushPresetPen {
   /** What of the pressure is felt: it to the power of a hundredth of this (20-300, 60 if left out). */
   readonly curve?: number;
   /**
+   * A stroke's ends close to a point: its pressure is evened out, the last of it leaves
+   * no width whatever `lightestSize` says, and a pen lifted on its way comes off along it.
+   */
+  readonly isPointed?: boolean;
+  /**
    * What a mouse, a trackpad or a finger is taken to press with, which measure
    * no pressure. What pressure does the fields above say; a pen ignores these.
    * Percent of full pressure (1-100, 100 if left out).

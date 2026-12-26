@@ -429,6 +429,21 @@ export function BrushModal() {
                 ))}
               </div>
             </div>
+            <div className={styles.speedToggleRow}>
+              <span className={styles.speedToggleLabel}>Ends</span>
+              <div className={styles.speedToggleGroup} role="group" aria-label="Stroke ends with a pen">
+                {[false, true].map((isPointed) => (
+                  <button
+                    key={String(isPointed)}
+                    className={`${styles.speedToggle}${pen.isPointed === isPointed ? ` ${styles.speedToggleActive}` : ''}`}
+                    aria-pressed={pen.isPointed === isPointed}
+                    onClick={() => setBrushPenSetting('isPointed', isPointed)}
+                  >
+                    {isPointed ? 'Close to a point' : 'As pressed'}
+                  </button>
+                ))}
+              </div>
+            </div>
             <p className={styles.penNote}>What a mouse is taken to press with, as it cannot say.</p>
             <Slider label="Mouse Pressure" value={pen.mousePressure} min={1} max={100} onChange={(v) => setBrushPenSetting('mousePressure', v)} />
             <Slider label="Mouse Speed" value={pen.mouseSpeed} min={0} max={100} onChange={(v) => setBrushPenSetting('mouseSpeed', v)} />
