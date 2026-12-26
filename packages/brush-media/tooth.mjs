@@ -1,0 +1,47 @@
+/**
+ * The tooth of a paper, for the dry media's textures: hills of several sizes
+ * at once, the same in every direction, with edges that meet.
+ *
+ * `grain` has bumps of one size in rows. Cut at a height, as a dry stick cuts
+ * it, those join up into worms; bumps of mixed sizes break into crumbs.
+ */
+import { randomFrom } from './picture.mjs';
+
+/** Blurred along one direction, around the tile's edges. */
+function blurred(values, side, reach, across) {
+  const half = Math.ceil(reach * 3);
+  const weights = Array.from({ length: 2 * half + 1 }, (_, i) => Math.exp(-((i - half) ** 2) / (2 * reach * reach)));
+  const out = new Float64Array(values.length);
+  for (let y = 0; y < side; y++) {
+    for (let x = 0; x < side; x++) {
+      let sum = 0;
+      for (let i = -half; i <= half; i++) {
+        const [u, v] = across ? [(x + i + side * 8) % side, y] : [x, (y + i + side * 8) % side];
+        sum += values[v * side + u] * weights[i + half];
+      }
+      out[y * side + x] = sum;
+    }
+  }
+  return out;
+}
+
+/**
+ * Heights from 0 to 1, spread evenly: a share `h` of the paper lies below `h`,
+ * so a recipe says outright how much of it stays bare. `sizes` are pairs of a
+ * hill's reach in texels and its weight; a reach may be `[along x, along y]`.
+ */
+export function tooth(side, sizes, seed) {
+  const random = randomFrom(seed);
+  const sum = new Float64Array(side * side);
+  for (const [reach, weight] of sizes) {
+    const [rx, ry] = Array.isArray(reach) ? reach : [reach, reach];
+    const white = Float64Array.from(sum, () => random() - 0.5);
+    const hills = blurred(blurred(white, side, rx, true), side, ry, false);
+    const spread = Math.sqrt(hills.reduce((s, v) => s + v * v, 0) / hills.length);
+    for (let i = 0; i < sum.length; i++) sum[i] += (weight * hills[i]) / spread;
+  }
+  const order = Array.from(sum.keys()).sort((a, b) => sum[a] - sum[b]);
+  const heights = new Float64Array(sum.length);
+  order.forEach((at, place) => { heights[at] = place / (order.length - 1); });
+  return heights;
+}
