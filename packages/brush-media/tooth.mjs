@@ -49,6 +49,31 @@ export function tooth(side, sizes, seed, relief = () => 0) {
 }
 
 /**
+ * Heights drawn by laying `count` marks on a tile: grains from `least` to
+ * `most` texels across, and `long` times as long, each its own way round and
+ * its own strength. For papers whose tooth is crumbs or fibres; 0 to about 1.
+ */
+export function marks(side, { count, least, most, long = 1, seed }) {
+  const random = randomFrom(seed);
+  const out = new Float64Array(side * side);
+  for (let i = 0; i < count; i++) {
+    const [mx, my, turn] = [random() * side, random() * side, random() * Math.PI];
+    // Many small ones to a large one.
+    const [r, full] = [(least + (most - least) * random() ** 2.5) / 2, 0.35 + 0.65 * random()];
+    const [cos, sin, reach] = [Math.cos(turn), Math.sin(turn), Math.ceil(r * long * 1.6 + 1)];
+    for (let y = Math.floor(my - reach); y <= my + reach; y++) {
+      for (let x = Math.floor(mx - reach); x <= mx + reach; x++) {
+        const [dx, dy] = [x + 0.5 - mx, y + 0.5 - my];
+        const way = Math.hypot((dx * cos + dy * sin) / long, dy * cos - dx * sin) / r;
+        const at = ((y + side) % side) * side + ((x + side) % side);
+        out[at] = Math.max(out[at], full * Math.exp(-way * way));
+      }
+    }
+  }
+  return out;
+}
+
+/**
  * A board of small pebbles, `count` to a side: high in the middle of each, low
  * in the cracks between. From -1 to about 1; for `tooth`'s relief.
  */
