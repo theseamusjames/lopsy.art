@@ -12,6 +12,7 @@ const calligraphyNib: MediaBrush = {
   angle: 320,
   opacity: 100,
   isSmooth: true,
+  edgeVariation: 30,
   pen: { lightestSize: 88, mousePressure: 60 },
   // The tip is a height, and the texture even: its corners stay sharp at any size.
   texture: { picture: 'ink-even', blendMode: 'height', fill: 100, softness: 7, scale: 100 },
