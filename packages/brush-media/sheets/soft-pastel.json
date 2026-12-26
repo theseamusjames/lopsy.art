@@ -1,12 +1,13 @@
 {
   "layout": [
-    [380, ["strokes", 1.2], ["strokes", 1, "toned"]],
-    [400, ["wash", 1], ["ramp", 1.1], ["sphere", 0.8, "toned"]],
-    [400, ["painted", 1.1, "toned"], ["wash", 0.9, "dark"], ["passes", 0.8, "dark"]]
+    [310, ["strokes", 1.2], ["strokes", 1, "toned"]],
+    [305, ["wash", 1], ["ramp", 1.1], ["lit-sphere", 0.7, "dark"]],
+    [300, ["side-strokes", 1, "toned"], ["layers", 1], ["tip", 1, "dark"]],
+    [290, ["painted", 1.1, "toned"], ["wash", 0.9, "dark"], ["still-life", 0.9]]
   ],
   "width": 34,
   "side": 2,
   "colors": ["#c2452f", "#2b6f9e"],
-  "onToned": { "colors": ["#f3dfc4", "#3d5fae"] },
-  "sizes": { "sphere": 0.55, "ramp": 0.7, "painted": 1.4 }
+  "onToned": {"colors": ["#f3dfc4", "#3d5fae"]},
+  "sizes": {"lit-sphere": 0.42, "ramp": 0.6, "painted": 1.1, "wash": 0.8, "side-strokes": 0.75, "layers": 0.6, "tip": 0.75, "still-life": 0.3}
 }
