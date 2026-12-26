@@ -1,9 +1,10 @@
-import { pebbles, tooth } from '../../tooth.mjs';
+import { mix, smoothstep } from '../../picture.mjs';
+import { tooth } from '../../tooth.mjs';
 
-/** A pebbled board under a dense stick: broad flat tops, and cracks between them. */
+/** A board under a dense stick: broad tops that take a dark grey at once, and a thin smear in the pits. */
 export default function charcoalTooth() {
   const side = 256;
-  const board = pebbles(52, 73);
-  const relief = (x, y) => 0.7 * board(x, y);
-  return { width: side, values: tooth(side, [[0.85, 0.8], [1.5, 0.6], [3.5, 0.25]], 71, relief) };
+  const tops = tooth(side, [[0.75, 0.8], [1.4, 1], [2.8, 0.35]], 71);
+  const smear = tooth(side, [[0.6, 1], [1.3, 0.5]], 72);
+  return { width: side, values: tops.map((v, i) => mix(0.18 + 0.2 * smear[i], 0.76 + 0.18 * smear[i], smoothstep(0.02, 0.94, v))) };
 }

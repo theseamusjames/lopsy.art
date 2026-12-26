@@ -10,7 +10,7 @@ export default function charcoalBlock() {
     const [dx, dy] = [Math.abs(x) - along + round, Math.abs(y) - across + round];
     const outside = Math.hypot(Math.max(dx, 0), Math.max(dy, 0)) + Math.min(Math.max(dx, dy), 0) - round;
     const chips = 0.16 * (noise(turn, 0.5, 11, 1, 74) - 0.5) + 0.08 * (grain(px, py, 17, 17, 75) - 0.5) * 2;
-    return clamp((1 - smoothstep(-0.14, 0.035, outside + chips)) * (0.86 + 0.14 * fractal(px, py, 9, 2, 76)));
+    return clamp((1 - smoothstep(-0.32, 0.05, outside + chips)) * (0.86 + 0.14 * fractal(px, py, 9, 2, 76)));
   });
   return { width: side, values };
 }
