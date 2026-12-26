@@ -97,6 +97,10 @@ one that is in `engine/brushes/` is taken.
 - **`pooling`** (0 to 100) gathers ink where a stroke starts and the hand rests.
 - **`liftPooling`** (0 to 100) leaves a darker bead where the brush lifts. Like `pooling`
   it takes up to 30 % off the rest of the stroke, so that there is something to be darker than.
+- **`isWash: true`** merges strokes of one colour laid within four seconds of each other into
+  one wash: no seams, and `wetEdge` only round all of them. Going over it at once then no
+  longer darkens it. On a sheet, strokes of one context follow each other in 0.3 s, but in
+  those that show passes over each other (`passes`, `area`, `long-fill`, `layers`), which wait.
 - **`body`** (0 to 100) is thick paint, lit from the upper left: furrows of hairs, a rim. Its
   light is in the stroke's colours and shows best on middle tones. **`push`** (0 to 100) is
   how much the tool pushes it aside: about 20 for a bristle brush, 80 to 100 for a knife,

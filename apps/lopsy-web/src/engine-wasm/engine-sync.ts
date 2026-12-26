@@ -98,6 +98,7 @@ import {
   setBrushHeightBlend,
   setBrushTipVariation,
   setBrushMarks,
+  setWashClock,
   setBrushPaperState,
   setTextLayerContent,
   renderTextLayer,
@@ -1011,12 +1012,19 @@ export function syncBrushTipVariation(engine: Engine, percent: number): void {
  */
 export function syncBrushMarks(engine: Engine, marks: BrushMarks, { isRanked, startsAnywhere }: Pick<BrushTextureSettings, 'isRanked' | 'startsAnywhere'>): void {
   const tracked = getTracked(engine);
-  const { dryLook, fineLines, edgeVariation, streakiness, body, push } = marks;
-  const numbers = [dryLook / 100, Number(fineLines), Number(startsAnywhere), edgeVariation / 100, streakiness / 100, Number(!isRanked), body / 100, push / 100];
+  const { dryLook, fineLines, edgeVariation, streakiness, body, push, isWash } = marks;
+  const numbers = [dryLook / 100, Number(fineLines), Number(startsAnywhere), edgeVariation / 100, streakiness / 100, Number(!isRanked), body / 100, push / 100, Number(isWash)];
   const key = numbers.join();
   if (tracked.brushMarks === key) return;
   setBrushMarks(engine, new Float64Array(numbers));
   tracked.brushMarks = key;
+}
+
+/** For a brush that lays washes, before its stroke begins and before it ends: strokes with the same `brush` and colour may merge. */
+export function sayWashTime(engine: Engine, brush: string, now: number): void {
+  let key = 0;
+  for (let i = 0; i < brush.length; i++) key = (Math.imul(key, 31) + brush.charCodeAt(i)) >>> 0;
+  setWashClock(engine, key, now);
 }
 
 /** What strokes that begin from now on do with their paper; `wetEdge` in percent. */

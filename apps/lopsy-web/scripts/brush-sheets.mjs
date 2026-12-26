@@ -62,7 +62,7 @@ function takeTheClock() {
 }
 
 /** In the page: draw `strokes`, the first of which is number `first`. */
-function drawStrokes({ strokes, first, side, isMouse }) {
+function drawStrokes({ strokes, first, start: begun, side, isMouse }) {
   const canvas = document.querySelector('[data-testid="canvas-container"]');
   const rect = canvas.getBoundingClientRect();
   const { document: doc, viewport } = window.__editorStore.getState();
@@ -84,6 +84,7 @@ function drawStrokes({ strokes, first, side, isMouse }) {
     Object.defineProperty(event, 'timeStamp', { value: performance.now() });
     canvas.dispatchEvent(event);
   };
+  let start = begun;
   strokes.forEach((stroke, i) => {
     const { color, points } = stroke;
     const [r, g, b] = color;
@@ -94,7 +95,7 @@ function drawStrokes({ strokes, first, side, isMouse }) {
     const wider = stroke.isOnSide && !hasSide ? side : 1;
     store.getState().setBrushSetting('size', Math.max(1, own.size * stroke.size * wider));
     store.getState().setBrushSetting('opacity', own.opacity / (isMouse ? 1 : Math.sqrt(wider)));
-    const start = 1e7 + (first + i) * 1e4;
+    start += stroke.rest;
     window.__sheetClock.seed(first + i + 1);
     window.__sheetClock.hold(start);
     send('pointerdown', points[0], 1);
@@ -103,8 +104,10 @@ function drawStrokes({ strokes, first, side, isMouse }) {
       send('pointermove', point, 1);
     }
     send('pointerup', points[points.length - 1], 0);
+    start += points[points.length - 1][2];
   });
   window.__sheetClock.letGo();
+  return start;
 }
 
 /** In the page: the painted layer as straight RGBA in a document's size, base64. */
@@ -147,8 +150,9 @@ async function draw(browser, brush) {
   }, id);
   await page.waitForTimeout(500);
   const BATCH = 12;
+  let start = 1e7;
   for (let first = 0; first < sheet.strokes.length; first += BATCH) {
-    await page.evaluate(drawStrokes, { strokes: sheet.strokes.slice(first, first + BATCH), first, side: sheet.side, isMouse });
+    start = await page.evaluate(drawStrokes, { strokes: sheet.strokes.slice(first, first + BATCH), first, start, side: sheet.side, isMouse });
     // A frame, in which the editor puts the texture and tip it is told of on the GPU.
     await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
   }

@@ -407,6 +407,22 @@ export function BrushModal() {
             <Slider label="Wet Edges" value={brush.wetEdge} min={0} max={100} onChange={(v) => setBrushSetting('wetEdge', v)} />
             <Slider label="Thickness" value={brush.body} min={0} max={100} onChange={(v) => setBrushSetting('body', v)} />
             <Slider label="Pushed Aside" value={brush.push} min={0} max={100} onChange={(v) => setBrushSetting('push', v)} disabled={brush.body === 0} />
+            <div className={styles.speedToggleRow}>
+              <span className={styles.speedToggleLabel}>Wet strokes</span>
+              <div className={styles.speedToggleGroup} role="group" aria-label="Wet strokes">
+                {[false, true].map((isWash) => (
+                  <button
+                    key={String(isWash)}
+                    className={`${styles.speedToggle}${brush.isWash === isWash ? ` ${styles.speedToggleActive}` : ''}`}
+                    aria-pressed={brush.isWash === isWash}
+                    onClick={() => setBrushSetting('isWash', isWash)}
+                    title={isWash ? 'Strokes of one color laid within four seconds are one wash' : 'Every stroke darkens the ones under it'}
+                  >
+                    {isWash ? 'Merge' : 'Glaze'}
+                  </button>
+                ))}
+              </div>
+            </div>
           </div>
         );
       case 'pen':
