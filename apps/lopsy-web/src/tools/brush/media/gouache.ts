@@ -11,7 +11,10 @@ const gouache: MediaBrush = {
   scatter: 0,
   angle: 0,
   opacity: 100,
+  isSmooth: true,
   isTurnedByStroke: true,
+  dryOut: 24,
+  tipVariation: 100,
   pen: { lightestSize: 28, lightestOpacity: 85 },
   texture: { picture: 'paper-cold-press', blendMode: 'overlay', scale: 100, isPaper: true },
 };
