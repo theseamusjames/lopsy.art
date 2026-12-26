@@ -11,16 +11,20 @@ const coloredPencil: MediaBrush = {
   scatter: 3,
   angle: 0,
   isSmooth: true,
-  opacity: 78,
+  fineLines: true,
+  opacity: 88,
   sizeJitter: 15,
   angleJitter: 100,
   speedSize: 10,
   speedSensitivity: 'low',
   pen: {
-    lightestSize: 60, lightestOpacity: 10, flatSize: 300,
-    mousePressure: 45, mouseSpeed: 60, mouseTaper: 55,
+    lightestSize: 34, lightestOpacity: 10, flatSize: 300,
+    mousePressure: 46, mouseSpeed: 60, mouseTaper: 55,
   },
-  texture: { picture: 'pencil-wax-tooth', blendMode: 'overlay', scale: 100, isPaper: true },
+  texture: {
+    picture: 'pencil-wax-tooth', blendMode: 'overlay', scale: 100, isPaper: true,
+    buildUp: 40,
+  },
 };
 
 export default coloredPencil;
