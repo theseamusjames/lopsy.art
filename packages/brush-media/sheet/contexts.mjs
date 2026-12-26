@@ -10,6 +10,7 @@ import { capitals, joined } from './letters.mjs';
 import { curve, flick, steady } from './hand.mjs';
 import { clamp } from '../picture.mjs';
 import { DRY_CONTEXTS } from './dry-contexts.mjs';
+import { PAINT_CONTEXTS } from './paint-contexts.mjs';
 
 /**
  * Lines `gap` apart at `angle`, drawn wherever `tone` (0 to 1, how dark a
@@ -543,4 +544,5 @@ export const CONTEXTS = {
   leaves: { label: 'press and lift, and the side', draw: leaves },
   area: { label: 'one area, and the same color over it', draw: area },
   ...DRY_CONTEXTS,
+  ...PAINT_CONTEXTS,
 };
