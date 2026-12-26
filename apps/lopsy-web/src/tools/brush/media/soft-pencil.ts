@@ -13,7 +13,7 @@ const softPencil: MediaBrush = {
   isTurnedByStroke: true,
   isSmooth: true,
   fineLines: true,
-  opacity: 90,
+  opacity: 86,
   sizeJitter: 16,
   angleJitter: 12,
   speedSize: 10,
