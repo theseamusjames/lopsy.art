@@ -1,20 +1,22 @@
-import { clamp, drawn, fractal, grain, levelled, smoothstep } from '../../picture.mjs';
+import { clamp, drawn, fractal, levelled, mix, smoothstep } from '../../picture.mjs';
+import { tooth } from '../../tooth.mjs';
 
 /**
  * A wash dried on cold-pressed paper: pigment that drifted into wide darker
- * and paler pools, and fine sharp grains of it in the paper's hollows, thick
- * in some places and gone in others. In 48 steps, to keep the file small.
+ * and paler pools, and settled in the paper's hollows: soft-edged, of all
+ * sizes, in no direction, and heavy only where the wash pooled. In 48 steps,
+ * to keep the file small.
  */
 export default function watercolorGranules() {
-  const side = 512;
-  const pools = levelled(drawn(side, side, (x, y) => fractal(x + 0.06 * fractal(x, y, 4, 2, 911), y, 3, 4, 912, 0.55)));
-  const hollows = levelled(drawn(side, side, (x, y) => grain(x, y, 97, 93, 913) * 0.3 + grain(x, y, 211, 207, 914) * 0.7));
-  const where = levelled(drawn(side, side, (x, y) => fractal(x, y, 7, 3, 915)));
+  const side = 448;
+  const pools = levelled(drawn(side, side, (x, y) => fractal(x + 0.06 * fractal(x, y, 4, 2, 911), y, 3, 4, 912, 0.5)));
+  const hollows = tooth(side, [[0.7, 0.55], [1.15, 0.9], [2, 0.6], [3.6, 0.35]], 913);
   return {
     width: side,
     values: pools.map((pool, i) => {
-      const granule = smoothstep(0.66, 0.86, hollows[i]) * (0.25 + 0.75 * where[i]);
-      return Math.round(clamp(0.42 + 0.4 * pool + 0.17 * granule) * 47) / 47;
+      const settled = smoothstep(0.5, 1, hollows[i]) ** 1.4 * mix(0.25, 1, smoothstep(0.3, 0.9, pool));
+      const bare = smoothstep(0.75, 1, 1 - hollows[i]) * 0.05;
+      return Math.round(clamp(0.38 + 0.36 * pool + 0.2 * settled - bare) * 47) / 47;
     }),
   };
 }
