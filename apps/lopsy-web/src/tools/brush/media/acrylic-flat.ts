@@ -11,9 +11,12 @@ const acrylicFlat: MediaBrush = {
   scatter: 0,
   angle: 0,
   opacity: 100,
+  isSmooth: true,
   isTurnedByStroke: true,
+  dryOut: 20,
+  tipVariation: 100,
   pen: { lightestSize: 82, lightestOpacity: 75 },
-  texture: { picture: 'paper-cold-press', blendMode: 'overlay', scale: 100, isPaper: true },
+  texture: { picture: 'paper-cold-press', blendMode: 'overlay', scale: 60, isPaper: true },
 };
 
 export default acrylicFlat;
