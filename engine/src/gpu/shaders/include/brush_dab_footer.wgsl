@@ -20,6 +20,37 @@ fn metHeight(own: f32, other: f32, share: f32) -> f32 {
     return (sum - less * 0.5) / (1.0 - less);
 }
 
+fn latticeNoise(at: vec2<f32>) -> f32 {
+    let cell = floor(at);
+    let within = at - cell;
+    let ease = within * within * (3.0 - 2.0 * within);
+    let top = mix(dabHash(cell, 0.0), dabHash(cell + vec2<f32>(1.0, 0.0), 0.0), ease.x);
+    let bottom = mix(dabHash(cell + vec2<f32>(0.0, 1.0), 0.0), dabHash(cell + vec2<f32>(1.0, 1.0), 0.0), ease.x);
+    // Noise bunches in the middle; this spreads it.
+    return smoothstep(0.12, 0.88, mix(top, bottom, ease.y));
+}
+
+// The edge between where a drying brush still marks and where it does not.
+const DRY_SOFTNESS: f32 = 0.14;
+
+// What a brush that runs dry leaves of its paint here, 1 to 0: first it skips
+// the paper's pits, and what its driest hairs pass. `u_dry` is how dry it is,
+// how far it has come in dabs, and the way it goes. The hairs' streaks are laid
+// out along the stroke, not the dab, so that dabs over each other agree.
+fn leftOfPaint(fragPos: vec2<f32>, paper: f32) -> f32 {
+    let way = params.u_dry.zw;
+    let offset = params.u_dabTransform * (fragPos - params.u_center) / params.u_size;
+    let across = dot(offset, vec2<f32>(-way.y, way.x));
+    let along = params.u_dry.y + dot(offset, way);
+    let hairs = clamp(params.u_size / 3.5, 4.0, 40.0);
+    // Each hair has a load of its own for the whole stroke, and falters on the way.
+    let own = latticeNoise(vec2<f32>(across * hairs, 0.0) + params.u_strokePlace * 61.0);
+    let faltering = latticeNoise(vec2<f32>(across * hairs, along * 0.9) + params.u_strokePlace.yx * 83.0);
+    let holds = metHeight(paper, metHeight(own, faltering, 0.35), 0.65);
+    let level = mix(-DRY_SOFTNESS, 1.0 + DRY_SOFTNESS, params.u_dry.x);
+    return smoothstep(level - DRY_SOFTNESS, level + DRY_SOFTNESS, holds);
+}
+
 @fragment
 fn fs_main(@location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {
     let fragPos = uv * params.u_texSize;
@@ -34,6 +65,7 @@ fn fs_main(@location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {
 
     var result = computeDab(fragPos, params.u_center, jSize, jOpacity, jAngle);
 
+    var paper = -1.0;
     if (params.u_hasBrushTexture == 1 && result.a > 0.001) {
         let rel = fragPos - params.u_strokeOrigin;
         let ca = cos(params.u_textureRotation);
@@ -42,6 +74,7 @@ fn fs_main(@location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {
         let texUV = rotated / (params.u_brushTextureSize * params.u_textureScale);
         let texel = textureSampleLevel(u_brushTexture, u_brushTexture_sampler, fract(texUV + 0.5), 0.0);
         let texVal = texel.r;
+        paper = texel.g;
         if (params.u_textureBlendMode == 0) {
             result = vec4<f32>(result.rgb * texVal, result.a * texVal);
         } else if (params.u_textureBlendMode == 1) {
@@ -54,7 +87,7 @@ fn fs_main(@location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {
             let coverage = clamp(result.a / max(params.u_strength, 0.001), 0.0, 1.0);
             let softness = params.u_height.y;
             let level = mix(1.0 + softness, -softness, coverage * params.u_height.x);
-            let elsewhere = textureSampleLevel(u_brushTexture, u_brushTexture_sampler, fract(texUV + params.u_heightShift), 0.0).g;
+            let elsewhere = textureSampleLevel(u_brushTexture, u_brushTexture_sampler, fract(texUV + params.u_strokePlace), 0.0).g;
             let height = metHeight(texel.g, elsewhere, params.u_height.w * MOST_ELSEWHERE);
             let grain = smoothstep(level - softness, level + softness, height);
             // Haze lies in the pits too, as dust does.
@@ -65,6 +98,12 @@ fn fs_main(@location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {
             if (result.a < 0.5) { m = 2.0 * result.a * texVal; }
             result = vec4<f32>(result.rgb * (m / max(result.a, 0.001)), m);
         }
+    }
+
+    if (params.u_dry.x > 0.0) {
+        // Without a texture the paper is a fine grain that lies still.
+        if (paper < 0.0) { paper = latticeNoise((fragPos + params.u_layerOffset) / 2.3); }
+        result *= leftOfPaint(fragPos, paper);
     }
 
     if (params.u_hasSelection == 1) {

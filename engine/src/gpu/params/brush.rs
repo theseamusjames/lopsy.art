@@ -145,8 +145,10 @@ uniforms! {
         pub texture_rotation: f32,
         /// `HeightBlend`'s fill, softness, haze and build-up.
         pub height: [f32; 4],
-        pub height_shift: [f32; 2],
+        pub stroke_place: [f32; 2],
         pub strength: f32,
+        /// `BrushDab`'s dryness, how far it has come in dabs, and its way.
+        pub dry: [f32; 4],
     }
 }
 
