@@ -113,7 +113,7 @@ export function BrushModal() {
           try {
             const parsed = JSON.parse(reader.result as string) as { presets: unknown[] };
             if (Array.isArray(parsed.presets)) {
-              importPresetsFromFile(file, (p) => useToolSettingsStore.getState().addPresets(p));
+              importPresetsFromFile(file, addPresets, useToolSettingsStore.getState().brushTextures);
             }
           } catch { /* not valid JSON, ignore */ }
         };
@@ -123,7 +123,7 @@ export function BrushModal() {
       }
     };
     input.click();
-  }, []);
+  }, [addPresets]);
 
   const handleAbrFile = useCallback((file: File) => {
     const reader = new FileReader();

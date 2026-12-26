@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { BrushPreset } from '../types/brush';
+import type { BrushPreset, BrushTextureData } from '../types/brush';
 import type { ToolSettings } from './tool-settings-types';
 import { BUILTIN_PRESETS, BUILTIN_TEXTURES, createPresetId } from '../tools/brush/builtin-presets';
 import { colorEquals } from '../utils/color';
@@ -18,7 +18,7 @@ import { clampMagneticLassoSetting } from '../tools/magnetic-lasso/magnetic-lass
 import { clampTextSetting } from '../tools/text/text-settings';
 import { clampSpraySetting } from '../tools/spray/spray-settings';
 import { clampHealingSetting } from '../tools/healing/healing-settings';
-import { clampBrushTextureSetting } from '../tools/brush/brush-texture-settings';
+import { clampBrushTextureSetting, DEFAULT_BRUSH_TEXTURE_SETTINGS } from '../tools/brush/brush-texture-settings';
 import { clampDodgeSetting } from '../tools/dodge/dodge-settings';
 import { clampQuickSelectSetting } from '../tools/quick-select/quick-select-settings';
 import { clampShapeSetting } from '../tools/shape/shape-settings';
@@ -54,6 +54,13 @@ function warnIfNormalisedOpacity(setter: string, value: number): void {
       `This setter expects percent (1–100). Did you mean ${Math.round(value * 100)}?`,
     );
   }
+}
+
+/** `textures` and those the presets bring that are not among them. */
+function withPresetTextures(textures: BrushTextureData[], presets: readonly BrushPreset[]): BrushTextureData[] {
+  const added = new Map(presets.flatMap((p) => (p.texture ? [[p.texture.data.id, p.texture.data] as const] : [])));
+  for (const { id } of textures) added.delete(id);
+  return added.size > 0 ? [...textures, ...added.values()] : textures;
 }
 
 export const useToolSettingsStore = create<ToolSettings>((set, get) => ({
@@ -325,10 +332,14 @@ export const useToolSettingsStore = create<ToolSettings>((set, get) => ({
   })),
   clearSubBrushes: () => set({ activeSubBrushes: [] }),
   addPreset: (preset) => set((s) => ({ presets: [...s.presets, preset] })),
-  addPresets: (presets) => set((s) => ({ presets: [...s.presets, ...presets] })),
+  addPresets: (presets) => set((s) => ({
+    presets: [...s.presets, ...presets],
+    brushTextures: withPresetTextures(s.brushTextures, presets),
+  })),
   saveCurrentAsPreset: (name) => {
     const s = get();
     const b = s.settings.brush;
+    const texture = s.settings.brushTexture;
     const preset: BrushPreset = {
       id: createPresetId(),
       name,
@@ -351,6 +362,7 @@ export const useToolSettingsStore = create<ToolSettings>((set, get) => ({
       fade: b.fade,
       taper: b.taper,
       subBrushes: s.activeSubBrushes.length > 0 ? s.activeSubBrushes : undefined,
+      texture: texture.data ? { data: texture.data, blendMode: texture.blendMode, scale: texture.scale } : undefined,
     };
     set((state) => ({ presets: [...state.presets, preset], activePresetId: preset.id }));
   },
@@ -381,7 +393,13 @@ export const useToolSettingsStore = create<ToolSettings>((set, get) => ({
           fade: preset.fade ?? 0,
           taper: preset.taper ?? 0,
         },
-        brushTexture: { data: null, blendMode: 'multiply', scale: 100 },
+        brushTexture: preset.texture
+          ? {
+              data: preset.texture.data,
+              blendMode: preset.texture.blendMode,
+              scale: clampBrushTextureSetting('scale', preset.texture.scale),
+            }
+          : { ...DEFAULT_BRUSH_TEXTURE_SETTINGS },
         brushSpeed: {
           size: clampBrushSpeedSetting('size', preset.speedSize ?? 0),
           sizeInvert: preset.speedSizeInvert ?? false,

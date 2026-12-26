@@ -34,6 +34,14 @@ export interface SubBrush {
   readonly opacityJitter: number;
 }
 
+/** The texture a preset is drawn through, and how. */
+export interface BrushPresetTexture {
+  readonly data: BrushTextureData;
+  readonly blendMode: BrushTextureBlendMode;
+  /** Percent of the texture's own size (10-300). */
+  readonly scale: number;
+}
+
 /** A saved brush preset with tip shape and stroke parameters. */
 export interface BrushPreset {
   readonly id: string;
@@ -63,4 +71,6 @@ export interface BrushPreset {
   readonly fade?: number;
   readonly taper?: number;
   readonly subBrushes?: SubBrush[];
+  /** Absent: choosing the preset takes the texture off. */
+  readonly texture?: BrushPresetTexture;
 }

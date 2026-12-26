@@ -1,4 +1,5 @@
-import type { BrushPreset, BrushTipData, SubBrush } from '../../types/brush';
+import type { BrushPreset, BrushPresetTexture, BrushTextureBlendMode, BrushTextureData, BrushTipData, SubBrush } from '../../types/brush';
+import { clampBrushTextureSetting } from './brush-texture-settings';
 
 interface SerializedTip {
   width: number;
@@ -17,6 +18,16 @@ interface SerializedSubBrush {
   sizeJitter: number;
   angleJitter: number;
   opacityJitter: number;
+}
+
+/** The picture goes along: the reader may not have the texture. */
+interface SerializedTexture {
+  name: string;
+  width: number;
+  height: number;
+  data: string;
+  blendMode: BrushTextureBlendMode;
+  scale: number;
 }
 
 interface SerializedPreset {
@@ -39,25 +50,35 @@ interface SerializedPreset {
   fade?: number;
   taper?: number;
   subBrushes?: SerializedSubBrush[];
+  /** Absent in files from before presets had one. */
+  texture?: SerializedTexture;
+}
+
+function bytesToBase64(bytes: Uint8ClampedArray): string {
+  let binary = '';
+  for (let i = 0; i < bytes.length; i++) {
+    binary += String.fromCharCode(bytes[i]!);
+  }
+  return btoa(binary);
+}
+
+function bytesFromBase64(text: string): Uint8ClampedArray {
+  const binary = atob(text);
+  const data = new Uint8ClampedArray(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    data[i] = binary.charCodeAt(i);
+  }
+  return data;
 }
 
 function tipToJson(tip: BrushTipData): SerializedTip {
-  let binary = '';
-  for (let i = 0; i < tip.data.length; i++) {
-    binary += String.fromCharCode(tip.data[i]!);
-  }
-  const s: SerializedTip = { width: tip.width, height: tip.height, data: btoa(binary) };
+  const s: SerializedTip = { width: tip.width, height: tip.height, data: bytesToBase64(tip.data) };
   if (tip.kind === 'color') s.kind = 'color';
   return s;
 }
 
 function tipFromJson(s: SerializedTip): BrushTipData {
-  const binary = atob(s.data);
-  const data = new Uint8ClampedArray(binary.length);
-  for (let i = 0; i < binary.length; i++) {
-    data[i] = binary.charCodeAt(i);
-  }
-  const tip: BrushTipData = { width: s.width, height: s.height, data };
+  const tip: BrushTipData = { width: s.width, height: s.height, data: bytesFromBase64(s.data) };
   if (s.kind === 'color') return { ...tip, kind: 'color' };
   return tip;
 }
@@ -92,13 +113,43 @@ function subBrushFromJson(s: SerializedSubBrush): SubBrush {
   return sub;
 }
 
+function textureToJson({ data, blendMode, scale }: BrushPresetTexture): SerializedTexture {
+  return { name: data.name, width: data.width, height: data.height, data: bytesToBase64(data.data), blendMode, scale };
+}
+
+function isSamePicture(a: BrushTextureData, width: number, height: number, data: Uint8ClampedArray): boolean {
+  return a.width === width && a.height === height && a.data.length === data.length && a.data.every((v, i) => v === data[i]);
+}
+
+let nextTextureId = 1;
+
+/**
+ * A preset's texture. One that is in `known` already is that one, so that
+ * brushes which share a paper still do; a new one is added to `known`. A
+ * texture that makes no sense is left off, and the brush kept.
+ */
+function textureFromJson(s: SerializedTexture, known: BrushTextureData[]): BrushPresetTexture | undefined {
+  const data = bytesFromBase64(s.data);
+  if (data.length === 0 || data.length !== s.width * s.height) return undefined;
+  let picture = known.find((t) => isSamePicture(t, s.width, s.height, data));
+  if (!picture) {
+    // The prefix is what makes it one a person may delete.
+    picture = { id: `texture-custom-import-${nextTextureId++}`, name: s.name || 'Texture', width: s.width, height: s.height, data };
+    known.push(picture);
+  }
+  const isBlend = s.blendMode === 'subtract' || s.blendMode === 'overlay';
+  return {
+    data: picture,
+    blendMode: isBlend ? s.blendMode : 'multiply',
+    scale: clampBrushTextureSetting('scale', typeof s.scale === 'number' ? s.scale : 100),
+  };
+}
+
 let nextImportId = 1;
 
-export function exportPresets(presets: readonly BrushPreset[]): void {
-  if (presets.length === 0) return;
-  const customs = presets;
-
-  const serialized: SerializedPreset[] = customs.map((p) => ({
+/** The text of a `lopsy-brushes.json`. */
+export function presetsToJson(presets: readonly BrushPreset[]): string {
+  const serialized: SerializedPreset[] = presets.map((p) => ({
     name: p.name,
     tip: p.tip ? tipToJson(p.tip) : null,
     size: p.size,
@@ -118,10 +169,15 @@ export function exportPresets(presets: readonly BrushPreset[]): void {
     fade: p.fade,
     taper: p.taper,
     subBrushes: p.subBrushes?.map(subBrushToJson),
+    texture: p.texture && textureToJson(p.texture),
   }));
 
-  const json = JSON.stringify({ version: 1, presets: serialized }, null, 2);
-  const blob = new Blob([json], { type: 'application/json' });
+  return JSON.stringify({ version: 1, presets: serialized }, null, 2);
+}
+
+export function exportPresets(presets: readonly BrushPreset[]): void {
+  if (presets.length === 0) return;
+  const blob = new Blob([presetsToJson(presets)], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
@@ -130,38 +186,49 @@ export function exportPresets(presets: readonly BrushPreset[]): void {
   URL.revokeObjectURL(url);
 }
 
+/**
+ * The presets in the text of a `lopsy-brushes.json`; throws if it is not one.
+ * Of the textures, those in `knownTextures` are not made a second time.
+ */
+export function presetsFromJson(text: string, knownTextures: readonly BrushTextureData[] = []): BrushPreset[] {
+  const textures = [...knownTextures];
+  const parsed = JSON.parse(text) as { version: number; presets: SerializedPreset[] };
+  return parsed.presets.map((s) => ({
+    id: `imported-${nextImportId++}`,
+    name: s.name,
+    tip: s.tip ? tipFromJson(s.tip) : null,
+    size: s.size,
+    hardness: s.hardness,
+    spacing: s.spacing,
+    scatter: s.scatter,
+    angle: s.angle,
+    opacity: s.opacity,
+    flow: s.flow,
+    isCustom: true,
+    sizeJitter: s.sizeJitter,
+    hardnessJitter: s.hardnessJitter,
+    angleJitter: s.angleJitter,
+    opacityJitter: s.opacityJitter,
+    speedSize: s.speedSize,
+    speedSizeInvert: s.speedSizeInvert,
+    speedSensitivity: s.speedSensitivity,
+    fade: s.fade,
+    taper: s.taper,
+    subBrushes: s.subBrushes?.map(subBrushFromJson),
+    texture: s.texture && textureFromJson(s.texture, textures),
+  }));
+}
+
 export async function importPresetsFromFile(
   file: File,
   onAddPresets: (presets: BrushPreset[]) => void,
+  knownTextures: readonly BrushTextureData[] = [],
 ): Promise<number> {
   return new Promise((resolve) => {
     const reader = new FileReader();
     reader.onload = () => {
       try {
-        const parsed = JSON.parse(reader.result as string) as { version: number; presets: SerializedPreset[] };
-        const presets: BrushPreset[] = parsed.presets.map((s) => ({
-          id: `imported-${nextImportId++}`,
-          name: s.name,
-          tip: s.tip ? tipFromJson(s.tip) : null,
-          size: s.size,
-          hardness: s.hardness,
-          spacing: s.spacing,
-          scatter: s.scatter,
-          angle: s.angle,
-          opacity: s.opacity,
-          flow: s.flow,
-          isCustom: true,
-          sizeJitter: s.sizeJitter,
-          hardnessJitter: s.hardnessJitter,
-          angleJitter: s.angleJitter,
-          opacityJitter: s.opacityJitter,
-          speedSize: s.speedSize,
-          speedSizeInvert: s.speedSizeInvert,
-          speedSensitivity: s.speedSensitivity,
-          fade: s.fade,
-          taper: s.taper,
-          subBrushes: s.subBrushes?.map(subBrushFromJson),
-        }));
+        const presets = presetsFromJson(reader.result as string, knownTextures);
         onAddPresets(presets);
         resolve(presets.length);
       } catch {

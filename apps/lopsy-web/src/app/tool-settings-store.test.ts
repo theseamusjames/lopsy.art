@@ -1166,6 +1166,25 @@ describe('per-tool slice: brushTexture (#453)', () => {
     expect(useToolSettingsStore.getState().settings.brushTexture.data).toBe(active);
   });
 
+  it('a preset with a texture brings it, and one saved from the live brush keeps it', () => {
+    const tex = { id: 'texture-of-preset', name: 'Paper', width: 1, height: 1, data: new Uint8ClampedArray([9]) };
+    const store = useToolSettingsStore.getState();
+    const first = store.presets[0]!;
+    store.addPresets([{ ...first, id: 'textured', texture: { data: tex, blendMode: 'overlay', scale: 150 } }]);
+    expect(useToolSettingsStore.getState().brushTextures).toContain(tex);
+    store.setActivePreset('textured');
+    expect(useToolSettingsStore.getState().settings.brushTexture).toEqual({ data: tex, blendMode: 'overlay', scale: 150 });
+    store.setBrushTextureSetting('scale', 80);
+    store.saveCurrentAsPreset('Saved');
+    const saved = useToolSettingsStore.getState().presets.slice(-1)[0]!;
+    expect(saved.texture).toEqual({ data: tex, blendMode: 'overlay', scale: 80 });
+    store.setActivePreset(first.id);
+    expect(useToolSettingsStore.getState().settings.brushTexture.data).toBeNull();
+    store.removePreset('textured');
+    store.removePreset(saved.id);
+    store.removeBrushTexture(tex.id);
+  });
+
   it('setActivePreset resets the brushTexture slice to defaults', () => {
     // The setActivePreset path was the audit's largest single-`set`
     // cluster of brush flat-field writes that crossed the slice
