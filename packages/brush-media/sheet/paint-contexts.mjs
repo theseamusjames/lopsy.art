@@ -34,14 +34,17 @@ function startTurnEnd(hand, { x, y, w, h }, mark) {
   hand.draw(curve(path), { pressure: steady(0.7, 0.05, 0.1), speed: 520 });
 }
 
-/** Two long strokes, there and back, for longer than a brush holds paint: an even one, and a fast one below. */
+/** One stroke, back and forth and drawn briskly, for longer than a brush holds paint. */
 function untilEmpty(hand, { x, y, w, h }, mark) {
   const inset = 16 + mark.width * 0.5;
-  [520, 2200].forEach((speed, i) => {
-    const [top, low] = [y + h * (0.13 + 0.5 * i), y + h * (0.37 + 0.5 * i)];
-    const path = [[x + inset, top], [x + w * 0.5, top - 4], [x + w - inset - 12, top + 2], [x + w - inset, (top + low) / 2], [x + w - inset - 12, low - 2], [x + w * 0.5, low + 3], [x + inset, low]];
-    hand.draw(curve(path), { pressure: () => 0.65, speed });
-  });
+  const rows = 6;
+  const path = [];
+  for (let i = 0; i < rows; i++) {
+    const row = y + h * (0.1 + (0.8 * i) / (rows - 1));
+    const [left, right] = [[x + inset + 14, row], [x + w - inset - 14, row]];
+    path.push(...(i % 2 === 0 ? [left, [x + w * 0.5, row - 2], right] : [right, [x + w * 0.5, row + 2], left]));
+  }
+  hand.draw(curve(path), { pressure: () => 0.65, speed: 1700 });
 }
 
 /**
@@ -151,7 +154,7 @@ function bellyToPoint(hand, { x, y, w, h }, mark) {
 export const PAINT_CONTEXTS = {
   'ten-alike': { label: 'the same stroke ten times', draw: tenAlike },
   'start-turn-end': { label: 'start, turn, end: actual size', draw: startTurnEnd },
-  'until-empty': { label: 'until the brush is empty, even and fast', draw: untilEmpty },
+  'until-empty': { label: 'one stroke until the brush is empty', draw: untilEmpty },
   'wash-in-strokes': { label: 'filled block and second color', draw: takingPaint('wash') },
   'painted-in-strokes': { label: 'still life painted', draw: takingPaint('painted') },
   'long-fill': { label: 'filled without lifting, twice', draw: (...all) => CONTEXTS.area.draw(...all) },
