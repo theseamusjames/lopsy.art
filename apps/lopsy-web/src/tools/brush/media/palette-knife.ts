@@ -13,7 +13,7 @@ const paletteKnife: MediaBrush = {
   opacity: 100,
   isTurnedByStroke: true,
   pen: { lightestSize: 92, lightestOpacity: 50 },
-  texture: { picture: 'knife-skips', blendMode: 'height', fill: 100, scale: 240 },
+  texture: { picture: 'knife-skips', blendMode: 'height', fill: 100, softness: 5, buildUp: 60, scale: 240 },
   subBrushes: [
     { tip: 'knife-slab', sizeRatio: 1, hardness: 100, opacityRatio: 0.86, angleOffset: 0, sizeJitter: 0, angleJitter: 0, opacityJitter: 0 },
   ],
