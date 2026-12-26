@@ -1,0 +1,10 @@
+{
+  "layout": [
+    [380, ["strokes", 1.2], ["passes", 1]],
+    [430, ["wash", 1.1], ["painted", 1.1]],
+    [370, ["handwriting", 1], ["hatching", 0.8], ["wash", 0.7, "toned"]]
+  ],
+  "width": 38,
+  "colors": ["#e2622b", "#2f7fa6"],
+  "sizes": { "handwriting": 0.26, "hatching": 0.45 }
+}
