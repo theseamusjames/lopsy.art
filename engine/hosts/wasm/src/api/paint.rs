@@ -194,6 +194,11 @@ pub fn set_brush_texture_state(engine: &mut Engine, has_texture: bool, scale: f3
     lopsy_engine::commands::paint::set_brush_texture_state(&mut engine.inner, has_texture, scale, blend_mode)
 }
 
+#[wasm_bindgen(js_name = "setBrushPaperState")]
+pub fn set_brush_paper_state(engine: &mut Engine, is_texture_of_paper: bool, wet_edge: f32) {
+    lopsy_engine::commands::paint::set_brush_paper_state(&mut engine.inner, is_texture_of_paper, wet_edge)
+}
+
 #[wasm_bindgen(js_name = "getBuiltinBrushTip")]
 pub fn get_builtin_brush_tip(name: &str) -> Option<Vec<u8>> {
     lopsy_engine::commands::paint::get_builtin_brush_tip(name)

@@ -145,3 +145,12 @@ uniforms! {
         pub texture_rotation: f32,
     }
 }
+
+uniforms! {
+    /// `brush/wet_edge.wgsl`
+    pub struct WetEdgeParams {
+        pub tex_size: [f32; 2],
+        pub width: f32,
+        pub strength: f32,
+    }
+}

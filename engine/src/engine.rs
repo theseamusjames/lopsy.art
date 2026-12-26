@@ -188,6 +188,12 @@ pub struct BrushState {
     pub has_texture: bool,
     pub texture_scale: f32,
     pub texture_blend_mode: u32,
+    /// The texture lies still under every stroke, as a paper's grain does,
+    /// instead of starting anew at each stroke's first dab.
+    pub is_texture_of_paper: bool,
+    /// How much darker than its middle a stroke's rim is, 0 to 1.
+    pub wet_edge: f32,
+    pub stroke_wet: HashMap<String, crate::document::paint::wet_edge_gpu::WetStroke>,
 }
 
 pub use crate::imaging::adjustments::ImageAdjustmentState;
@@ -559,6 +565,9 @@ impl EngineInner {
                 has_texture: false,
                 texture_scale: 1.0,
                 texture_blend_mode: 0,
+                is_texture_of_paper: false,
+                wet_edge: 0.0,
+                stroke_wet: HashMap::new(),
             },
         })
     }
@@ -864,6 +873,7 @@ impl EngineInner {
         for (_, tex) in self.brush.stroke_textures.drain() {
             self.texture_pool.release(tex);
         }
+        crate::document::paint::wet_edge_gpu::forget_all(self);
         self.brush.stroke_opacity.clear();
         if let Some(fbo) = self.brush.stroke_fbo.take() {
             self.fbo_pool.release(fbo);
