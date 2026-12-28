@@ -1,5 +1,5 @@
 import { test, expect, type Page } from './fixtures';
-import { waitForStore, createDocument, docToScreen, addLayer, setActiveLayer, setForegroundColor, selectTool, getPixelAt, skipOnWgpu } from './helpers';
+import { waitForStore, createDocument, docToScreen, addLayer, setActiveLayer, setForegroundColor, selectTool, getPixelAt, skipOnWgpu, settled } from './helpers';
 
 skipOnWgpu(test, 'counts uploads and readPixels on the WebGL context');
 
@@ -94,8 +94,21 @@ async function setUpRedSquare(page: Page): Promise<string> {
   await selectTool(page, 'fill');
   const inside = await docToScreen(page, 300, 300);
   await page.mouse.click(inside.x, inside.y);
-  await page.waitForTimeout(300);
+  // The fill's own thumbnail and content-bounds reads must have landed before
+  // a gesture is counted: on a loaded host they can trail a fixed sleep.
+  await expect.poll(() => thumbnailRed(page, layerId), { timeout: 30_000 }).toBeGreaterThan(200);
+  await settled(page);
   return layerId;
+}
+
+/** Red at the centre of the layer's panel thumbnail, or 255 with no panel to wait on. */
+async function thumbnailRed(page: Page, layerId: string): Promise<number> {
+  return page.evaluate((lid) => {
+    const canvas = document.querySelector(`[data-layer-id="${lid}"] canvas`) as HTMLCanvasElement | null;
+    const ctx = canvas?.getContext('2d');
+    if (!canvas || !ctx) return 255;
+    return ctx.getImageData(Math.floor(canvas.width / 2), Math.floor(canvas.height / 2), 1, 1).data[0] ?? 0;
+  }, layerId);
 }
 
 test.describe('GPU transfers inside gestures (#1380–#1383)', () => {

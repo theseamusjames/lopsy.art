@@ -91,7 +91,7 @@ test('#1018: a scale drag past the canvas does no per-move thumbnail readback', 
   await page.mouse.click(inside.x, inside.y);
   // The fill's own thumbnail refresh must have landed before the drag is
   // counted: on a loaded host it can still be queued after a fixed sleep.
-  await expect.poll(async () => (await thumbnailPixel(page, layerId, 0.5, 0.5))[0] ?? 0).toBeGreaterThan(200);
+  await expect.poll(async () => (await thumbnailPixel(page, layerId, 0.5, 0.5))[0] ?? 0, { timeout: 30_000 }).toBeGreaterThan(200);
   await settled(page);
 
   // Move tool on the selection shows the transform box; grab its
@@ -150,14 +150,14 @@ test('#1018: a scale drag past the canvas does no per-move thumbnail readback', 
   // thumbnail shows its content (#2028): the scaled square fills it, corner
   // to corner, rather than sitting in the bottom-right of the texture. The
   // refresh's reads answer later, and on SwiftShader they can be out for
-  // well over ten seconds after the commit (longer on a loaded host): until
-  // they land the panel still shows the pre-drag thumbnail, which a fixed
-  // sleep then read instead.
-  await settled(page, 60_000);
+  // well over ten seconds after the commit, and over a minute on a heavily
+  // loaded host: until they land the panel still shows the pre-drag
+  // thumbnail, which a fixed sleep then read instead.
+  await settled(page, 180_000);
   await expect.poll(async () => {
     const corner = await thumbnailPixel(page, layerId, 0.1, 0.1);
     return Math.min(corner[0] ?? 0, corner[3] ?? 0);
-  }, { timeout: 15_000 }).toBeGreaterThan(200);
+  }, { timeout: 30_000 }).toBeGreaterThan(200);
   const readsAfterCommit = await setCounting(page, false);
   // Pointer-up and the commit refresh the thumbnail.
   expect(readsAfterCommit).toBeGreaterThanOrEqual(1);
