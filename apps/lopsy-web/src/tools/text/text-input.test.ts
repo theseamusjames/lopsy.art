@@ -150,6 +150,34 @@ describe('processTextKey — movement + selection', () => {
     expect(sel.selectionAnchor).toBe(3);
   });
 
+  it('Ctrl/Cmd+Home/End jump to the start/end of the whole text', () => {
+    const text = 'LABEL\nVALUE';
+    expect(processTextKey(st(text, 11), 'Home', META)!.cursorPos).toBe(0);
+    expect(processTextKey(st(text, 2), 'End', META)!.cursorPos).toBe(11);
+    const typed = processTextKey(processTextKey(st(text, 11), 'Home', META)!, 'X', NONE)!;
+    expect(typed.text).toBe('XLABEL\nVALUE');
+  });
+
+  it('Ctrl/Cmd+Shift+Home/End extend the selection to the text ends', () => {
+    const META_SHIFT: KeyModifiers = { meta: true, shift: true, alt: false };
+    const toStart = processTextKey(st('ab\ncd', 4), 'Home', META_SHIFT)!;
+    expect([toStart.cursorPos, toStart.selectionAnchor]).toEqual([0, 4]);
+    const toEnd = processTextKey(st('ab\ncd', 1), 'End', META_SHIFT)!;
+    expect([toEnd.cursorPos, toEnd.selectionAnchor]).toEqual([5, 1]);
+  });
+
+  it('Cmd+Up/Down jump to the text ends without geometry, Shift extends', () => {
+    expect(processTextKey(st('ab\ncd\nef', 7), 'ArrowUp', META)!.cursorPos).toBe(0);
+    expect(processTextKey(st('ab\ncd\nef', 1), 'ArrowDown', META)!.cursorPos).toBe(8);
+    const sel = processTextKey(st('ab\ncd', 4), 'ArrowUp', { meta: true, shift: true, alt: false })!;
+    expect([sel.cursorPos, sel.selectionAnchor]).toEqual([0, 4]);
+  });
+
+  it('plain Up/Down are left to moveVertical', () => {
+    expect(processTextKey(st('ab\ncd', 4), 'ArrowUp', NONE)).toBeNull();
+    expect(processTextKey(st('ab\ncd', 1), 'ArrowDown', SHIFT)).toBeNull();
+  });
+
   it('Cmd+A selects all', () => {
     const result = processTextKey(st('Hello', 2), 'a', META)!;
     expect(result.cursorPos).toBe(5);
