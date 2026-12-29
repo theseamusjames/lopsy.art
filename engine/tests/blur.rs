@@ -1,4 +1,4 @@
-//! Box Blur and Unsharp Mask against CPU references on a real GPU,
+//! Box Blur, Unsharp Mask and Bloom against CPU references on a real GPU,
 //! with no browser: `cargo test -p lopsy-engine --features native --test blur`.
 //!
 //! The blur shaders sample at most 63 texels a side, and the radius sliders
@@ -167,6 +167,25 @@ fn true_unsharp_mask(picture: &Picture, radius: usize, amount: f64) -> Picture {
     })
 }
 
+/// `filters/bloom_threshold.wgsl`, a Gaussian and `filters/bloom_combine.wgsl`.
+fn true_bloom(picture: &Picture, threshold: f64, soft_knee: f64, radius: usize, intensity: f64) -> Picture {
+    let bright = Picture::new(picture.w, picture.h, |x, y| {
+        let [r, g, b, a] = picture.at(x, y);
+        let brightness = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        let knee = threshold * soft_knee;
+        let soft = ((brightness - (threshold - knee)) / (2.0 * knee + 0.0001)).clamp(0.0, 1.0).powi(2);
+        [r, g, b, a * if brightness >= threshold { 1.0 } else { soft }]
+    });
+    let glow = true_gaussian_blur(&bright, radius);
+    Picture::new(picture.w, picture.h, |x, y| {
+        let (p, g) = (picture.at(x, y), glow.at(x, y));
+        let cover = (g[3] * intensity).clamp(0.0, 1.0);
+        let light: [f64; 3] = std::array::from_fn(|c| p[c] * p[3] + g[c] * g[3] * intensity);
+        let a = light.iter().fold(p[3] + cover * (1.0 - p[3]), |a, &v| a.max(v)).min(1.0);
+        if a > 0.0 { [light[0].min(a) / a, light[1].min(a) / a, light[2].min(a) / a, a] } else { [0.0; 4] }
+    })
+}
+
 /// The mean and the largest difference of two pictures, premultiplied, in
 /// steps of an 8-bit channel.
 fn difference(a: &Picture, b: &Picture) -> (f64, f64) {
@@ -216,12 +235,32 @@ fn cut_out(w: usize, h: usize) -> Picture {
     })
 }
 
+/// Bloom's input: bright squares of one to twelve texels on a dark ground,
+/// opaque or, right of the middle, clear. No brightness is near a threshold
+/// of a half, where a rounding would decide whether a texel glows.
+fn lights(w: usize, h: usize) -> Picture {
+    Picture::new(w, h, |x, y| {
+        let size = [1, 2, 12][(x / 40 + y / 40) % 3];
+        if x % 40 < size && y % 40 < size {
+            [1.0, 240.0 / 255.0, 200.0 / 255.0, 1.0]
+        } else if x < w / 2 {
+            [20.0 / 255.0, 20.0 / 255.0, 30.0 / 255.0, 1.0]
+        } else {
+            [0.0; 4]
+        }
+    })
+}
+
 fn box_blurred(picture: &Picture, radius: u32) -> Option<Picture> {
     picture.filtered(|engine, layer| commands::filter::blur::filter_box_blur(engine, layer, radius))
 }
 
 fn unsharp_masked(picture: &Picture, radius: u32, amount: f32) -> Option<Picture> {
     picture.filtered(|engine, layer| commands::filter::blur::filter_unsharp_mask(engine, layer, radius, amount, 0))
+}
+
+fn bloomed(picture: &Picture, radius: u32) -> Option<Picture> {
+    picture.filtered(|engine, layer| commands::filter::stylize::filter_bloom(engine, layer, 0.5, 0.5, radius, 1.0))
 }
 
 #[test]
@@ -281,13 +320,25 @@ fn unsharp_mask_leaves_flat_colour_alone() {
 }
 
 #[test]
+fn bloom_matches_its_cpu_reference_to_the_top_of_its_slider() {
+    // At 64 the worst texels are beside a light on the border, as with
+    // Unsharp Mask.
+    let picture = lights(420, 300);
+    for (radius, worst) in [(15, 0.6), (63, 0.6), (64, 5.0)] {
+        let Some(gpu) = bloomed(&picture, radius) else { return };
+        assert_close(&format!("bloom {radius}"), &gpu, &true_bloom(&picture, 0.5, 0.5, radius as usize, 1.0), 0.05, worst);
+    }
+}
+
+#[test]
 fn nothing_jumps_between_radius_63_and_64() {
     // One more texel of radius moves the picture about as far here as it
     // does one radius lower.
     let picture = cut_out(420, 300);
-    let filters: [(&str, &dyn Fn(u32) -> Option<Picture>); 2] = [
+    let filters: [(&str, &dyn Fn(u32) -> Option<Picture>); 3] = [
         ("box blur", &|radius| box_blurred(&picture, radius)),
         ("unsharp mask", &|radius| unsharp_masked(&picture, radius, 1.0)),
+        ("bloom", &|radius| bloomed(&picture, radius)),
     ];
     for (name, filter) in filters {
         let (Some(at_62), Some(at_63), Some(at_64)) = (filter(62), filter(63), filter(64)) else { return };
