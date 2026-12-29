@@ -1,8 +1,7 @@
 struct Params {
     u_direction: vec2<f32>,
-    // Taps each side of the centre, at most 63, and the texels between them.
+    // Texels each side of the centre, at most 63.
     u_radius: i32,
-    u_step: i32,
     // 1 narrows the box near the texture's border so that it never leaves
     // it: the border's texel, which clamping repeats, then stays itself.
     u_insideOnly: i32,
@@ -15,7 +14,6 @@ struct Params {
 fn fs_main(@location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {
     let size = vec2<f32>(textureDimensions(u_tex, 0));
     let texelSize = 1.0 / size;
-    let stride = max(params.u_step, 1);
     var radius = params.u_radius;
     if (params.u_insideOnly != 0) {
         let toStart = dot(floor(uv * size), params.u_direction);
@@ -30,7 +28,7 @@ fn fs_main(@location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {
     var count = 0.0;
     for (var i: i32 = -63; i <= 63; i++) {
         if (i < -radius || i > radius) { continue; }
-        let c = textureSampleLevel(u_tex, u_tex_sampler, uv + params.u_direction * f32(i * stride) * texelSize, 0.0);
+        let c = textureSampleLevel(u_tex, u_tex_sampler, uv + params.u_direction * f32(i) * texelSize, 0.0);
         sumRGB += c.rgb * c.a;
         sumA += c.a;
         count += 1.0;

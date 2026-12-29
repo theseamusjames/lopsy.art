@@ -9,7 +9,7 @@ use crate::gpu::uniforms::{Uniforms, Vec4Array};
 use crate::imaging::{Imaging, Scratch, Staged};
 
 /// The largest radius the Gaussian and box blur shaders sample in one pass.
-pub const MAX_TAP_RADIUS: u32 = 63;
+const MAX_TAP_RADIUS: u32 = 63;
 
 /// The most texels one pass samples along its axis.
 const MAX_TAPS: usize = 2 * MAX_TAP_RADIUS as usize + 1;
@@ -109,7 +109,7 @@ fn blur_with_taps(im: Imaging<'_>, src: TextureHandle, size: (u32, u32), scratch
     }
     let mut from = src;
     for direction in [[1.0, 0.0], [0.0, 1.0]] {
-        let average = BoxBlurParams { direction, radius: (taps.step / 2) as i32, step: 1, inside_only: 1 };
+        let average = BoxBlurParams { direction, radius: (taps.step / 2) as i32, inside_only: 1 };
         let _ = im.gpu.pass(&im.shaders.box_blur, average)
             .texture("u_tex", from)
             .viewport(0, 0, size.0 as i32, size.1 as i32)
@@ -133,21 +133,14 @@ pub fn gaussian_blur(im: Imaging<'_>, src: TextureHandle, size: (u32, u32), scra
 /// The average of the `2 * radius + 1` texels round each, along both axes.
 pub fn box_blur(im: Imaging<'_>, src: TextureHandle, size: (u32, u32), scratch: Scratch, radius: u32) -> Staged {
     if radius <= MAX_TAP_RADIUS {
-        return strided_box_blur(im, src, size, scratch, radius, 1);
+        return separable(im, src, size, scratch, &im.shaders.box_blur, |direction| BoxBlurParams {
+            direction,
+            radius: radius as i32,
+            inside_only: 0,
+        });
     }
     let width = 2 * radius.min(MAX_AVERAGED_RADIUS) as usize + 1;
     blur_with_taps(im, src, size, scratch, &Taps::of(&vec![1.0; width]))
-}
-
-/// Box blur of `radius` taps each side, `step` texels apart. A step over 1
-/// skips the texels between them.
-pub fn strided_box_blur(im: Imaging<'_>, src: TextureHandle, size: (u32, u32), scratch: Scratch, radius: u32, step: u32) -> Staged {
-    separable(im, src, size, scratch, &im.shaders.box_blur, |direction| BoxBlurParams {
-        direction,
-        radius: radius as i32,
-        step: step as i32,
-        inside_only: 0,
-    })
 }
 
 /// Unsharp mask: blur a copy, then push the source away from it.
