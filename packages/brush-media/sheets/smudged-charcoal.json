@@ -1,0 +1,12 @@
+{
+  "layout": [
+    [310, ["strokes", 1.2], ["strokes", 1, "toned"]],
+    [305, ["wash", 1], ["ramp", 1.1], ["sphere", 0.7]],
+    [300, ["side-strokes", 1], ["layers", 1], ["tip", 1]],
+    [290, ["still-life", 1.1], ["wash", 0.8, "toned"], ["sphere", 0.7, "toned"]]
+  ],
+  "width": 40,
+  "side": 1.4,
+  "colors": ["#1b1a1a", "#1b1a1a"],
+  "sizes": {"strokes": 0.8, "still-life": 0.3, "sphere": 0.55, "ramp": 0.7, "side-strokes": 0.9, "layers": 0.6, "tip": 0.7}
+}

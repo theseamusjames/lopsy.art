@@ -1,0 +1,11 @@
+{
+  "layout": [
+    [320, ["strokes", 1.3], ["ten-alike", 0.9], ["start-turn-end", 0.65]],
+    [380, ["leaves", 1.1], ["painted", 1], ["wash-in-strokes", 1]],
+    [280, ["until-empty", 1.1], ["long-fill", 0.75], ["dabs", 0.5], ["sizes", 1]],
+    [240, ["passes", 0.9], ["handwriting", 0.9], ["speeds", 0.9]]
+  ],
+  "width": 56,
+  "colors": ["#0b0b0d", "#b3261e", "#0b0b0d", "#f2ead8"],
+  "sizes": { "handwriting": 0.17, "leaves": 0.6, "sizes": 0.4, "strokes": 0.75, "ten-alike": 0.75, "painted": 0.6, "passes": 0.7, "until-empty": 0.55, "long-fill": 0.6, "speeds": 0.5 }
+}
