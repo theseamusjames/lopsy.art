@@ -30,6 +30,7 @@ import {
 import { onFontFacesLoaded } from '../utils/font-face-readiness';
 import { onEngineFaceLoaded } from '../utils/engine-font-faces';
 import { renderOverlayFrame } from './rendering/render-overlay-frame';
+import { createAnimationPacing, type GpuWorkMarks } from './rendering/animation-pacing';
 import { syncBrush } from './rendering/sync-brush';
 import { canvasPixelRatio, sizeCanvasToDisplay } from './rendering/display-pixel-ratio';
 import { getMarqueePreview } from '../tools/marquee/marquee-preview';
@@ -38,7 +39,7 @@ import { stampSourceState } from '../tools/common/stamp-source-state';
 import { clearFrameCache } from '../engine-wasm/gpu-pixel-access';
 import { onScreenHdrChange } from '../engine-wasm/screen-output';
 
-import { expandLayerToDocSize, hasFloat } from '../engine-wasm/wasm-bridge';
+import { expandLayerToDocSize, hasFloat, isGpuWorkDone, markGpuWork, releaseGpuWork } from '../engine-wasm/wasm-bridge';
 import { cropLayerToContentIfMeasured } from './crop-layer-to-content';
 import { readLayerContentRectLocal } from './layer-content-rect';
 import { handleGpuContextLost, handleGpuContextRestored } from './gpu-context-loss';
@@ -290,6 +291,22 @@ function renderFrame(
   renderFrameGpu(overlayCanvas, container, antPhaseRef, prevActiveLayerRef, croppedLayerIds);
 }
 
+/** Marks on whichever engine is live; without one, no work is out. */
+const engineWork: GpuWorkMarks = {
+  mark() {
+    const engine = getEngine();
+    return engine ? markGpuWork(engine) : 0;
+  },
+  isDone(id) {
+    const engine = getEngine();
+    return !engine || isGpuWorkDone(engine, id);
+  },
+  release(id) {
+    const engine = getEngine();
+    if (engine) releaseGpuWork(engine, id);
+  },
+};
+
 /** Mounts of the engine canvas whose effect has run and not been cleaned up. */
 let liveCanvasMounts = 0;
 
@@ -436,6 +453,7 @@ export function useCanvasRendering(
     let selectionActive = false;
     let hasBaselineSnapshot = false;
     let baselinedDocVersion = -1;
+    const pacing = createAnimationPacing(engineWork);
 
     const loop = () => {
       if (!running) return;
@@ -491,7 +509,10 @@ export function useCanvasRendering(
         const overlay = overlayCanvasRef.current;
         if (overlay) {
           try {
-            renderOverlayFrame(overlay, antPhaseRef.current);
+            if (pacing.isReady()) {
+              renderOverlayFrame(overlay, antPhaseRef.current);
+              pacing.drew();
+            }
           } catch (e) {
             console.error('[Lopsy] Overlay render error (recovering):', e);
           }
