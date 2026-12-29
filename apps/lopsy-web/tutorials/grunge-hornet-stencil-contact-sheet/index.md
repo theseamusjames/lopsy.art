@@ -390,5 +390,5 @@ A used plate wears the paint that went through it.
 
 1. Click **Keeper** and add a layer called `Dust`. Fill it with `#808080`, apply **Add Noise…** at `100` (**Mono**, **Uniform**), then **Threshold…** at `236`. Set the blend mode to **Screen** and the opacity to `30%`. Only the white specks show.
 2. Add a layer called `Vignette`. Draw an elliptical marquee from just inside the top-left corner to just inside the bottom-right. Choose **Select → Inverse**, fill with black and deselect.
-3. Apply **Gaussian Blur…** at `180`, set the blend mode to **Multiply** and the opacity to `55%`.
+3. Apply **Gaussian Blur…** at `400`, set the blend mode to **Multiply** and the opacity to `55%`.
 4. Choose **View → Show Guides** to hide the guides, then **File → Quick Export PNG** and **File → Save Project**.

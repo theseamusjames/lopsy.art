@@ -110,7 +110,7 @@ Add a layer named `Halftone Glow`. Draw an **Elliptical Marquee** about
 600 × 440 px, centred on the rays' centre point, fill it with `#FFB321` and
 deselect.
 
-Apply **Filter → Gaussian Blur…** at **Radius** `70`. Then apply
+Apply **Filter → Gaussian Blur…** at **Radius** `210`. Then apply
 **Filter → Halftone…** with:
 
 - **Dot Size** `16`

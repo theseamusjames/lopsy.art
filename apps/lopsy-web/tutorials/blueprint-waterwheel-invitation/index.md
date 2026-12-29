@@ -71,7 +71,7 @@ Now darken the edges. Add a layer called *Edge Burn* and fill it with `#15254C`.
 
 ![The blue paper with darker corners and faint vertical brush streaks](03-fibres.webp)
 
-Deselect with [[Cmd+D]], then run **Filter → Gaussian Blur…** at **140** so the burn fades smoothly into the middle. Set *Edge Burn* to **Multiply** at **75%**.
+Deselect with [[Cmd+D]], then run **Filter → Gaussian Blur…** at **400** so the burn fades smoothly into the middle. Set *Edge Burn* to **Multiply** at **75%**.
 
 The coating was brushed on, so add the brush marks. Add a layer called *Fibres*, run **Filter → Fibers…** with **Variance 24** and **Strength 6**, and set it to **Overlay** at **16%**. You get faint vertical streaks, like emulsion dragged across the sheet.
 

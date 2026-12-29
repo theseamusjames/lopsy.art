@@ -196,7 +196,7 @@ Add a layer called `Sill`. Fill a slab a little wider than the frame (**284, 106
 
 Light from the glass should warm the stone next to it. Add a layer called `Reveal Light`. [[Cmd]]-click `Arch Template`, **Grow…** by **18** and fill with `#FF8A2A`. [[Cmd]]-click `Arch Template` again and press [[Delete]], leaving a thin orange ring. Marquee a strip along the top of the sill and fill that too. Run **Gaussian Blur** at **16** and set the layer to **Screen** at about **32%**. Keep it faint: you want warm stone, not a glowing tube.
 
-Finally, select `Masonry` and add a layer called `Light Spill`. Fill an ellipse about 1100 × 1300 px centred on the window with `#E0561A`, run **Gaussian Blur** at **140**, and set it to **Screen** at **45%**. The wall now looks lit by the window.
+Finally, select `Masonry` and add a layer called `Light Spill`. Fill an ellipse about 1100 × 1300 px centred on the window with `#E0561A`, run **Gaussian Blur** at **400**, and set it to **Screen** at **45%**. The wall now looks lit by the window.
 
 ## Bring in the raven
 
@@ -360,7 +360,7 @@ Run **Motion Blur** at **90°**, **7 px**, so each spark gets a short upward str
 
 ![The finished menu at fit-to-screen zoom, with softer, wider candle glows on the wall](34-soften-candle-glow.webp)
 
-Last of all, look at the candle glows on the wall. If you can still see where each one ends, select `Candle Glow L` and `Candle Glow R` in turn, run **Gaussian Blur** again at **90** and lower it to about **42%**. They should fade into the warm light from the window.
+Last of all, look at the candle glows on the wall. If you can still see where each one ends, select `Candle Glow L` and `Candle Glow R` in turn, run **Gaussian Blur** again at **270** and lower it to about **42%**. They should fade into the warm light from the window.
 
 Save with **File → Save Project**, then **File → Quick Export PNG**.
 

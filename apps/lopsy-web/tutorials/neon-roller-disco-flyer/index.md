@@ -321,7 +321,7 @@ Reset Feather to **0** afterwards.
 
 ![The light spill blurred and set to Screen, washing the bricks in pink, amber, cyan and violet](25-light-spill.webp)
 
-Run **Gaussian Blur** at **90** on *Spill*, set its blend mode to **Screen**
+Run **Gaussian Blur** at **270** on *Spill*, set its blend mode to **Screen**
 and its opacity to **65%**. Screen ignores the black completely, so only the
 coloured light is added, and the heavy blur melts the pools into the bricks.
 

@@ -91,7 +91,7 @@ Select **Layer 1** and rename it `Aura`. With the **Elliptical Marquee**, drag a
 
 ![The three ovals blurred into one soft glow of lilac, aqua and pink in the middle of the night sky](04-aura.webp)
 
-Run **Filter → Gaussian Blur...** with a **Radius** of **160**. Open the effects drawer, set **Blend** to **Screen**, and set the layer's opacity to **55%**. The hard ovals melt into a soft iridescent glow where the globe will go.
+Run **Filter → Gaussian Blur...** with a **Radius** of **400**. Open the effects drawer, set **Blend** to **Screen**, and set the layer's opacity to **55%**. The hard ovals melt into a soft iridescent glow where the globe will go.
 
 ## Add smoke and a floor glow
 
@@ -99,7 +99,7 @@ Run **Filter → Gaussian Blur...** with a **Radius** of **160**. Open the effec
 
 Click **Add Layer** and name it `Haze`. Run **Filter → Smoke...** with **Scale 6** and **Turbulence 60**. Set **Blend** to **Soft Light** and the opacity to **35%**.
 
-Add another layer, `Floor Glow`. Draw an oval about 1280 × 340 px centred on the bottom edge of the canvas, so only its top half is on the page. Fill it with `#7A4FD0`, deselect, blur it by **120** and set it to **Screen** at **40%**. It lifts the bottom of the cover so it doesn't go dead.
+Add another layer, `Floor Glow`. Draw an oval about 1280 × 340 px centred on the bottom edge of the canvas, so only its top half is on the page. Fill it with `#7A4FD0`, deselect, blur it by **360** and set it to **Screen** at **40%**. It lifts the bottom of the cover so it doesn't go dead.
 
 ## Draw the globe outline
 
