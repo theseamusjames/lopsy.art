@@ -18,7 +18,7 @@ pub fn filter_gaussian_blur(engine: &mut EngineInner, layer_id: &str, radius: u3
         let (sample_radius, step) = imaging::filters::blur::box_blur_for_gaussian(radius);
         for _ in 0..3 {
             filter_gpu::apply_staged(engine, layer_id, |im, src, size, scratch| {
-                imaging::filters::blur::box_blur(im, src, size, scratch, sample_radius, step)
+                imaging::filters::blur::strided_box_blur(im, src, size, scratch, sample_radius, step)
             });
         }
     }
@@ -27,7 +27,7 @@ pub fn filter_gaussian_blur(engine: &mut EngineInner, layer_id: &str, radius: u3
 pub fn filter_box_blur(engine: &mut EngineInner, layer_id: &str, radius: u32) {
     if radius == 0 { return; }
     filter_gpu::apply_staged(engine, layer_id, |im, src, size, scratch| {
-        imaging::filters::blur::box_blur(im, src, size, scratch, radius, 1)
+        imaging::filters::blur::box_blur(im, src, size, scratch, radius)
     });
 }
 
