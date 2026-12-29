@@ -125,9 +125,6 @@ fn blur_with_taps(im: Imaging<'_>, src: TextureHandle, size: (u32, u32), scratch
 
 /// Gaussian blur with `lopsy_core::filters::blur::gaussian_kernel`, whose
 /// sigma is a third of its radius. `src` may be scratch B.
-///
-/// The Gaussian Blur filter does not come here above [`MAX_TAP_RADIUS`]:
-/// see [`box_blur_for_gaussian`].
 pub fn gaussian_blur(im: Imaging<'_>, src: TextureHandle, size: (u32, u32), scratch: Scratch, radius: u32) -> Staged {
     let kernel = lopsy_core::filters::blur::gaussian_kernel(radius.min(MAX_AVERAGED_RADIUS));
     blur_with_taps(im, src, size, scratch, &Taps::of(&kernel))
@@ -151,14 +148,6 @@ pub fn strided_box_blur(im: Imaging<'_>, src: TextureHandle, size: (u32, u32), s
         step: step as i32,
         inside_only: 0,
     })
-}
-
-/// The `(radius, step)` of the [`strided_box_blur`] that, run three times,
-/// is the Gaussian Blur filter at a `radius` over [`MAX_TAP_RADIUS`]. The
-/// stride lets each pass cover the full radius with 63 samples a side.
-pub fn box_blur_for_gaussian(radius: u32) -> (u32, u32) {
-    let step = ((radius + MAX_TAP_RADIUS - 1) / MAX_TAP_RADIUS).max(1);
-    ((radius / step).min(MAX_TAP_RADIUS), step)
 }
 
 /// Unsharp mask: blur a copy, then push the source away from it.
@@ -186,14 +175,6 @@ pub fn unsharp_mask(
 mod tests {
     use super::*;
     use lopsy_core::filters::blur::gaussian_kernel;
-
-    #[test]
-    fn a_large_gaussian_is_covered_by_63_strided_taps() {
-        assert_eq!(box_blur_for_gaussian(64), (32, 2));
-        assert_eq!(box_blur_for_gaussian(126), (63, 2));
-        assert_eq!(box_blur_for_gaussian(127), (42, 3));
-        assert_eq!(box_blur_for_gaussian(200), (50, 4));
-    }
 
     #[test]
     fn a_kernel_that_fits_one_pass_is_its_own_taps() {
