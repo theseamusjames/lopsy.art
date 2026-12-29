@@ -308,6 +308,7 @@ export interface InteractionContext {
   pixelPos?: Point;
   shiftKey: boolean;
   altKey: boolean;
+  /** Cmd, or Ctrl on Windows and Linux (where metaKey is the Super key). */
   metaKey: boolean;
   activeLayerId: string;
   activeLayer: Layer;
