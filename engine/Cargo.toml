@@ -88,7 +88,7 @@ required-features = ["native"]
 name = "noise_review"
 required-features = ["native"]
 
-# Box Blur against a CPU reference on a real GPU; see the file's header.
+# Box Blur and Unsharp Mask against CPU references on a real GPU; see the file's header.
 [[test]]
 name = "blur"
 required-features = ["native"]

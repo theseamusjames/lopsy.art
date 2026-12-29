@@ -171,16 +171,7 @@ pub fn unsharp_mask(
     amount: f32,
     threshold: u32,
 ) -> Staged {
-    let kernel = lopsy_core::filters::blur::gaussian_kernel(radius);
-    let weights = Vec4Array::from_floats(&kernel);
-    let blur_pass = |from: TextureHandle, direction: [f32; 2]| {
-        im.gpu
-            .pass(&im.shaders.gaussian_blur, GaussianBlurParams { direction, weights, radius: radius as i32 })
-            .texture("u_tex", from)
-            .viewport(0, 0, w as i32, h as i32)
-    };
-    let _ = blur_pass(src, [1.0, 0.0]).draw(scratch.a.target());
-    let _ = blur_pass(scratch.a.texture, [0.0, 1.0]).draw(scratch.b.target());
+    let _ = gaussian_blur(im, src, (w, h), scratch, radius);
 
     // The source and its blur (scratch B) into scratch A.
     let _ = im.gpu.pass(&im.shaders.sharpen, SharpenParams { amount, threshold: threshold as f32 })

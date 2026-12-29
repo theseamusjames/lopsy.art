@@ -1,10 +1,10 @@
-//! Box Blur against a CPU reference on a real GPU,
+//! Box Blur and Unsharp Mask against CPU references on a real GPU,
 //! with no browser: `cargo test -p lopsy-engine --features native --test blur`.
 //!
 //! The blur shaders sample at most 63 texels a side, and the radius sliders
 //! go to 5000. These check the pixels on both sides of that limit: against
-//! a true average, on detail one to three texels wide, across a transparent
-//! edge and at the picture's border.
+//! a true average or the exact Gaussian kernel, on detail one to three
+//! texels wide, across a transparent edge and at the picture's border.
 //!
 //! A machine with no GPU adapter skips them: every test returns early with
 //! a note on stderr, unless `LOPSY_REQUIRE_GPU=1` (`support/gpu.rs`).
@@ -16,6 +16,7 @@ use std::cell::RefCell;
 use std::future::Future;
 use std::task::{Context, Poll, Waker};
 
+use lopsy_core::filters::blur::gaussian_kernel;
 use lopsy_engine::engine::EngineInner;
 use lopsy_engine::gpu::context::GpuContext;
 use lopsy_engine::gpu::read::Read;
@@ -139,6 +140,33 @@ fn true_box_blur(picture: &Picture, radius: usize) -> Picture {
     })
 }
 
+/// The exact Gaussian of any radius, the border's texel repeated outside.
+fn true_gaussian_blur(picture: &Picture, radius: usize) -> Picture {
+    let kernel = gaussian_kernel(radius as u32);
+    separable(picture, |row| {
+        (0..row.len())
+            .map(|x| {
+                let mut sum = [0.0f64; 4];
+                for (k, &weight) in kernel.iter().enumerate() {
+                    let texel = row[(x + k).saturating_sub(radius).min(row.len() - 1)];
+                    for c in 0..4 {
+                        sum[c] += texel[c] * f64::from(weight);
+                    }
+                }
+                sum
+            })
+            .collect()
+    })
+}
+
+fn true_unsharp_mask(picture: &Picture, radius: usize, amount: f64) -> Picture {
+    let blurred = true_gaussian_blur(picture, radius);
+    Picture::new(picture.w, picture.h, |x, y| {
+        let (p, b) = (picture.at(x, y), blurred.at(x, y));
+        std::array::from_fn(|c| if c == 3 { p[3] } else { (p[c] + (p[c] - b[c]) * amount).clamp(0.0, 1.0) })
+    })
+}
+
 /// The mean and the largest difference of two pictures, premultiplied, in
 /// steps of an 8-bit channel.
 fn difference(a: &Picture, b: &Picture) -> (f64, f64) {
@@ -192,6 +220,10 @@ fn box_blurred(picture: &Picture, radius: u32) -> Option<Picture> {
     picture.filtered(|engine, layer| commands::filter::blur::filter_box_blur(engine, layer, radius))
 }
 
+fn unsharp_masked(picture: &Picture, radius: u32, amount: f32) -> Option<Picture> {
+    picture.filtered(|engine, layer| commands::filter::blur::filter_unsharp_mask(engine, layer, radius, amount, 0))
+}
+
 #[test]
 fn box_blur_is_the_true_average_at_every_radius() {
     // Up to 63 every texel is a tap: only half-float rounding is left.
@@ -227,12 +259,35 @@ fn box_blur_grows_past_the_taps_of_one_pass() {
 }
 
 #[test]
+fn unsharp_mask_matches_its_cpu_reference() {
+    // Above 63 the worst texels are beside the border, where a tap that
+    // straddles it reads the border's own texel alone.
+    let picture = detailed(420, 300);
+    for (radius, worst) in [(1, 0.6), (3, 0.6), (31, 0.6), (40, 0.6), (63, 0.6), (64, 3.0), (100, 3.0), (250, 3.0)] {
+        let Some(gpu) = unsharp_masked(&picture, radius, 1.0) else { return };
+        let expected = true_unsharp_mask(&picture, radius as usize, 1.0);
+        assert_close(&format!("unsharp mask {radius}"), &gpu, &expected, 0.1, worst);
+    }
+}
+
+#[test]
+fn unsharp_mask_leaves_flat_colour_alone() {
+    let flat = Picture::new(64, 48, |_, _| [180.0 / 255.0, 90.0 / 255.0, 30.0 / 255.0, 1.0]);
+    for radius in [3, 40, 63, 64, 400] {
+        // Five times the blur's half-float rounding.
+        let Some(gpu) = unsharp_masked(&flat, radius, 5.0) else { return };
+        assert_close(&format!("flat, unsharp mask {radius}"), &gpu, &flat, 1.0, 1.0);
+    }
+}
+
+#[test]
 fn nothing_jumps_between_radius_63_and_64() {
     // One more texel of radius moves the picture about as far here as it
     // does one radius lower.
     let picture = cut_out(420, 300);
-    let filters: [(&str, &dyn Fn(u32) -> Option<Picture>); 1] = [
+    let filters: [(&str, &dyn Fn(u32) -> Option<Picture>); 2] = [
         ("box blur", &|radius| box_blurred(&picture, radius)),
+        ("unsharp mask", &|radius| unsharp_masked(&picture, radius, 1.0)),
     ];
     for (name, filter) in filters {
         let (Some(at_62), Some(at_63), Some(at_64)) = (filter(62), filter(63), filter(64)) else { return };
