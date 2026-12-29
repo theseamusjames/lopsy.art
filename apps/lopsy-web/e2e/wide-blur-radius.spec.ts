@@ -3,9 +3,10 @@ import type { Page } from './fixtures';
 import { applyFilter, createDocument, drawRect, getEditorState, getPixelAt, waitForStore } from './helpers';
 
 /**
- * Box Blur and Unsharp Mask at radii over 63, the most texels a blur shader
- * samples each side. The engine's own render tests (`engine/tests/blur.rs`)
- * compare the pixels with a reference on WebGPU; this runs both renderers.
+ * Gaussian Blur, Box Blur and Unsharp Mask at radii over 63, the most
+ * texels a blur shader samples each side. The engine's own render tests
+ * (`engine/tests/blur.rs`) compare the pixels with a reference on WebGPU;
+ * this runs both renderers.
  */
 
 const WIDTH = 600;
@@ -21,6 +22,19 @@ test.beforeEach(async ({ page }) => {
   await page.goto('/');
   await waitForStore(page);
   await createDocument(page, WIDTH, HEIGHT, false);
+});
+
+test('Gaussian Blur at 150 spreads an edge by a third of its radius', async ({ page }) => {
+  await drawRect(page, 0, 0, EDGE, HEIGHT, { r: 255, g: 0, b: 0 });
+  await applyFilter(page, 'Gaussian Blur...', { Radius: 150 });
+  await page.screenshot({ path: 'e2e/screenshots/wide-gaussian-blur-150.png' });
+
+  // Sigma is 50: alpha is half at the edge and 16 % a sigma past it.
+  const expected: [number, number][] = [[100, 1], [200, 0.977], [250, 0.839], [299, 0.504], [350, 0.156], [400, 0.022], [500, 0]];
+  for (const [x, share] of expected) {
+    const { a } = await middle(page, x);
+    expect(Math.abs(a - share * 255), `alpha ${a} at x = ${x}`).toBeLessThanOrEqual(3);
+  }
 });
 
 test('Box Blur widens an edge by its whole radius at 100', async ({ page }) => {
