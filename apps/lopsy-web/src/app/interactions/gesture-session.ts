@@ -203,13 +203,22 @@ function strokePoint(e: ToolEvent, env: GestureEnvironment): Pick<InteractionCon
   return { pen: readPen(e), time: e.timeStamp, exactPos: env.toExact?.(e.clientX, e.clientY) ?? undefined, pointerStep: env.pointerStep?.() };
 }
 
+/**
+ * Cmd on a Mac, Ctrl elsewhere: Windows and Linux keep metaKey (the
+ * Super key) for the OS, so every tool's Cmd modifier (aspect lock,
+ * angle snap, constrain, set source) answers to Ctrl too.
+ */
+function commandKey(e: ToolEvent): boolean {
+  return e.metaKey || e.ctrlKey;
+}
+
 function buildContext(
   e: ToolEvent, canvasPos: Point, layerPos: Point, activeLayerId: string, activeLayer: Layer, env: GestureEnvironment,
 ): InteractionContext {
   return {
     canvasPos, layerPos,
     pixelPos: env.toPixel(e.clientX, e.clientY),
-    shiftKey: e.shiftKey, altKey: e.altKey, metaKey: e.metaKey,
+    shiftKey: e.shiftKey, altKey: e.altKey, metaKey: commandKey(e),
     clickDetail: e.detail,
     ...strokePoint(e, env),
     clientX: e.clientX, clientY: e.clientY,
@@ -437,7 +446,7 @@ export function gestureMove(e: ToolEvent, env: GestureEnvironment): void {
 
   switch (state.gesture.kind) {
     case 'tiltShift':
-      handleTiltShiftMove(canvasPos, e.metaKey);
+      handleTiltShiftMove(canvasPos, commandKey(e));
       return;
     case 'liquify': {
       const editorState = useEditorStore.getState();
@@ -470,7 +479,7 @@ export function gestureMove(e: ToolEvent, env: GestureEnvironment): void {
   const ctx: InteractionContext = {
     canvasPos, layerPos: layerLocalPos,
     pixelPos: env.toPixel(e.clientX, e.clientY),
-    shiftKey: e.shiftKey, altKey: e.altKey, metaKey: e.metaKey,
+    shiftKey: e.shiftKey, altKey: e.altKey, metaKey: commandKey(e),
     clientX: e.clientX, clientY: e.clientY,
     ...strokePoint(e, env),
     activeLayerId: state.layerId,
@@ -665,7 +674,7 @@ export function gestureUp(e: ToolEvent, env: GestureEnvironment): void {
   const ctx: InteractionContext = {
     canvasPos, layerPos: layerLocalPos,
     pixelPos: env.toPixel(e.clientX, e.clientY),
-    shiftKey: e.shiftKey, altKey: e.altKey, metaKey: e.metaKey,
+    shiftKey: e.shiftKey, altKey: e.altKey, metaKey: commandKey(e),
     clientX: e.clientX, clientY: e.clientY,
     activeLayerId: state.layerId ?? '',
     activeLayer: useEditorStore.getState().document.layers.find((l) => l.id === state.layerId)!,

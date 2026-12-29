@@ -666,6 +666,38 @@ describe('gestureMove', () => {
   });
 });
 
+describe('the Cmd modifier on Windows and Linux (#2098)', () => {
+  it.each([{ metaKey: true }, { ctrlKey: true }])('reaches the tool as metaKey on down, move and up with %o', (mods) => {
+    uiState.activeTool = 'marquee-rect';
+    handler('marquee-rect').down.mockReturnValueOnce(drawingState('marquee-rect'));
+    gestureDown(ev(50, 60, mods), env);
+    gestureMove(ev(70, 90, mods), env);
+    gestureUp(ev(70, 90, mods), env);
+
+    const tool = handler('marquee-rect');
+    expect(downCtx('marquee-rect').metaKey).toBe(true);
+    expect(tool.move.mock.calls[0]?.[0].metaKey).toBe(true);
+    expect(tool.up.mock.calls[0]?.[0].metaKey).toBe(true);
+  });
+
+  it('leaves metaKey off with neither key held', () => {
+    uiState.activeTool = 'marquee-rect';
+    handler('marquee-rect').down.mockReturnValueOnce(drawingState('marquee-rect'));
+    gestureDown(ev(50, 60), env);
+    gestureMove(ev(70, 90, { shiftKey: true, altKey: true }), env);
+
+    expect(downCtx('marquee-rect').metaKey).toBe(false);
+    expect(handler('marquee-rect').move.mock.calls[0]?.[0].metaKey).toBe(false);
+  });
+
+  it('routes a tilt-shift drag with Ctrl as the snap modifier', () => {
+    enterState(drawingState('brush', { gesture: { kind: 'tiltShift' } as unknown as InteractionState['gesture'] }));
+    gestureMove(ev(70, 90, { ctrlKey: true }), env);
+
+    expect(h.handleTiltShiftMove).toHaveBeenCalledWith({ x: 70, y: 90 }, true);
+  });
+});
+
 describe('gestureUp', () => {
   it.each([
     ['tiltShift', { kind: 'tiltShift' }, h.handleTiltShiftUp],
