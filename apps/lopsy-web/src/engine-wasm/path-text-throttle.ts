@@ -11,6 +11,11 @@
  * `COST_RATIO`, whichever is longer. The bytes are what the GPU pays for,
  * after the call returns (a texture upload is queued, and the cost shows
  * up as stalls later), so the JavaScript timer alone underestimates it.
+ * The interval runs from the render's start, but the wait it leaves after
+ * the render ends is capped at `MAX_INTERVAL_MS`: a render slower than a
+ * frame always leaves idle time behind it (twice its cost, up to the cap),
+ * so the main thread never goes from one render straight into the next
+ * (#2101).
  * Small text still follows every frame; the issue's 12.7 MB ink box
  * re-renders about five times a second. When the burst ends the next
  * frame renders the final value, whatever the interval.
@@ -22,7 +27,7 @@
 export const COST_RATIO = 3;
 /** The interval is at least the last render's upload at this many bytes a millisecond (about 1 MB a frame). */
 export const UPLOAD_BYTES_PER_MS = 64 * 1024;
-/** No layer waits longer than this between two renders of a burst. */
+/** No layer waits longer than this after one render of a burst ends before the next. */
 export const MAX_INTERVAL_MS = 400;
 
 interface LayerRender {
@@ -65,8 +70,10 @@ export function createPathTextThrottle(): PathTextThrottle {
       if (!isInBurst) return 0;
       const last = renders.get(layerId);
       if (!last) return 0;
-      const interval = Math.min(MAX_INTERVAL_MS, Math.max(last.cost * COST_RATIO, last.bytes / UPLOAD_BYTES_PER_MS));
-      return Math.max(0, last.at + interval - now);
+      const interval = Math.max(last.cost * COST_RATIO, last.bytes / UPLOAD_BYTES_PER_MS);
+      // The idle time after the render, capped; never negative, since COST_RATIO > 1.
+      const idle = Math.min(MAX_INTERVAL_MS, interval - last.cost);
+      return Math.max(0, last.at + last.cost + idle - now);
     },
     recordRender(layerId, at, cost, bytes) {
       renders.set(layerId, { at, cost: Math.max(0, cost), bytes: Math.max(0, bytes) });
