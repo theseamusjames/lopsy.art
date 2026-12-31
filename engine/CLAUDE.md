@@ -184,8 +184,9 @@ gpu/shaders/
   filters/
     adjustments.wgsl      # Exposure, contrast, highlights, shadows, whites, blacks
     vignette.wgsl         # Vignette effect
-    gaussian_blur.wgsl    # Two-pass Gaussian blur
-    box_blur.wgsl         # Box blur
+    gaussian_blur.wgsl    # Weighted taps along one axis, at most 63 a side: a Gaussian, or any wide kernel
+                          # over box_blur's averages (imaging/filters/blur.rs, `Taps`)
+    box_blur.wgsl         # Average along one axis, at most 63 texels a side
     invert.wgsl, hue_sat.wgsl, sharpen.wgsl, noise.wgsl, posterize.wgsl, threshold.wgsl
   gradient/
     gradient_linear.wgsl, gradient_radial.wgsl

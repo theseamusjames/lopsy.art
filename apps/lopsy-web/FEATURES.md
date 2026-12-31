@@ -1476,7 +1476,7 @@ Independent of which dialog (or none) fronts it, a filter reaches the GPU throug
 
 ### Blur
 - **Gaussian Blur**: radius 1 - 400 px (default 5; fixed range, does not auto-scale). Up to 63 px it is an exact separable Gaussian; above that it runs three strided box-blur passes (stride `ceil(radius / 63)`, at most 63 taps each side) that approximate one.
-- **Box Blur**: radius 1 - 100 px (default 5; auto-scales with document size)
+- **Box Blur**: radius 1 - 100 px (default 5; auto-scales with document size). Each pixel becomes the average of the `2 × radius + 1` pixels round it, along x and then y. Up to 63 px that is one pass an axis; above it two, one that averages a few neighbours (3 at radius 64) and one that samples those averages, so no pixel is skipped.
 - **Motion Blur**: angle 0 - 360° (default 0), distance 1 - 100 px (default 10; auto-scales with document size)
 - **Radial Blur**: amount 1 - 100, default 20 (centered on the canvas, even when the layer hangs past an edge)
 - **Tilt-Shift Blur**: blurs everything outside a configurable focus band, for selective-focus / miniature-photography effects. **It is the one blur with no dialog.** Picking it from the Filter menu starts an on-canvas session that applies the blur *immediately* at its defaults — focus position 50 %, focus width **40 %**, blur radius 12 px, angle 0° — and the preview is unconditional: there is no Preview checkbox to turn off, and every pointer-move re-runs the filter.
@@ -1490,6 +1490,7 @@ Independent of which dialog (or none) fronts it, a filter reaches the GPU throug
 
 ### Sharpen
 - **Unsharp Mask**: radius 1 - 50 px (default 3; auto-scales with document size), amount 0.1 - 5 in 0.1 steps (default 1), threshold 0 - 255 (default 0)
+  - **Radius is the Gaussian's reach.** The layer is blurred with a Gaussian whose sigma is a third of the radius, and each pixel is pushed away from its blurred value by `amount` times their difference, where that difference is at least `threshold`. Above 63 px the blur averages neighbours first, as Box Blur does, and keeps the same strength.
   - **Confined to the selection.** Unsharp Mask runs its own Gaussian and sharpen passes as one several-pass operation (`apply_staged`) instead of a single `apply_op` pass, as does Bloom. Both mix their result with the original through the selection mask like every other filter.
 
 ### Color
@@ -1590,7 +1591,7 @@ Add Noise runs through the standard generic filter dialog with live preview and 
 - **Chromatic Aberration**: amount 1 - 50 px (default 8; fixed range), direction 0 - 360 degrees, default 0 (splits RGB channels along a configurable axis, creating retro lens fringing and glitch effects)
   - **Fringes survive transparency.** Each shifted channel carries its own sample's alpha — the output alpha is the largest of the three, over premultiplied colour — so on a cut-out on a transparent layer the red and blue ghosts land *outside* the silhouette instead of being dropped with the centre sample's alpha 0. Pixel Stretch's RGB split and Lens Distortion's fringing use the same per-channel coverage.
 - **Bloom**: threshold 0 - 100%, soft knee 0 - 100%, radius 1 - 64 px, intensity 0 - 200%; defaults 50%, 50%, 15 px, 100% (extracts bright areas above the threshold, applies Gaussian blur, and additively blends the glow back onto the original image — creates cinematic light bloom and soft glow effects around highlights)
-  - **The glow is a centred Gaussian.** The shared `gaussian_blur.wgsl` reads `u_weights[0]` as the centre tap and `u_weights[i]` as the weight for offsets ±i, so `filter_bloom` uploads its `2r + 1`-tap kernel starting at its centre tap (`kernel[radius + i]`).
+  - **The glow is a centred Gaussian** with a sigma a third of the radius, from the same blur as Unsharp Mask.
     - **The falloff survives the premultiplied blur.** The shared `gaussian_blur.wgsl` divides summed RGB by summed alpha, so Bloom's threshold pass puts the contribution in alpha only (`vec4(c.rgb, c.a * contribution)`) and `bloom_combine.wgsl` re-multiplies by the blurred alpha (`original.rgb + bloom.rgb * bloom.a * u_intensity`), which gives the Gaussian falloff.
     - **The halo shows on transparent layers.** The combine adds the glow as premultiplied light and unions its coverage (`bloom.a × intensity`) into the layer's alpha; opaque pixels are unchanged.
     - **No over-white rim on soft edges.** On anti-aliased edges the original's own coverage plus glow exceeds the union, so dividing the premultiplied sum by the unioned alpha would push straight colour above 1.0. The combine grows alpha to the brightest premultiplied channel where the light exceeds the coverage, then caps colour at 1.0, so the FP16 layer, export and the 8-bit project encode all store the same pixels; opaque pixels whose glow exceeds white clamp to white in the texture.

@@ -88,6 +88,11 @@ required-features = ["native"]
 name = "noise_review"
 required-features = ["native"]
 
+# Box Blur, Unsharp Mask and Bloom against CPU references on a real GPU; see the file's header.
+[[test]]
+name = "blur"
+required-features = ["native"]
+
 # The spot stage against its CPU reference, and the automatic source, on a real GPU; see the file's header.
 [[test]]
 name = "spots"

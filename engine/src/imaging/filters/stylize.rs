@@ -1,11 +1,11 @@
 use crate::gpu::params::filters::{
     BloomCombineParams, BloomThresholdParams, CelShadingParams, ChromaticAberrationParams, EmbossParams,
-    GaussianBlurParams, HalftoneParams, KaleidoscopeParams, LensDistortionParams, OilPaintParams,
+    HalftoneParams, KaleidoscopeParams, LensDistortionParams, OilPaintParams,
     PixelStretchParams, PixelateBlocksParams, PixelateParams, VoronoiParams,
 };
 use crate::gpu::pass::Pass;
 use crate::gpu::texture_pool::TextureHandle;
-use crate::gpu::uniforms::Vec4Array;
+use crate::imaging::filters::blur::gaussian_blur;
 use crate::imaging::{Imaging, Scratch, Staged};
 
 pub fn find_edges<'a>(im: Imaging<'a>, src: TextureHandle) -> Pass<'a, ()> {
@@ -113,7 +113,6 @@ pub fn bloom(
     let threshold = threshold.clamp(0.0, 1.0);
     let soft_knee = soft_knee.clamp(0.0, 1.0);
     let intensity = intensity.clamp(0.0, 5.0);
-    let kernel = lopsy_core::filters::blur::gaussian_kernel(radius);
 
     // The bright pixels into scratch B.
     let _ = im.gpu.pass(&im.shaders.bloom_threshold, BloomThresholdParams { threshold, soft_knee })
@@ -121,16 +120,7 @@ pub fn bloom(
         .viewport(0, 0, w as i32, h as i32)
         .draw(scratch.b.target());
 
-    // Half-kernel from the centre out.
-    let weights = Vec4Array::from_floats(kernel.get(radius as usize..).unwrap_or(&[]));
-    let blur_pass = |from: TextureHandle, direction: [f32; 2]| {
-        im.gpu
-            .pass(&im.shaders.gaussian_blur, GaussianBlurParams { direction, weights, radius: radius as i32 })
-            .texture("u_tex", from)
-            .viewport(0, 0, w as i32, h as i32)
-    };
-    let _ = blur_pass(scratch.b.texture, [1.0, 0.0]).draw(scratch.a.target());
-    let _ = blur_pass(scratch.a.texture, [0.0, 1.0]).draw(scratch.b.target());
+    let _ = gaussian_blur(im, scratch.b.texture, (w, h), scratch, radius);
 
     // The source plus the blurred bright pixels (scratch B) into scratch A.
     let _ = im.gpu.pass(&im.shaders.bloom_combine, BloomCombineParams { intensity })
