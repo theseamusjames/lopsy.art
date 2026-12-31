@@ -180,7 +180,7 @@ The ninth tube stands for the "or 9". Paint it the same way on its own layer at 
 Neon lights up the wall behind it:
 1. Add a `Spill` layer just above `Night` and fill it black.
 2. Set the Elliptical Marquee's **Feather** to 60, draw an ellipse behind each glowing element, and fill it with a dark tint of that element's colour, such as `#5A1033` behind the title and `#4A2606` behind the ring. Set Feather back to 0 when you're done.
-3. Blur the layer by 90, then set it to **Screen** at 70%.
+3. Blur the layer by 270, then set it to **Screen** at 70%.
 
 Screen mode drops the black completely, so only the coloured light is added to the wall.
 

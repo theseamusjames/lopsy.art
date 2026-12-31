@@ -9,7 +9,7 @@ use crate::gpu::uniforms::{Uniforms, Vec4Array};
 use crate::imaging::{Imaging, Scratch, Staged};
 
 /// The largest radius the Gaussian and box blur shaders sample in one pass.
-pub const MAX_TAP_RADIUS: u32 = 63;
+const MAX_TAP_RADIUS: u32 = 63;
 
 /// The most texels one pass samples along its axis.
 const MAX_TAPS: usize = 2 * MAX_TAP_RADIUS as usize + 1;
@@ -109,7 +109,7 @@ fn blur_with_taps(im: Imaging<'_>, src: TextureHandle, size: (u32, u32), scratch
     }
     let mut from = src;
     for direction in [[1.0, 0.0], [0.0, 1.0]] {
-        let average = BoxBlurParams { direction, radius: (taps.step / 2) as i32, step: 1, inside_only: 1 };
+        let average = BoxBlurParams { direction, radius: (taps.step / 2) as i32, inside_only: 1 };
         let _ = im.gpu.pass(&im.shaders.box_blur, average)
             .texture("u_tex", from)
             .viewport(0, 0, size.0 as i32, size.1 as i32)
@@ -125,9 +125,6 @@ fn blur_with_taps(im: Imaging<'_>, src: TextureHandle, size: (u32, u32), scratch
 
 /// Gaussian blur with `lopsy_core::filters::blur::gaussian_kernel`, whose
 /// sigma is a third of its radius. `src` may be scratch B.
-///
-/// The Gaussian Blur filter does not come here above [`MAX_TAP_RADIUS`]:
-/// see [`box_blur_for_gaussian`].
 pub fn gaussian_blur(im: Imaging<'_>, src: TextureHandle, size: (u32, u32), scratch: Scratch, radius: u32) -> Staged {
     let kernel = lopsy_core::filters::blur::gaussian_kernel(radius.min(MAX_AVERAGED_RADIUS));
     blur_with_taps(im, src, size, scratch, &Taps::of(&kernel))
@@ -136,29 +133,14 @@ pub fn gaussian_blur(im: Imaging<'_>, src: TextureHandle, size: (u32, u32), scra
 /// The average of the `2 * radius + 1` texels round each, along both axes.
 pub fn box_blur(im: Imaging<'_>, src: TextureHandle, size: (u32, u32), scratch: Scratch, radius: u32) -> Staged {
     if radius <= MAX_TAP_RADIUS {
-        return strided_box_blur(im, src, size, scratch, radius, 1);
+        return separable(im, src, size, scratch, &im.shaders.box_blur, |direction| BoxBlurParams {
+            direction,
+            radius: radius as i32,
+            inside_only: 0,
+        });
     }
     let width = 2 * radius.min(MAX_AVERAGED_RADIUS) as usize + 1;
     blur_with_taps(im, src, size, scratch, &Taps::of(&vec![1.0; width]))
-}
-
-/// Box blur of `radius` taps each side, `step` texels apart. A step over 1
-/// skips the texels between them.
-pub fn strided_box_blur(im: Imaging<'_>, src: TextureHandle, size: (u32, u32), scratch: Scratch, radius: u32, step: u32) -> Staged {
-    separable(im, src, size, scratch, &im.shaders.box_blur, |direction| BoxBlurParams {
-        direction,
-        radius: radius as i32,
-        step: step as i32,
-        inside_only: 0,
-    })
-}
-
-/// The `(radius, step)` of the [`strided_box_blur`] that, run three times,
-/// is the Gaussian Blur filter at a `radius` over [`MAX_TAP_RADIUS`]. The
-/// stride lets each pass cover the full radius with 63 samples a side.
-pub fn box_blur_for_gaussian(radius: u32) -> (u32, u32) {
-    let step = ((radius + MAX_TAP_RADIUS - 1) / MAX_TAP_RADIUS).max(1);
-    ((radius / step).min(MAX_TAP_RADIUS), step)
 }
 
 /// Unsharp mask: blur a copy, then push the source away from it.
@@ -186,14 +168,6 @@ pub fn unsharp_mask(
 mod tests {
     use super::*;
     use lopsy_core::filters::blur::gaussian_kernel;
-
-    #[test]
-    fn a_large_gaussian_is_covered_by_63_strided_taps() {
-        assert_eq!(box_blur_for_gaussian(64), (32, 2));
-        assert_eq!(box_blur_for_gaussian(126), (63, 2));
-        assert_eq!(box_blur_for_gaussian(127), (42, 3));
-        assert_eq!(box_blur_for_gaussian(200), (50, 4));
-    }
 
     #[test]
     fn a_kernel_that_fits_one_pass_is_its_own_taps() {

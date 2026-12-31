@@ -1,5 +1,5 @@
-//! Box Blur, Unsharp Mask and Bloom against CPU references on a real GPU,
-//! with no browser: `cargo test -p lopsy-engine --features native --test blur`.
+//! Gaussian Blur, Box Blur, Unsharp Mask and Bloom against CPU references on
+//! a real GPU, with no browser: `cargo test -p lopsy-engine --features native --test blur`.
 //!
 //! The blur shaders sample at most 63 texels a side, and the radius sliders
 //! go to 5000. These check the pixels on both sides of that limit: against
@@ -251,6 +251,10 @@ fn lights(w: usize, h: usize) -> Picture {
     })
 }
 
+fn gaussian_blurred(picture: &Picture, radius: u32) -> Option<Picture> {
+    picture.filtered(|engine, layer| commands::filter::blur::filter_gaussian_blur(engine, layer, radius))
+}
+
 fn box_blurred(picture: &Picture, radius: u32) -> Option<Picture> {
     picture.filtered(|engine, layer| commands::filter::blur::filter_box_blur(engine, layer, radius))
 }
@@ -261,6 +265,93 @@ fn unsharp_masked(picture: &Picture, radius: u32, amount: f32) -> Option<Picture
 
 fn bloomed(picture: &Picture, radius: u32) -> Option<Picture> {
     picture.filtered(|engine, layer| commands::filter::stylize::filter_bloom(engine, layer, 0.5, 0.5, radius, 1.0))
+}
+
+#[test]
+fn gaussian_blur_is_the_exact_kernel_at_every_radius() {
+    // Up to 63 every texel is a tap. Above it the worst texels are where a
+    // tap straddles the picture's border and reads the border's own texel
+    // alone. The mean is the half-float rounding of up to four passes, an
+    // eighth of a step each. The largest radius reaches past the picture.
+    for (radius, worst) in [(5, 0.6), (63, 0.6), (64, 3.0), (65, 3.0), (100, 3.0), (190, 3.0), (191, 3.0), (400, 3.0)] {
+        for (name, picture) in [("detail", detailed(420, 300)), ("cut out", cut_out(420, 300))] {
+            let Some(gpu) = gaussian_blurred(&picture, radius) else { return };
+            let expected = true_gaussian_blur(&picture, radius as usize);
+            assert_close(&format!("gaussian {radius}, {name}"), &gpu, &expected, 0.5, worst);
+        }
+    }
+}
+
+#[test]
+fn gaussian_blur_is_a_third_of_its_radius_strong() {
+    // How far a blurred step edge spreads: the standard deviation of its
+    // slope is the blur's sigma.
+    let step = Picture::new(1200, 4, |x, _| if x < 600 { [0.0, 0.0, 0.0, 1.0] } else { [1.0; 4] });
+    for radius in [62, 63, 64, 65, 100, 200, 400] {
+        let Some(gpu) = gaussian_blurred(&step, radius) else { return };
+        let slope = |x: usize| gpu.at(x + 1, 2)[0] - gpu.at(x, 2)[0];
+        let variance: f64 = (0..1199).map(|x| (x as f64 - 599.0).powi(2) * slope(x)).sum();
+        let (sigma, expected) = (variance.sqrt(), f64::from(radius) / 3.0);
+        eprintln!("gaussian {radius}: sigma {sigma:.2}, a third of the radius is {expected:.2}");
+        assert!((sigma / expected - 1.0).abs() < 0.02, "radius {radius}: sigma {sigma:.2}, not {expected:.2}");
+    }
+}
+
+#[test]
+fn gaussian_blur_averages_fine_stripes_away() {
+    for period in [2, 3, 4, 7] {
+        let white = period / 2;
+        let stripes = Picture::new(900, 4, |x, _| if x % period < white { [1.0; 4] } else { [0.0, 0.0, 0.0, 1.0] });
+        for radius in [63, 64, 65, 100, 126, 127, 189, 200, 300, 400] {
+            let Some(gpu) = gaussian_blurred(&stripes, radius) else { return };
+            let average = white as f64 / period as f64;
+            // Away from the border, whose repeated texel is not the average.
+            let off = (400..500).map(|x| (gpu.at(x, 2)[0] - average).abs() * 255.0).fold(0.0, f64::max);
+            assert!(off <= 1.0, "stripes {period} apart, radius {radius}: {off:.2} of 255 from their average");
+        }
+    }
+}
+
+#[test]
+fn gaussian_blur_keeps_a_colour_beside_clear_texels_and_at_the_border() {
+    let red = [230.0 / 255.0, 40.0 / 255.0, 20.0 / 255.0, 1.0];
+    let half = Picture::new(420, 60, |x, _| if x < 210 { red } else { [0.0; 4] });
+    let flat = Picture::new(420, 60, |_, _| red);
+    for radius in [63, 64, 100, 400] {
+        let (Some(gpu), Some(whole)) = (gaussian_blurred(&half, radius), gaussian_blurred(&flat, radius)) else { return };
+        for (name, picture) in [("half clear", &gpu), ("opaque", &whole)] {
+            // Fainter texels are too few steps of a half float to have a colour.
+            for (i, px) in picture.px.iter().enumerate().filter(|(_, px)| px[3] > 0.02) {
+                let off = (0..3).map(|c| (px[c] - red[c]).abs() * 255.0).fold(0.0, f64::max);
+                assert!(off <= 1.0, "radius {radius}, {name}: {px:?} at x = {}", i % 420);
+            }
+        }
+        assert!(whole.px.iter().all(|px| px[3] > 0.999), "radius {radius}: the border of an opaque picture fades");
+        assert!(gpu.at(180, 30)[3] < 0.95 && gpu.at(240, 30)[3] > 0.05, "radius {radius}: the edge is not blurred");
+    }
+}
+
+#[test]
+fn gaussian_blur_is_mixed_through_a_soft_selection_once() {
+    // The selection fades in from x = 110 to x = 310, and stops short of
+    // the last rows.
+    let (w, h) = (420, 300);
+    let selected = |x: usize, y: usize| if y < 280 { ((x as f64 - 110.0) / 200.0 * 255.0).clamp(0.0, 255.0).round() } else { 0.0 };
+    let mask: Vec<u8> = (0..w * h).map(|i| selected(i % w, i / w) as u8).collect();
+    let picture = cut_out(w, h);
+    for (radius, worst) in [(63, 0.6), (64, 3.0), (100, 3.0), (400, 3.0)] {
+        let blurred = picture.filtered(|engine, layer| {
+            commands::selection::set_selection_mask(engine, &mask, w as u32, h as u32);
+            commands::filter::blur::filter_gaussian_blur(engine, layer, radius);
+        });
+        let Some(gpu) = blurred else { return };
+        let whole = true_gaussian_blur(&picture, radius as usize);
+        let expected = Picture::new(w, h, |x, y| {
+            let (p, b, m) = (picture.at(x, y), whole.at(x, y), selected(x, y) / 255.0);
+            std::array::from_fn(|c| p[c] + (b[c] - p[c]) * m)
+        });
+        assert_close(&format!("gaussian {radius}, soft selection"), &gpu, &expected, 0.5, worst);
+    }
 }
 
 #[test]
@@ -335,7 +426,8 @@ fn nothing_jumps_between_radius_63_and_64() {
     // One more texel of radius moves the picture about as far here as it
     // does one radius lower.
     let picture = cut_out(420, 300);
-    let filters: [(&str, &dyn Fn(u32) -> Option<Picture>); 3] = [
+    let filters: [(&str, &dyn Fn(u32) -> Option<Picture>); 4] = [
+        ("gaussian blur", &|radius| gaussian_blurred(&picture, radius)),
         ("box blur", &|radius| box_blurred(&picture, radius)),
         ("unsharp mask", &|radius| unsharp_masked(&picture, radius, 1.0)),
         ("bloom", &|radius| bloomed(&picture, radius)),

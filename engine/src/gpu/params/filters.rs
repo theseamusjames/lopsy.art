@@ -335,7 +335,6 @@ uniforms! {
     pub struct BoxBlurParams {
         pub direction: [f32; 2],
         pub radius: i32,
-        pub step: i32,
         /// 0 or 1.
         pub inside_only: i32,
     }

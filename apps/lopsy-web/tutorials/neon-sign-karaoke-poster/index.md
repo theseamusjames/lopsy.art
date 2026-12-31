@@ -223,7 +223,7 @@ Add `Wall Glow` above `Night` and fill it black. For each sign, make an elliptic
 - brown `#6A3812` around the board
 - dim `#3A2418` in the bottom-left corner, so it doesn't die to black
 
-Run **Gaussian Blur 70** and set the layer to **Screen** at **85%**. The black disappears, and the bricks light up in pools that match their sources.
+Run **Gaussian Blur 210** and set the layer to **Screen** at **85%**. The black disappears, and the bricks light up in pools that match their sources.
 
 ## Finish with a Bloom pass
 

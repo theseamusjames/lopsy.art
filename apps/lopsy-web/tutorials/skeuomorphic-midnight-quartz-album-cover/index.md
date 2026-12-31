@@ -122,7 +122,7 @@ Add a layer named `Nebula` and [[Cmd]]-click the `Display Glass` thumbnail so yo
 
 Pick the **Brush** ([[B]]) with **Size** `260`, **Hardness** `0` and **Opacity** `70`. Paint one long, gently curved stroke of `#C2478F` across the lower third, and another of `#6A3FC0` across the upper middle. Drop the size to `180` and add a short stroke of `#2E6FB8` in the top right corner.
 
-Keep the selection, and choose **Filter → Gaussian Blur…** with **Radius** `70`. Then press [[Cmd+D]] and set the layer's blend mode to **Screen**. The strokes melt into a soft aurora that lightens the sky without hiding it.
+Keep the selection, and choose **Filter → Gaussian Blur…** with **Radius** `210`. Then press [[Cmd+D]] and set the layer's blend mode to **Screen**. The strokes melt into a soft aurora that lightens the sky without hiding it.
 
 ## Scatter the stars
 

@@ -6,22 +6,9 @@ use crate::{document::filter_gpu, imaging};
 
 pub fn filter_gaussian_blur(engine: &mut EngineInner, layer_id: &str, radius: u32) {
     if radius == 0 { return; }
-
-    if radius <= imaging::filters::blur::MAX_TAP_RADIUS {
-        filter_gpu::apply_staged(engine, layer_id, |im, src, size, scratch| {
-            imaging::filters::blur::gaussian_blur(im, src, size, scratch, radius)
-        });
-    } else {
-        // Three strided box blurs approximate the Gaussian. Each is written
-        // back to the layer, through the selection when there is one,
-        // before the next reads it.
-        let (sample_radius, step) = imaging::filters::blur::box_blur_for_gaussian(radius);
-        for _ in 0..3 {
-            filter_gpu::apply_staged(engine, layer_id, |im, src, size, scratch| {
-                imaging::filters::blur::strided_box_blur(im, src, size, scratch, sample_radius, step)
-            });
-        }
-    }
+    filter_gpu::apply_staged(engine, layer_id, |im, src, size, scratch| {
+        imaging::filters::blur::gaussian_blur(im, src, size, scratch, radius)
+    });
 }
 
 pub fn filter_box_blur(engine: &mut EngineInner, layer_id: &str, radius: u32) {
