@@ -41,11 +41,28 @@ describe('createPathTextThrottle', () => {
     expect(t.waitFor('a', 16)).toBe(0);
   });
 
-  it('caps the wait however slow the render was', () => {
+  it('caps the wait after a render however slow the render was', () => {
     const t = createPathTextThrottle();
     t.begin();
     t.recordRender('a', 0, 10_000, 0);
-    expect(t.waitFor('a', 0)).toBe(MAX_INTERVAL_MS);
+    expect(t.waitFor('a', 10_000)).toBe(MAX_INTERVAL_MS);
+  });
+
+  // #2101: with the cap counted from the render's start, a render slower than
+  // MAX_INTERVAL_MS / COST_RATIO left no idle time before the next one.
+  it('leaves idle time after a render slower than the cap', () => {
+    const t = createPathTextThrottle();
+    t.begin();
+    t.recordRender('a', 0, 1000, 0);
+    expect(t.waitFor('a', 1000)).toBeGreaterThan(0);
+    expect(t.waitFor('a', 1000)).toBe(MAX_INTERVAL_MS);
+    // Just past the cap's threshold, the idle time is twice the cost, up to the cap.
+    const cost = MAX_INTERVAL_MS / COST_RATIO + 10;
+    t.recordRender('b', 0, cost, 0);
+    expect(t.waitFor('b', cost)).toBeCloseTo(Math.min(MAX_INTERVAL_MS, cost * (COST_RATIO - 1)));
+    // A slow render with a large upload still leaves the capped idle time.
+    t.recordRender('c', 0, 800, 18_000_000);
+    expect(t.waitFor('c', 800)).toBe(MAX_INTERVAL_MS);
   });
 
   it('renders at once again when the burst ends', () => {
