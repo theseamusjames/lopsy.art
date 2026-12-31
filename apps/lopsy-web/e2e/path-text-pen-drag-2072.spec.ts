@@ -7,8 +7,11 @@
 //
 // Uploads are recorded by hooking WebGL2's texSubImage2D, as in
 // path-text-color-drag-2064.spec.ts, which says why the spacing is checked
-// against width × height × 4. A large ink box arrives in several calls made
-// back to back, counted here as one render. Under SwiftShader each move
+// against width × height × 4. An ink box over 4 MB arrives in several calls,
+// one row band each (texture_pool.rs `tex_sub_image_2d_as_halves`), counted
+// here as one render. A piece is told by its rectangle, not its timing: under
+// SwiftShader, and more so with the suite's other worker busy, a call can
+// stall for hundreds of ms on either side. Under SwiftShader each move
 // already waits for a slow frame, so the unit tests in src/tools/path pin
 // that the drag starts and ends the burst; this checks the real Pen drag,
 // the spacing, and that the text follows the final curve.
@@ -19,14 +22,16 @@ import { createDocument, docToScreen, setToolOption, waitForStore } from './help
 /** Bytes of a texSubImage2D upload above which it is the path text's ink box. */
 const LARGE_UPLOAD_BYTES = 1_000_000;
 const MOVES = 20;
-/** Uploads closer together than this are pieces of one re-render. */
-const SAME_RENDER_MS = 20;
 
 /** The throttle's pace (src/engine-wasm/path-text-throttle.ts `UPLOAD_BYTES_PER_MS`). */
 const UPLOAD_BYTES_PER_MS = 64 * 1024;
 
 interface Upload {
   at: number;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
   /** The upload's width × height × 4: the RGBA8 bytes the throttle counts. */
   rgba8Bytes: number;
 }
@@ -46,14 +51,16 @@ interface LayerPlacement {
 
 /**
  * One re-render's upload, from the texSubImage2D calls that carried it: the
- * engine splits a large ink box into several calls made back to back.
+ * engine splits a large ink box into row bands, each starting on the row the
+ * previous band ended, at the same x and width.
  */
 function renders(uploads: readonly Upload[]): Upload[] {
   const out: Upload[] = [];
   for (const u of uploads) {
     const last = out[out.length - 1];
-    if (last && u.at - last.at < SAME_RENDER_MS) {
+    if (last && u.x === last.x && u.width === last.width && u.y === last.y + last.height) {
       last.rgba8Bytes += u.rgba8Bytes;
+      last.height += u.height;
     } else {
       out.push({ ...u });
     }
@@ -104,11 +111,13 @@ test.describe('#2072 Pen-tool drag on a path with bound text', () => {
       const original = WebGL2RenderingContext.prototype.texSubImage2D;
       WebGL2RenderingContext.prototype.texSubImage2D = function (this: WebGL2RenderingContext, ...args: unknown[]) {
         const data = args.find((a): a is ArrayBufferView => ArrayBuffer.isView(a));
+        const at = performance.now();
+        const result = (original as (...a: unknown[]) => void).apply(this, args);
         if (data && data.byteLength > threshold) {
-          const [, , , , width, height] = args;
-          window.__largeUploads?.push({ at: performance.now(), rgba8Bytes: Number(width) * Number(height) * 4 });
+          const [x, y, width, height] = args.slice(2, 6).map(Number) as [number, number, number, number];
+          window.__largeUploads?.push({ at, x, y, width, height, rgba8Bytes: width * height * 4 });
         }
-        return (original as (...a: unknown[]) => void).apply(this, args);
+        return result;
       } as typeof original;
     }, LARGE_UPLOAD_BYTES);
     await page.goto('/');
@@ -169,10 +178,16 @@ test.describe('#2072 Pen-tool drag on a path with bound text', () => {
       await page.mouse.move(start.x + t * (end.x - start.x), start.y + t * (end.y - start.y));
       await page.waitForTimeout(30);
     }
-    const duringDrag = renders(await page.evaluate((from) => (window.__largeUploads ?? []).slice(from), uploadsBefore));
+    const uploadsSince = (from: number) => page.evaluate((f) => (window.__largeUploads ?? []).slice(f), from);
+    const duringDrag = renders(await uploadsSince(uploadsBefore));
     await page.mouse.up();
-    await page.waitForTimeout(1000);
-    const all = renders(await page.evaluate((from) => (window.__largeUploads ?? []).slice(from), uploadsBefore));
+    // The burst ends on pointer-up and the next frame draws the final curve; under load that frame can be seconds away.
+    await expect.poll(async () => {
+      const r = renders(await uploadsSince(uploadsBefore));
+      return r.length > 0 && r[r.length - 1]!.at >= lastMoveAt;
+    }, { timeout: 20000 }).toBe(true);
+    await page.waitForTimeout(500);
+    const all = renders(await uploadsSince(uploadsBefore));
 
     // The text follows the drag, never more than once a move, and once more after it.
     expect(duringDrag.length).toBeGreaterThan(0);
