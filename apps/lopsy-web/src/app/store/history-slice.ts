@@ -14,7 +14,7 @@ import { pixelDataManager } from '../../engine/pixel-data-manager';
 import { finalizePendingStrokeGlobal } from '../interactions/pending-stroke';
 import { cancelPrefloat } from '../interactions/prefloat';
 import { commitLiveFloatBeforeEdit, forgetLiveFloat } from '../interactions/live-float';
-import { resumeMeshWarpPreview, suspendMeshWarpPreview } from '../interactions/mesh-warp-history';
+import { withMeshWarpSessionKept } from '../interactions/mesh-warp-history';
 import { snapshotGpuMasks, withCurrentMaskStaleness, restoreMasksAfterUndo } from './mask-history';
 import { useUIStore } from '../ui-store';
 import { transformSelectionOfLayer } from '../interactions/transform-lift-mask';
@@ -519,18 +519,6 @@ function applyHistoryJump(
   syncTransformAfterHistoryRestore(target.selection);
 }
 
-function withMeshWarpPreviewSuspended(jump: () => void): void {
-  if (!suspendMeshWarpPreview()) {
-    jump();
-    return;
-  }
-  try {
-    jump();
-  } finally {
-    resumeMeshWarpPreview();
-  }
-}
-
 type HistorySet = (partial: Partial<EditorState>) => void;
 type HistoryGet = () => EditorState;
 
@@ -639,12 +627,12 @@ export const createHistorySlice: SliceCreator<HistorySlice> = (set, get) => ({
 
   undoBy: (steps: number) => {
     if (steps <= 0) return;
-    withMeshWarpPreviewSuspended(() => undoSteps(set, get, steps));
+    withMeshWarpSessionKept(() => undoSteps(set, get, steps));
   },
 
   redoBy: (steps: number) => {
     if (steps <= 0) return;
-    withMeshWarpPreviewSuspended(() => redoSteps(set, get, steps));
+    withMeshWarpSessionKept(() => redoSteps(set, get, steps));
   },
 
   pushHistory: (label = 'Edit', before) => {
